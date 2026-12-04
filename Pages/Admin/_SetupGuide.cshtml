@@ -1,0 +1,33 @@
+@model Acre.Data.DirectoryKind
+@* Step-by-step setup of the least-privileged account for one directory type, with commands to copy. *@
+@{
+    var steps = SetupGuides.For(Model);
+    var prefix = Model == DirectoryKind.Entra ? "entra" : "ad";
+}
+<p class="text-secondary">@Ui.T($"guide.{prefix}.intro")</p>
+<ol class="guide-steps">
+    @for (var i = 0; i < steps.Count; i++)
+    {
+        var step = steps[i];
+        var id = $"guide-{prefix}-{i + 1}";
+        <li class="guide-step">
+            <span class="guide-step-number" aria-hidden="true">@(i + 1)</span>
+            <div class="guide-step-body">
+                <h3 class="h4 mb-1">@Ui.T(step.Title)</h3>
+                <p class="text-secondary text-pre mb-2">@Ui.T(step.Text)</p>
+                @if (step.Command is not null)
+                {
+                    <div class="guide-command">
+                        <div class="guide-command-bar">
+                            <span>@step.Shell</span>
+                            <button type="button" class="btn btn-sm btn-ghost-secondary" data-copy="@id" data-copied="@Ui.T("common.copied")">
+                                <icon name="copy" class="me-1" /> <span data-copy-label>@Ui.T("common.copy")</span>
+                            </button>
+                        </div>
+                        <pre id="@id" class="guide-code"><code>@step.Command</code></pre>
+                    </div>
+                }
+            </div>
+        </li>
+    }
+</ol>

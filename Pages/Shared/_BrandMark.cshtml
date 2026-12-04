@@ -1,0 +1,20 @@
+@{
+    var brand = Ui.Brand;
+}
+@if (brand.HasLogo)
+{
+    <img class="brand-logo brand-logo-light" src="@brand.AssetUrl(Brand.Logo)" alt="@brand.Name" />
+    <img class="brand-logo brand-logo-dark" src="@brand.AssetUrl(Brand.DarkLogo)" alt="@brand.Name" />
+}
+else
+{
+    @if (brand.HasIcon)
+    {
+        <img class="brand-icon" src="@brand.AssetUrl(Brand.Icon)" alt="" />
+    }
+    else
+    {
+        <span class="brand-mark" aria-hidden="true">@brand.Initial</span>
+    }
+    <span class="brand-name">@brand.Name</span>
+}

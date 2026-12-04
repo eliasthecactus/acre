@@ -1,0 +1,217 @@
+@page "{id:long?}"
+@model Acre.Pages.Admin.SourceModel
+@{
+    var source = Model.Source;
+    ViewData["Title"] = source?.Name ?? Ui.T("source.new");
+    var ad = source is null || source.Kind == DirectoryKind.AdDs;
+    var entra = source is null || source.Kind == DirectoryKind.Entra;
+}
+@section Pretitle { <a asp-page="Integrations"><icon name="arrow-left" class="icon-sm" /> @Ui.T("integrations.title")</a> }
+@section Actions {
+    @if (source is not null)
+    {
+        <a class="btn" asp-page="Operations" asp-route-tab="sync" asp-route-sourceId="@source.Id"><icon name="history" class="me-1" /> @Ui.T("source.history")</a>
+        <form method="post" asp-page-handler="Test" class="d-inline">
+            <button type="submit" class="btn"><icon name="plug-connected" class="me-1" /> @Ui.T("source.test")</button>
+        </form>
+        @if (source.Enabled && source.ConnectionTestedAt is not null)
+        {
+            <form method="post" asp-page-handler="Sync" class="d-inline">
+                <button type="submit" class="btn btn-primary"><icon name="refresh" class="me-1" /> @Ui.T("source.sync")</button>
+            </form>
+        }
+    }
+}
+<div class="row row-cards">
+    @if (source is not null)
+    {
+        <div class="col-lg-4 order-lg-2">
+            <div class="card">
+                <div class="card-header"><h2 class="card-title">@Ui.T("source.connection")</h2></div>
+                <div class="card-body">
+                    <div class="datagrid datagrid-1">
+                        <div class="datagrid-item">
+                            <div class="datagrid-title">@Ui.T("source.tested")</div>
+                            <div class="datagrid-content">
+                                @if (source.ConnectionTestedAt is { } tested)
+                                {
+                                    <span class="text-success"><icon name="circle-check" class="icon-sm" /></span> @Ui.Time(tested)
+                                }
+                                else
+                                {
+                                    <span class="badge bg-yellow-lt">@Ui.T("source.test-required")</span>
+                                }
+                            </div>
+                        </div>
+                        <div class="datagrid-item"><div class="datagrid-title">@Ui.T("source.last-attempt")</div><div class="datagrid-content">@Ui.Time(source.LastAttemptAt)</div></div>
+                        <div class="datagrid-item"><div class="datagrid-title">@Ui.T("source.last-success")</div><div class="datagrid-content">@Ui.Time(source.LastSuccessAt, "source.no-success")</div></div>
+                        <div class="datagrid-item"><div class="datagrid-title">@Ui.T("source.queued")</div><div class="datagrid-content">@Ui.Time(source.SyncRequestedAt, "source.not-requested")</div></div>
+                    </div>
+                    @if (Model.TestError is { } error)
+                    {
+                        <div class="alert alert-danger mt-3 mb-0"><div class="alert-icon"><icon name="alert-circle" /></div><div>@Ui.Msg(error)</div></div>
+                    }
+                    @if (source.LastError is { } syncError)
+                    {
+                        <div class="alert alert-warning mt-3 mb-0"><div class="alert-icon"><icon name="alert-triangle" /></div><div>@Ui.T("source.last-error", Ui.Msg(syncError))</div></div>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+    <div class="@(source is null ? "col-lg-9 col-xl-8" : "col-lg-8 order-lg-1")">
+        <form method="post" asp-page-handler="Save" class="card">
+            <div class="card-header">
+                <div>
+                    <h2 class="card-title">@Ui.T("source.configuration")</h2>
+                    <div class="card-subtitle">@Ui.T("source.configuration-hint")</div>
+                </div>
+            </div>
+            <div class="card-body">
+                <div class="row g-3 mb-4">
+                    <div class="col-md-6">
+                        <label class="form-label required" asp-for="Input.Name">@Ui.T("field.name")</label>
+                        <input asp-for="Input.Name" class="form-control" maxlength="200" required />
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label required" asp-for="Input.SyncMinutes">@Ui.T("source.interval")</label>
+                        <input asp-for="Input.SyncMinutes" class="form-control" type="number" min="1" max="43200" required />
+                    </div>
+                    @if (source is null)
+                    {
+                        <div class="col-12">
+                            <div class="form-label">@Ui.T("source.kind")</div>
+                            <div class="form-selectgroup form-selectgroup-boxes d-flex flex-column flex-md-row">
+                                <label class="form-selectgroup-item flex-fill">
+                                    <input type="radio" asp-for="Input.Kind" value="AdDs" class="form-selectgroup-input" />
+                                    <span class="form-selectgroup-label d-flex align-items-center gap-3 p-3">
+                                        <span class="avatar bg-secondary-lt"><icon name="server" /></span>
+                                        <span class="text-start"><span class="d-block fw-semibold text-body">@Ui.Enum(DirectoryKind.AdDs)</span><span class="d-block small text-secondary">@Ui.T("source.kind.ad-hint")</span></span>
+                                    </span>
+                                </label>
+                                <label class="form-selectgroup-item flex-fill">
+                                    <input type="radio" asp-for="Input.Kind" value="Entra" class="form-selectgroup-input" />
+                                    <span class="form-selectgroup-label d-flex align-items-center gap-3 p-3">
+                                        <span class="avatar bg-azure-lt"><icon name="cloud" /></span>
+                                        <span class="text-start"><span class="d-block fw-semibold text-body">@Ui.Enum(DirectoryKind.Entra)</span><span class="d-block small text-secondary">@Ui.T("source.kind.entra-hint")</span></span>
+                                    </span>
+                                </label>
+                            </div>
+                            <div class="form-hint">@Ui.T("source.kind-hint")</div>
+                        </div>
+                    }
+                    else
+                    {
+                        <input type="hidden" asp-for="Input.Kind" />
+                    }
+                    <div class="col-12">
+                        <label class="form-check form-switch m-0">
+                            <input asp-for="Input.Enabled" class="form-check-input" />
+                            <span class="form-check-label">@Ui.T("source.enabled")</span>
+                        </label>
+                    </div>
+                </div>
+                @if (ad)
+                {
+                    <fieldset class="mb-4" data-kind="AdDs">
+                        <legend class="h4 d-flex align-items-center gap-2 mb-3"><icon name="server" class="text-secondary" /> @Ui.Enum(DirectoryKind.AdDs)</legend>
+                        <div class="row g-3">
+                            <div class="col-md-8">
+                                <label class="form-label" asp-for="Input.Host">@Ui.T("source.ad.host")</label>
+                                <input asp-for="Input.Host" class="form-control" maxlength="255" placeholder="dc01.corp.example.com" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label" asp-for="Input.Port">@Ui.T("field.port")</label>
+                                <input asp-for="Input.Port" class="form-control" type="number" min="1" max="65535" />
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label" asp-for="Input.StartTls">@Ui.T("source.ad.security")</label>
+                                <select asp-for="Input.StartTls" class="form-select"><option value="false">@Ui.T("source.ad.ldaps")</option><option value="true">@Ui.T("source.ad.starttls")</option></select>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label" asp-for="Input.BindName">@Ui.T("source.ad.bind")</label>
+                                <input asp-for="Input.BindName" class="form-control" maxlength="1024" />
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label" asp-for="Input.SearchBase">@Ui.T("source.ad.base")</label>
+                                <input asp-for="Input.SearchBase" class="form-control" maxlength="2048" placeholder="DC=corp,DC=example,DC=com" />
+                            </div>
+                            <div class="col-12">
+                                <label class="form-check form-switch m-0">
+                                    <input asp-for="Input.UseGlobalCatalog" class="form-check-input" />
+                                    <span class="form-check-label">@Ui.T("source.ad.gc")</span>
+                                </label>
+                                <div class="form-hint">@Ui.T("source.ad.gc-hint")</div>
+                            </div>
+                        </div>
+                    </fieldset>
+                }
+                @if (entra)
+                {
+                    <fieldset class="mb-4" data-kind="Entra">
+                        <legend class="h4 d-flex align-items-center gap-2 mb-3"><icon name="cloud" class="text-secondary" /> @Ui.Enum(DirectoryKind.Entra)</legend>
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label class="form-label" asp-for="Input.TenantId">@Ui.T("source.entra.tenant")</label>
+                                <input asp-for="Input.TenantId" class="form-control" maxlength="100" />
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label" asp-for="Input.ClientId">@Ui.T("source.entra.client")</label>
+                                <input asp-for="Input.ClientId" class="form-control" maxlength="100" />
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label" asp-for="Input.CertificatePath">@Ui.T("source.entra.certificate")</label>
+                                <input asp-for="Input.CertificatePath" class="form-control" maxlength="2048" />
+                                <div class="form-hint">@Ui.T("source.entra.hint")</div>
+                            </div>
+                        </div>
+                    </fieldset>
+                }
+                <fieldset>
+                    <legend class="h4 d-flex align-items-center gap-2 mb-3"><icon name="key" class="text-secondary" /> @Ui.T("source.secret")</legend>
+                    <input id="Input_Secret" name="Input.Secret" class="form-control" type="password" autocomplete="new-password" maxlength="8192" aria-label="@Ui.T("source.secret")"
+                           placeholder="@Ui.T(source?.Secret is not null ? "source.secret-keep" : "source.secret-enter")" />
+                    <div class="form-hint">
+                        @if (source?.Secret is not null)
+                        {
+                            <span class="badge bg-green-lt me-1"><icon name="lock" class="icon-sm" /> @Ui.T("source.secret-stored")</span>
+                        }
+                        @Ui.T(source?.Secret is not null ? "source.secret-set" : "source.secret-none") @Ui.T("source.secret-hint")
+                    </div>
+                    @if (source?.Secret is not null)
+                    {
+                        <label class="form-check mt-2 mb-0">
+                            <input asp-for="Input.ClearSecret" class="form-check-input" />
+                            <span class="form-check-label">@Ui.T("source.secret-clear")</span>
+                        </label>
+                    }
+                </fieldset>
+            </div>
+            <div class="card-footer d-flex flex-wrap justify-content-end gap-2">
+                <button type="submit" class="btn">@Ui.T("source.save")</button>
+                <button type="submit" name="test" value="true" class="btn btn-primary"><icon name="plug-connected" class="me-1" /> @Ui.T("source.save-test")</button>
+            </div>
+        </form>
+        <div class="card mt-3" id="setup-guide">
+            <div class="card-header">
+                <a class="card-title d-flex align-items-center gap-2 text-body text-decoration-none @(source is null ? null : "collapsed")" data-bs-toggle="collapse"
+                   href="#setup-guide-body" role="button" aria-expanded="@(source is null ? "true" : "false")" aria-controls="setup-guide-body">
+                    <icon name="list-check" class="text-secondary" /> @Ui.T("guide.title")
+                    <icon name="chevron-down" class="ms-auto guide-toggle" />
+                </a>
+            </div>
+            <div class="collapse @(source is null ? "show" : null)" id="setup-guide-body">
+                <div class="card-body">
+                    @if (source is null || source.Kind == DirectoryKind.AdDs)
+                    {
+                        <div data-kind="AdDs"><partial name="_SetupGuide" model="DirectoryKind.AdDs" /></div>
+                    }
+                    @if (source is null || source.Kind == DirectoryKind.Entra)
+                    {
+                        <div data-kind="Entra"><partial name="_SetupGuide" model="DirectoryKind.Entra" /></div>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+</div>

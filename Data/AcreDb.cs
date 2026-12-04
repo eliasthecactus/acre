@@ -1,0 +1,128 @@
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Design;
+using Microsoft.EntityFrameworkCore.Storage;
+
+namespace Acre.Data;
+
+public sealed class AcreDb(DbContextOptions<AcreDb> options) : IdentityDbContext<IdentityUser>(options)
+{
+    public DbSet<Settings> Settings => Set<Settings>();
+    public DbSet<DirectorySource> Sources => Set<DirectorySource>();
+    public DbSet<SyncRun> SyncRuns => Set<SyncRun>();
+    public DbSet<DirectoryObject> Objects => Set<DirectoryObject>();
+    public DbSet<MembershipEdge> Edges => Set<MembershipEdge>();
+    public DbSet<Folder> Folders => Set<Folder>();
+    public DbSet<GroupSetting> GroupSettings => Set<GroupSetting>();
+    public DbSet<Review> Reviews => Set<Review>();
+    public DbSet<Snapshot> Snapshots => Set<Snapshot>();
+    public DbSet<Decision> Decisions => Set<Decision>();
+    public DbSet<Invitation> Invitations => Set<Invitation>();
+    public DbSet<OutboxJob> Outbox => Set<OutboxJob>();
+    public DbSet<Alert> Alerts => Set<Alert>();
+    public DbSet<AlertEvent> AlertEvents => Set<AlertEvent>();
+    public DbSet<AuditEvent> Audit => Set<AuditEvent>();
+    public DbSet<BrandAsset> BrandAssets => Set<BrandAsset>();
+
+    // Lock all state transitions against decisions and publication of a newer directory view.
+    // Provider inventory reads and SMTP transmission do not need to own this lock.
+    public async Task<IDbContextTransaction> WriteAsync(CancellationToken ct)
+    {
+        var tx = await Database.BeginTransactionAsync(ct);
+        try
+        {
+            await Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(1725268353)", ct);
+            // A scoped service can go through multiple transactions in one worker tick.
+            ChangeTracker.Clear();
+            return tx;
+        }
+        catch
+        {
+            await tx.DisposeAsync();
+            throw;
+        }
+    }
+
+    protected override void OnModelCreating(ModelBuilder model)
+    {
+        base.OnModelCreating(model);
+
+        var settings = model.Entity<Settings>();
+        settings.ToTable(t => t.HasCheckConstraint("CK_Settings_Singleton", "\"Id\" = 1"));
+        settings.Property(x => x.Id).ValueGeneratedNever();
+        settings.Property(x => x.ScheduleJson).HasColumnType("jsonb");
+        settings.Property(x => x.BrandName).HasMaxLength(80);
+        settings.Property(x => x.BrandColor).HasMaxLength(7);
+        settings.Property(x => x.BrandBase).HasMaxLength(16);
+        settings.Property(x => x.BrandFont).HasMaxLength(16);
+        settings.Property(x => x.BrandRadius).HasMaxLength(16);
+        settings.Property(x => x.SupportEmail).HasMaxLength(320);
+        model.Entity<BrandAsset>().HasKey(x => x.Kind);
+        model.Entity<BrandAsset>().Property(x => x.Kind).HasMaxLength(16);
+        model.Entity<BrandAsset>().Property(x => x.ContentType).HasMaxLength(64);
+
+        var sources = model.Entity<DirectorySource>();
+        sources.HasIndex(x => x.Name).IsUnique();
+        sources.HasIndex(x => new { x.Enabled, x.LastAttemptAt });
+        var runs = model.Entity<SyncRun>();
+        runs.HasOne<DirectorySource>().WithMany().HasForeignKey(x => x.SourceId).OnDelete(DeleteBehavior.Restrict);
+        runs.HasIndex(x => new { x.SourceId, x.StartedAt });
+        var objects = model.Entity<DirectoryObject>();
+        objects.HasIndex(x => new { x.SourceId, x.ExternalId }).IsUnique();
+        objects.HasIndex(x => new { x.Kind, x.Missing, x.Name });
+        objects.HasIndex(x => x.ExternalId).HasDatabaseName("IX_Objects_Foreign_ExternalId").HasFilter("\"Foreign\"");
+        objects.HasOne<DirectorySource>().WithMany().HasForeignKey(x => x.SourceId).OnDelete(DeleteBehavior.Restrict);
+        var edges = model.Entity<MembershipEdge>();
+        edges.HasKey(x => new { x.GroupId, x.MemberId });
+        edges.HasOne<DirectoryObject>().WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Restrict);
+        edges.HasOne<DirectoryObject>().WithMany().HasForeignKey(x => x.MemberId).OnDelete(DeleteBehavior.Restrict);
+
+        var folders = model.Entity<Folder>();
+        folders.HasOne<Folder>().WithMany().HasForeignKey(x => x.ParentId).OnDelete(DeleteBehavior.Restrict);
+        folders.HasOne<DirectoryObject>().WithMany().HasForeignKey(x => x.OwnerId).OnDelete(DeleteBehavior.Restrict);
+        var groups = model.Entity<GroupSetting>();
+        groups.HasKey(x => x.GroupId);
+        groups.HasOne<DirectoryObject>().WithOne().HasForeignKey<GroupSetting>(x => x.GroupId).OnDelete(DeleteBehavior.Restrict);
+        groups.HasOne<DirectoryObject>().WithMany().HasForeignKey(x => x.OwnerId).OnDelete(DeleteBehavior.Restrict);
+        groups.HasOne<Folder>().WithMany().HasForeignKey(x => x.FolderId).OnDelete(DeleteBehavior.Restrict);
+        groups.Property(x => x.ScheduleJson).HasColumnType("jsonb");
+
+        var reviews = model.Entity<Review>();
+        reviews.HasOne<DirectoryObject>().WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Restrict);
+        reviews.HasIndex(x => new { x.GroupId, x.OccurrenceAt }).IsUnique();
+        reviews.HasIndex(x => x.GroupId).HasDatabaseName("IX_Reviews_Actionable").IsUnique()
+            .HasFilter($"\"State\" IN ({(int)ReviewState.Blocked}, {(int)ReviewState.Open})");
+        reviews.HasIndex(x => new { x.State, x.Deadline });
+        reviews.HasIndex(x => x.ClosedAt);
+
+        var snapshots = model.Entity<Snapshot>();
+        snapshots.HasKey(x => new { x.ReviewId, x.Version });
+        snapshots.HasOne<Review>().WithMany().HasForeignKey(x => x.ReviewId).OnDelete(DeleteBehavior.Cascade);
+        snapshots.Property(x => x.DataJson).HasColumnType("jsonb");
+        var decisions = model.Entity<Decision>();
+        decisions.HasKey(x => x.ReviewId);
+        decisions.HasOne<Snapshot>().WithMany().HasForeignKey(x => new { x.ReviewId, x.Version }).OnDelete(DeleteBehavior.Cascade);
+        var invitations = model.Entity<Invitation>();
+        invitations.HasOne<Snapshot>().WithMany().HasForeignKey(x => new { x.ReviewId, x.Version }).OnDelete(DeleteBehavior.Cascade);
+        invitations.HasIndex(x => x.Digest).IsUnique();
+        invitations.HasIndex(x => new { x.ReviewId, x.RevokedAt });
+        var jobs = model.Entity<OutboxJob>();
+        jobs.HasOne<Review>().WithMany().HasForeignKey(x => x.ReviewId).OnDelete(DeleteBehavior.Cascade);
+        jobs.HasOne<Invitation>().WithMany().HasForeignKey(x => x.InvitationId).OnDelete(DeleteBehavior.SetNull);
+        jobs.Property(x => x.Payload).HasColumnType("jsonb");
+        jobs.HasIndex(x => x.Key).IsUnique();
+        jobs.HasIndex(x => new { x.State, x.DueAt });
+        model.Entity<Alert>().HasIndex(x => x.Key).IsUnique();
+        model.Entity<Alert>().HasIndex(x => x.ClearedAt);
+        model.Entity<AlertEvent>().HasIndex(x => x.OpenedAt);
+        model.Entity<AlertEvent>().HasIndex(x => new { x.AlertKey, x.ClearedAt });
+        model.Entity<AuditEvent>().HasIndex(x => x.At);
+    }
+}
+
+public sealed class MigrationDesignFactory : IDesignTimeDbContextFactory<AcreDb>
+{
+    public AcreDb CreateDbContext(string[] args) => new(new DbContextOptionsBuilder<AcreDb>()
+        .UseNpgsql("Host=localhost;Database=acre;Username=acre").Options);
+}

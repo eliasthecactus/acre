@@ -1,0 +1,72 @@
+name: Release Acre
+
+on:
+  push:
+    tags: ['v*']
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: ${{ !github.event.deleted }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - name: Validate release tag
+        id: release
+        shell: bash
+        run: |
+          number='(0|[1-9][0-9]*)'
+          identifier="($number|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)"
+          semver="^v${number}\\.${number}\\.${number}(-${identifier}(\\.${identifier})*)?$"
+          if [[ ! $GITHUB_REF_NAME =~ $semver || ${#GITHUB_REF_NAME} -gt 128 ]]; then
+            echo 'Expected vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-prerelease, without build metadata, at most 128 characters.' >&2
+            exit 1
+          fi
+          printf 'version=%s\nimage=ghcr.io/%s\n' "${GITHUB_REF_NAME#v}" "${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and publish image
+        id: image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.release.outputs.image }}:${{ github.ref_name }}
+          build-args: ACRE_VERSION=${{ steps.release.outputs.version }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+
+      - name: Create GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          IMAGE: ${{ steps.release.outputs.image }}
+          DIGEST: ${{ steps.image.outputs.digest }}
+        run: |
+          args=()
+          if [[ $GITHUB_REF_NAME == *-* ]]; then
+            args+=(--prerelease)
+          fi
+          gh release create "$GITHUB_REF_NAME" "${args[@]}" --verify-tag --generate-notes \
+            --notes "Container: \`$IMAGE:$GITHUB_REF_NAME\` (\`$IMAGE@$DIGEST\`)"

@@ -1,0 +1,44 @@
+@* Pages for people who are not inside the admin console: setup, sign-in and the review page sent to owners. *@
+@{
+    var brand = Ui.Brand;
+    var width = ViewData["Width"] as string ?? "tight";
+}
+<!doctype html>
+<html lang="@Ui.Language" data-bs-theme-base="@(brand.Base == "neutral" ? null : brand.Base)">
+<head>
+    <partial name="_Head" />
+</head>
+<body class="public">
+<a class="visually-hidden-focusable skip-link" href="#main">@Ui.T("nav.skip")</a>
+<div class="page">
+    <header class="public-header">
+        <div class="container-xl d-flex align-items-center py-3">
+            <span class="app-brand"><partial name="_BrandMark" /></span>
+            <div class="dropdown ms-auto">
+                <button type="button" class="btn btn-ghost-secondary btn-sm" data-bs-toggle="dropdown" aria-expanded="false">
+                    <icon name="adjustments-horizontal" /> <span class="d-none d-sm-inline ms-1">@Ui.T("pref.title")</span>
+                </button>
+                <div class="dropdown-menu dropdown-menu-end">
+                    <partial name="_Preferences" />
+                </div>
+            </div>
+        </div>
+    </header>
+    <main class="page-body flex-fill d-flex flex-column" id="main">
+        <div class="public-content public-@width container py-4 py-lg-5">
+            @RenderBody()
+        </div>
+    </main>
+    <footer class="footer footer-transparent d-print-none">
+        <div class="container-xl text-center text-secondary small">
+            @if (brand.SupportEmail is { } support)
+            {
+                <div class="mb-1">@Ui.T("footer.support") <a href="mailto:@support">@support</a></div>
+            }
+            @(brand.Name == Brand.DefaultName ? Ui.T("footer.acre") : Ui.T("footer.powered"))
+        </div>
+    </footer>
+</div>
+<partial name="_Scripts" />
+</body>
+</html>

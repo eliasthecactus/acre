@@ -1,0 +1,122 @@
+using Acre.Data;
+using Acre.Directory;
+using Acre.Localization;
+using Acre.Notifications;
+using Acre.Organization;
+using Acre.Reviews;
+using Microsoft.EntityFrameworkCore;
+
+namespace Acre.Infrastructure;
+
+public sealed class WorkerPulse(TimeProvider time)
+{
+    // Longer than the slowest normal pass: owner warming (45 s) plus a directory-heavy reconcile.
+    private static readonly TimeSpan Cutoff = TimeSpan.FromMinutes(5);
+    private long schedule;
+    private long outbox;
+
+    public void Schedule() => Interlocked.Exchange(ref schedule, time.GetUtcNow().UtcTicks);
+    public void Outbox() => Interlocked.Exchange(ref outbox, time.GetUtcNow().UtcTicks);
+    public bool IsReady
+    {
+        get
+        {
+            var cutoff = (time.GetUtcNow() - Cutoff).UtcTicks;
+            return Interlocked.Read(ref schedule) >= cutoff && Interlocked.Read(ref outbox) >= cutoff;
+        }
+    }
+}
+
+/// <summary>
+/// Background loops: scheduling and reconciliation, outbox delivery, directory synchronization and retention.
+/// Each pass runs in its own scope. Web requests wake the scheduler and directory loops through <see cref="WorkerSignal"/>.
+/// </summary>
+public sealed class AcreWorker(IServiceScopeFactory scopes, WorkerPulse pulse, WorkerSignal signal, TimeProvider time,
+    ILogger<AcreWorker> log) : BackgroundService
+{
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) => Task.WhenAll(
+        LoopAsync("scheduler", ScheduleAsync, ct => signal.WaitReconcileAsync(TimeSpan.FromSeconds(30), ct), pulse.Schedule, stoppingToken),
+        LoopAsync("outbox", (sp, ct) => sp.GetRequiredService<OutboxDelivery>().TickAsync(ct),
+            ct => Task.Delay(TimeSpan.FromSeconds(5), time, ct), pulse.Outbox, stoppingToken),
+        LoopAsync("directory", (sp, ct) => sp.GetRequiredService<DirectoryService>().RunDueAsync(ct),
+            ct => signal.WaitSyncAsync(TimeSpan.FromSeconds(20), ct), null, stoppingToken),
+        LoopAsync("retention", RetainAsync, ct => Task.Delay(TimeSpan.FromHours(24), time, ct), null, stoppingToken));
+
+    private static async Task ScheduleAsync(IServiceProvider services, CancellationToken ct)
+    {
+        var db = services.GetRequiredService<AcreDb>();
+        await using (var tx = await db.WriteAsync(ct))
+        {
+            await services.GetRequiredService<OwnershipMonitor>().SummarizeAsync(ct);
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+        }
+        await services.GetRequiredService<ReviewService>().TickAsync(ct);
+        db.ChangeTracker.Clear();
+        await using (var tx = await db.WriteAsync(ct))
+        {
+            await services.GetRequiredService<AlertService>().QueueDigestAsync(ct);
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+        }
+    }
+
+    private async Task LoopAsync(string name, Func<IServiceProvider, CancellationToken, Task> act, Func<CancellationToken, Task> wait,
+        Action? heartbeat, CancellationToken ct)
+    {
+        var mayHaveAlert = true;
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                await using (var scope = scopes.CreateAsyncScope())
+                    await act(scope.ServiceProvider, ct);
+                heartbeat?.Invoke();
+                if (mayHaveAlert)
+                {
+                    await ReportAsync(name, null, ct);
+                    mayHaveAlert = false;
+                }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
+            catch (Exception ex)
+            {
+                log.LogError("Acre worker {Worker} failed ({ErrorType}).", name, ex.GetType().Name);
+                mayHaveAlert = true;
+                try { await ReportAsync(name, new Msg("alert.worker", new Msg($"worker.{name}"), ex.GetType().Name), ct); }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
+                catch (Exception alertError) { log.LogWarning("Could not record a worker alert ({ErrorType}).", alertError.GetType().Name); }
+            }
+            try { await wait(ct); }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
+        }
+    }
+
+    private async Task ReportAsync(string key, Msg? message, CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AcreDb>();
+        await using var tx = await db.WriteAsync(ct);
+        await scope.ServiceProvider.GetRequiredService<AlertService>().SetAsync($"worker:{key}", message, "/Admin/Operations", ct);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+    }
+
+    private async Task RetainAsync(IServiceProvider services, CancellationToken ct)
+    {
+        var db = services.GetRequiredService<AcreDb>();
+        await using var tx = await db.WriteAsync(ct);
+        var days = await db.Settings.Select(s => (int?)s.RetentionDays).SingleOrDefaultAsync(ct);
+        if (days is not null)
+        {
+            var cutoff = time.GetUtcNow().AddDays(-days.Value);
+            await db.Reviews.Where(r => r.ClosedAt < cutoff).ExecuteDeleteAsync(ct);
+            await db.Outbox.Where(j => j.State != JobState.Pending && j.DueAt < cutoff).ExecuteDeleteAsync(ct);
+            await db.Alerts.Where(a => a.ClearedAt < cutoff).ExecuteDeleteAsync(ct);
+            await db.AlertEvents.Where(a => a.ClearedAt < cutoff).ExecuteDeleteAsync(ct);
+            await db.Audit.Where(a => a.At < cutoff).ExecuteDeleteAsync(ct);
+            await db.SyncRuns.Where(r => r.CompletedAt < cutoff).ExecuteDeleteAsync(ct);
+        }
+        await tx.CommitAsync(ct);
+    }
+}

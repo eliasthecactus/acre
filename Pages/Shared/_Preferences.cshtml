@@ -1,0 +1,22 @@
+@* Theme and language choices, rendered as dropdown items. Theme is kept in the browser; language in a cookie. *@
+<h6 class="dropdown-header">@Ui.T("pref.theme")</h6>
+<button type="button" class="dropdown-item" data-theme-set="light"><icon name="sun" class="dropdown-item-icon" /><span class="flex-fill">@Ui.T("pref.theme.light")</span><icon name="check" class="pref-check" /></button>
+<button type="button" class="dropdown-item" data-theme-set="dark"><icon name="moon" class="dropdown-item-icon" /><span class="flex-fill">@Ui.T("pref.theme.dark")</span><icon name="check" class="pref-check" /></button>
+<button type="button" class="dropdown-item" data-theme-set="auto"><icon name="device-desktop" class="dropdown-item-icon" /><span class="flex-fill">@Ui.T("pref.theme.auto")</span><icon name="check" class="pref-check" /></button>
+<div class="dropdown-divider"></div>
+<h6 class="dropdown-header">@Ui.T("nav.language")</h6>
+<form method="post" asp-page="/Language" class="m-0">
+    <input type="hidden" name="returnUrl" value="@(Context.Request.Path + Context.Request.QueryString)" />
+    @foreach (var language in Cultures.Supported)
+    {
+        <button type="submit" name="lang" value="@language" lang="@language" class="dropdown-item @(language == Ui.Language ? "active" : null)"
+                aria-current="@(language == Ui.Language ? "true" : null)">
+            <span class="lang-code" aria-hidden="true">@language</span>
+            <span class="flex-fill">@Ui.T($"language.{language}")</span>
+            @if (language == Ui.Language)
+            {
+                <icon name="check" class="pref-check" />
+            }
+        </button>
+    }
+</form>

@@ -1,0 +1,41 @@
+@model Acre.Pages.Admin.ScheduleInput
+<div class="row g-3">
+    <div class="col-md-6 col-xl-4">
+        <label class="form-label" asp-for="Recurrence">@Ui.T("sched.field.recurrence")</label>
+        <select asp-for="Recurrence" class="form-select">
+            @foreach (var value in Enum.GetValues<Recurrence>())
+            {
+                <option value="@value" selected="@(value == Model.Recurrence)">@Ui.Enum(value)</option>
+            }
+        </select>
+    </div>
+    <div class="col-md-6 col-xl-4">
+        <label class="form-label" asp-for="Start">@Ui.T("sched.field.start")</label>
+        <input asp-for="Start" class="form-control" type="date" asp-format="{0:yyyy-MM-dd}" required />
+    </div>
+    <div class="col-md-6 col-xl-4">
+        <label class="form-label" asp-for="SendTime">@Ui.T("sched.field.send-time")</label>
+        <input asp-for="SendTime" class="form-control" type="time" asp-format="{0:HH:mm}" required />
+    </div>
+    <div class="col-md-6 col-xl-12">
+        <label class="form-label" for="@Html.IdFor(m => m.TimeZone)">@Ui.T("sched.field.time-zone")</label>
+        <partial name="_TimeZoneSelect" model="(Html.NameFor(m => m.TimeZone).ToString(), Model.TimeZone, false)" />
+    </div>
+    <div class="col-6 col-xl-3">
+        <label class="form-label" asp-for="MonthDay">@Ui.T("sched.field.month-day")</label>
+        <input asp-for="MonthDay" class="form-control" type="number" min="1" max="31" />
+    </div>
+    <div class="col-6 col-xl-3">
+        <label class="form-label" asp-for="IntervalDays">@Ui.T("sched.field.interval")</label>
+        <input asp-for="IntervalDays" class="form-control" type="number" min="1" />
+    </div>
+    <div class="col-6 col-xl-3">
+        <label class="form-label" asp-for="ResponseDays">@Ui.T("sched.field.response")</label>
+        <input asp-for="ResponseDays" class="form-control" type="number" min="1" />
+    </div>
+    <div class="col-6 col-xl-3">
+        <label class="form-label" asp-for="ReminderDays">@Ui.T("sched.field.reminder")</label>
+        <input asp-for="ReminderDays" class="form-control" type="number" min="1" />
+    </div>
+    <div class="col-12"><div class="form-hint mt-0">@Ui.T("sched.hint")</div></div>
+</div>

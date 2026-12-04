@@ -1,0 +1,119 @@
+@page "/Review"
+@model Acre.Pages.Review.IndexModel
+@{
+    ViewData["Title"] = Ui.T("review.title");
+    ViewData["Width"] = Model.Snapshot is null ? "tight" : "wide";
+}
+@if (Model.Snapshot is { } snapshot)
+{
+    <div class="d-flex flex-wrap align-items-start gap-3 mb-4">
+        <span class="avatar avatar-lg bg-primary-lt"><icon name="users-group" /></span>
+        <div class="flex-fill">
+            <div class="text-secondary text-uppercase small fw-semibold">@Ui.T("review.title")</div>
+            <h1 class="h1 mb-1">@snapshot.GroupName</h1>
+            <div class="text-secondary">@snapshot.SourceName</div>
+        </div>
+        @if (Model.Deadline is { } deadline)
+        {
+            <div class="text-md-end">
+                <div class="text-secondary small">@Ui.T("review.deadline")</div>
+                <div class="fw-semibold"><icon name="calendar-event" class="me-1" />@Ui.Time(deadline)</div>
+            </div>
+        }
+    </div>
+    <div class="alert alert-info" role="note">
+        <div class="alert-icon"><icon name="info-circle" /></div>
+        <div>
+            <div>@Ui.T(Model.IsFallback ? "review.fallback-actor" : "review.mailbox-authority")</div>
+            <div class="text-secondary">@Ui.T("review.no-change")</div>
+        </div>
+    </div>
+    <div class="row g-4">
+        <div class="col-lg-8">
+            <div class="card">
+                <div class="card-header">
+                    <ul class="nav nav-tabs card-header-tabs" role="tablist">
+                        <li class="nav-item" role="presentation">
+                            <a href="#members-direct" class="nav-link active" data-bs-toggle="tab" role="tab" aria-selected="true">
+                                @Ui.T("review.direct") <span class="badge bg-secondary-lt ms-2">@Ui.Number(snapshot.Direct.Length)</span>
+                            </a>
+                        </li>
+                        <li class="nav-item" role="presentation">
+                            <a href="#members-effective" class="nav-link" data-bs-toggle="tab" role="tab" aria-selected="false" tabindex="-1">
+                                @Ui.T("review.effective") <span class="badge bg-secondary-lt ms-2">@Ui.Number(snapshot.Effective.Length)</span>
+                            </a>
+                        </li>
+                    </ul>
+                </div>
+                <div class="tab-content">
+                    <div class="tab-pane active show" id="members-direct" role="tabpanel">
+                        <partial name="_Members" model="snapshot.Direct" />
+                    </div>
+                    <div class="tab-pane" id="members-effective" role="tabpanel">
+                        <partial name="_Members" model="snapshot.Effective" />
+                    </div>
+                </div>
+                <div class="card-footer text-secondary small">
+                    <icon name="clock" class="me-1" /> @Ui.T("review.observed-at", Ui.Time(Model.CapturedAt), Ui.Number(Model.Version))
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-4">
+            <form method="post" asp-page="/Review/Index" class="card sticky-lg-top decision-card">
+                <div class="card-body">
+                    <h2 class="card-title">@Ui.T("review.decision")</h2>
+                    <partial name="_Errors" />
+                    <input type="hidden" asp-for="InvitationId" />
+                    <input type="hidden" asp-for="Version" />
+                    <fieldset class="form-selectgroup form-selectgroup-boxes d-flex flex-column decision-choice mb-3">
+                        <legend class="visually-hidden">@Ui.T("review.decision")</legend>
+                        <label class="form-selectgroup-item flex-fill">
+                            <input type="radio" asp-for="Choice" value="Approve" id="choice-approve" class="form-selectgroup-input" required />
+                            <span class="form-selectgroup-label d-flex align-items-center gap-3">
+                                <span class="avatar bg-green-lt"><icon name="circle-check" /></span>
+                                <span>
+                                    <span class="d-block fw-semibold text-body">@Ui.T("review.approve")</span>
+                                    <span class="d-block text-secondary small">@Ui.T("review.approve-hint")</span>
+                                </span>
+                            </span>
+                        </label>
+                        <label class="form-selectgroup-item flex-fill">
+                            <input type="radio" asp-for="Choice" value="Issue" id="choice-issue" class="form-selectgroup-input" required />
+                            <span class="form-selectgroup-label d-flex align-items-center gap-3">
+                                <span class="avatar bg-red-lt"><icon name="flag" /></span>
+                                <span>
+                                    <span class="d-block fw-semibold text-body">@Ui.T("review.issue")</span>
+                                    <span class="d-block text-secondary small">@Ui.T("review.issue-hint")</span>
+                                </span>
+                            </span>
+                        </label>
+                    </fieldset>
+                    <label class="form-label" asp-for="Comment">@Ui.T("review.comment")</label>
+                    <textarea asp-for="Comment" class="form-control" rows="4" maxlength="8000"></textarea>
+                </div>
+                <div class="card-footer">
+                    <button type="submit" class="btn btn-primary w-100"><icon name="send" class="me-1" /> @Ui.T("review.submit")</button>
+                </div>
+            </form>
+        </div>
+    </div>
+}
+else
+{
+    <div class="card card-md">
+        <div class="card-body text-center py-5">
+            <span class="avatar avatar-xl @(Model.Recorded ? "bg-green-lt" : "bg-secondary-lt") mb-3">
+                <icon name="@(Model.Recorded ? "circle-check" : Model.NeedsAdmin ? "lock" : "hourglass")" />
+            </span>
+            <h1 class="h2">@Ui.T(Model.Recorded ? "review.done-title" : "review.title")</h1>
+            @if (Model.Message is { } message)
+            {
+                <p class="text-secondary mb-0" role="status">@message</p>
+            }
+            @if (Model.NeedsAdmin)
+            {
+                <a class="btn btn-primary mt-4" asp-page="/Account/Login" asp-route-returnUrl="/Review">@Ui.T("review.sign-in-admin")</a>
+            }
+        </div>
+    </div>
+}

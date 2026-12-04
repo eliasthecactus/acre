@@ -1,0 +1,95 @@
+using Acre.Data;
+using Acre.Localization;
+using Acre.Notifications;
+using Xunit;
+
+namespace Acre.Tests;
+
+public class MailTests
+{
+    private static readonly MailTemplates Templates = new(new Text());
+    private static readonly TimeZoneInfo Zurich = TimeZoneInfo.FindSystemTimeZoneById("Europe/Zurich");
+
+    private static ReviewMailContent Content(bool reminder = false, string? link = "https://acre.example/Review?token=abc",
+        string? reason = null) =>
+        new(reminder, "Finance", "corp.example", 1234, 5678, new DateTimeOffset(2026, 11, 5, 8, 0, 0, TimeSpan.Zero),
+            null, 7, reason, link);
+
+    [Fact]
+    public void Invitation_is_rendered_in_German()
+    {
+        var mail = Templates.Review(Content(reason: new Msg("route.unowned").Encode()), Cultures.Formatting("de", Zurich));
+        Assert.Equal("Zugriffsüberprüfung: Finance", mail.Subject);
+        Assert.Contains("Direkte Mitglieder: 1'234; effektive Mitglieder: 5'678.", mail.Body);
+        Assert.Contains("05.11.2026, 09.00 Uhr", mail.Body);
+        Assert.Contains("Es ist keine direkte oder geerbte verantwortliche Person zugewiesen.", mail.Body);
+        Assert.Contains("https://acre.example/Review?token=abc", mail.Body);
+        Assert.Contains("7 Tag(e)", mail.Body);
+    }
+
+    [Fact]
+    public void Reminder_never_contains_a_link()
+    {
+        var mail = Templates.Review(Content(reminder: true, link: null), Cultures.Formatting("en", Zurich));
+        Assert.StartsWith("Reminder", mail.Subject);
+        Assert.DoesNotContain("token=", mail.Body);
+    }
+
+    [Fact]
+    public void Digest_lists_alerts_in_the_reader_language()
+    {
+        var alerts = new[]
+        {
+            new Alert { Key = "a", Message = new Msg("alert.unowned", 3).Encode(), Link = "/Admin/Groups" },
+            new Alert { Key = "b", Message = new Msg("alert.smtp-failed").Encode(), Link = "https://evil.example/" }
+        };
+        var mail = Templates.Digest(alerts, "https://acre.example", Cultures.Formatting("de", Zurich));
+        Assert.Equal("Acre: 2 Meldungen brauchen Ihre Aufmerksamkeit", mail.Subject);
+        Assert.Contains("https://acre.example/Admin/Groups", mail.Body);
+        Assert.DoesNotContain("evil.example", mail.Body);
+        Assert.Contains("3 importierte Gruppe(n)", mail.Body);
+    }
+}
+
+public class BrandedMailTests
+{
+    private static readonly MailTemplates Templates = new(new Text());
+
+    [Fact]
+    public void Html_part_carries_the_brand_and_escapes_content()
+    {
+        var brand = new MailBrand("Contoso Reviews", "#dc2626", "help@contoso.example", new MailImage([1, 2, 3], "image/png"));
+        var content = new ReviewMailContent(false, "<Finance & Co>", "corp", 1, 2, DateTimeOffset.UnixEpoch, null, 7, null,
+            "https://acre.example/Review?token=abc");
+        var mail = Templates.Review(content, Cultures.Formatting("en", TimeZoneInfo.Utc), brand);
+        Assert.NotNull(mail.Html);
+        Assert.Contains("cid:brand-logo", mail.Html);
+        Assert.Contains("background:#dc2626", mail.Html);
+        Assert.Contains("&lt;Finance &amp; Co&gt;", mail.Html);
+        Assert.DoesNotContain("<Finance", mail.Html);
+        Assert.Contains("help@contoso.example", mail.Html);
+        Assert.Contains("Contoso Reviews only records your decision", mail.Body);
+        Assert.Same(brand.Logo, mail.Logo);
+    }
+
+    [Fact]
+    public void Message_has_text_html_and_inline_logo()
+    {
+        var message = new MailMessageText("s", "plain", "<p>html</p>", new MailImage([0x89, 0x50], "image/png"));
+        var entity = SmtpTransport.Compose(message);
+        var parts = entity is MimeKit.Multipart multipart ? Flatten(multipart).ToList() : [entity];
+        Assert.Contains(parts, p => p.ContentType.MimeType == "text/plain");
+        Assert.Contains(parts, p => p.ContentType.MimeType == "text/html");
+        Assert.Contains(parts, p => p.ContentType.MimeType == "image/png" && p.ContentId == "brand-logo");
+    }
+
+    [Theory]
+    [InlineData("#ffffff", "#182433")]
+    [InlineData("#facc15", "#182433")]
+    [InlineData("#0f766e", "#ffffff")]
+    [InlineData("#1e3a8a", "#ffffff")]
+    public void Button_text_stays_readable(string background, string expected) => Assert.Equal(expected, MailHtml.Foreground(background));
+
+    private static IEnumerable<MimeKit.MimeEntity> Flatten(MimeKit.Multipart multipart) =>
+        multipart.SelectMany(p => p is MimeKit.Multipart inner ? Flatten(inner) : [p]);
+}

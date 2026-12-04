@@ -1,0 +1,78 @@
+@page
+@model Acre.Pages.Admin.ReviewsModel
+@{
+    ViewData["Title"] = Ui.T("nav.reviews");
+    string[] filters = ["active", "blocked", "overdue", "issues", "all"];
+    var pager = new Pager(Model.P, Model.HasNext, Url.Page("Reviews")!, new Dictionary<string, string?>
+    {
+        ["groupId"] = Model.GroupId?.ToString(), ["status"] = Model.Status
+    });
+}
+@section Subtitle {
+    @if (Model.Group is { } group)
+    {
+        @Ui.T("reviews.group") <a asp-page="Group" asp-route-id="@group.Id">@group.Name</a>
+        <span> · </span><a asp-page="Reviews" asp-route-status="@Model.Status">@Ui.T("reviews.all-groups")</a>
+    }
+    else
+    {
+        @Ui.T("reviews.intro")
+    }
+}
+<div class="card">
+    <div class="card-header">
+        <ul class="nav nav-tabs card-header-tabs" aria-label="@Ui.T("reviews.status")">
+            @foreach (var filter in filters)
+            {
+                <li class="nav-item">
+                    <a class="nav-link @(Model.Status == filter ? "active" : null)" aria-current="@(Model.Status == filter ? "page" : null)"
+                       asp-page="Reviews" asp-route-status="@filter" asp-route-groupId="@Model.GroupId">@Ui.T($"reviews.filter.{filter}")</a>
+                </li>
+            }
+        </ul>
+    </div>
+    @if (Model.Rows.Length == 0)
+    {
+        <div class="card-body">
+            <partial name="_Empty" model='("clipboard-check", Ui.T("reviews.none"), Ui.T("reviews.none-text"))' />
+        </div>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table table-vcenter card-table table-hover">
+                <thead>
+                    <tr>
+                        <th scope="col">@Ui.T("reviews.col.group")</th>
+                        <th scope="col">@Ui.T("reviews.col.status")</th>
+                        <th scope="col">@Ui.T("reviews.col.opened")</th>
+                        <th scope="col">@Ui.T("reviews.col.deadline")</th>
+                        <th scope="col"><span class="visually-hidden">@Ui.T("common.details")</span></th>
+                    </tr>
+                </thead>
+                <tbody>
+                @foreach (var row in Model.Rows)
+                {
+                    <tr>
+                        <td>
+                            <a class="fw-medium" asp-page="Review" asp-route-id="@row.Id">@row.GroupName</a>
+                            <div class="text-secondary small">@Ui.T("review.number", row.Id) · @row.SourceName</div>
+                        </td>
+                        <td>
+                            <span class="@Tone.Badge(Tone.Of(row.State))">@Ui.Enum(row.State)</span>
+                            @if (row.Overdue && row.State is ReviewState.Open or ReviewState.Blocked)
+                            {
+                                <span class="badge bg-red-lt ms-1">@Ui.T("review.overdue")</span>
+                            }
+                        </td>
+                        <td class="text-secondary">@Ui.Time(row.OpenedAt)</td>
+                        <td class="text-secondary">@Ui.Time(row.Deadline)</td>
+                        <td class="text-end"><a class="btn btn-sm btn-ghost-secondary" asp-page="Review" asp-route-id="@row.Id" aria-label="@Ui.T("review.number", row.Id)"><icon name="chevron-right" /></a></td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    }
+    <partial name="_Pager" model="pager" />
+</div>

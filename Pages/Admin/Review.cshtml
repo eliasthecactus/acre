@@ -1,0 +1,183 @@
+@page "{id:long}"
+@model Acre.Pages.Admin.ReviewModel
+@{
+    var review = Model.Review;
+    ViewData["Title"] = Ui.T("review.number", review.Id);
+}
+@section Pretitle { <a asp-page="Reviews"><icon name="arrow-left" class="icon-sm" /> @Ui.T("nav.reviews")</a> }
+@section Subtitle {
+    <a asp-page="Group" asp-route-id="@review.GroupId">@Model.GroupName</a> · @Model.SourceName
+    · <a asp-page="Reviews" asp-route-groupId="@review.GroupId" asp-route-status="all">@Ui.T("review.history")</a>
+}
+@section Actions {
+    <span class="@Tone.Badge(Tone.Of(review.State)) fs-4 px-3 py-2">@Ui.Enum(review.State)</span>
+    @if (review.Overdue && Model.Actionable)
+    {
+        <span class="badge bg-red-lt fs-4 px-3 py-2">@Ui.T("review.overdue")</span>
+    }
+}
+<div class="row row-cards">
+    <div class="col-lg-4">
+        <div class="card mb-3">
+            <div class="card-header"><h2 class="card-title">@Ui.T("review.status")</h2></div>
+            <div class="card-body">
+                <div class="datagrid datagrid-1">
+                    <div class="datagrid-item"><div class="datagrid-title">@Ui.T("review.opened")</div><div class="datagrid-content">@Ui.Time(review.OpenedAt)</div></div>
+                    <div class="datagrid-item"><div class="datagrid-title">@Ui.T("review.occurrence")</div><div class="datagrid-content">@Ui.Time(review.OccurrenceAt, "review.manual")</div></div>
+                    <div class="datagrid-item"><div class="datagrid-title">@Ui.T("review.deadline")</div><div class="datagrid-content">@Ui.Time(review.Deadline, "review.not-started")</div></div>
+                    <div class="datagrid-item">
+                        <div class="datagrid-title">@Ui.T("review.routed-to")</div>
+                        <div class="datagrid-content">
+                            @(review.RoutedEmail ?? Ui.T("review.not-routed"))
+                            @if (review.RouteReason is not null)
+                            {
+                                <div class="text-secondary small">@Ui.Msg(review.RouteReason)</div>
+                            }
+                        </div>
+                    </div>
+                    @if (review.ClosedAt is { } closed)
+                    {
+                        <div class="datagrid-item">
+                            <div class="datagrid-title">@Ui.T("review.closed")</div>
+                            <div class="datagrid-content">
+                                @Ui.Time(closed)
+                                @if (review.CloseReason is not null)
+                                {
+                                    <div class="text-secondary small">@Ui.Msg(review.CloseReason)</div>
+                                }
+                            </div>
+                        </div>
+                    }
+                </div>
+            </div>
+            @if (Model.Actionable)
+            {
+                <div class="card-footer">
+                    <div class="d-grid gap-2">
+                        <form method="post" asp-page-handler="Reissue" data-confirm="@Ui.T("review.reissue-confirm")">
+                            <button type="submit" class="btn w-100"><icon name="refresh" class="me-1" /> @Ui.T("review.reissue")</button>
+                        </form>
+                        <form method="post" asp-page-handler="Fallback" data-confirm="@Ui.T("review.reissue-confirm")">
+                            <button type="submit" class="btn w-100"><icon name="user-check" class="me-1" /> @Ui.T("review.reissue-fallback")</button>
+                        </form>
+                    </div>
+                    <div class="text-secondary small mt-2">@Ui.T("review.reissue-hint")</div>
+                </div>
+            }
+        </div>
+        <div class="card">
+            <div class="card-header">
+                <h2 class="card-title">@Ui.T("review.jobs")</h2>
+                <div class="card-actions"><a asp-page="Operations" asp-route-tab="outbox" asp-route-reviewId="@review.Id">@Ui.T("review.jobs-history") <icon name="chevron-right" /></a></div>
+            </div>
+            @if (Model.Mail.Length == 0)
+            {
+                <div class="card-body text-secondary">@Ui.T("review.no-jobs")</div>
+            }
+            else
+            {
+                <div class="list-group list-group-flush">
+                    @foreach (var job in Model.Mail)
+                    {
+                        <div class="list-group-item">
+                            <div class="d-flex align-items-center gap-2">
+                                <icon name="mail" class="text-secondary" />
+                                <span class="fw-medium">@Ui.Enum(job.Kind)</span>
+                                <span class="@Tone.Badge(Tone.Of(job.State)) ms-auto">@Ui.Enum(job.State)</span>
+                            </div>
+                            <div class="text-secondary small mt-1">
+                                @Ui.T("review.job-attempts", job.Attempts) · @Ui.Time(job.AcceptedAt, "common.empty")
+                            </div>
+                            @if (job.LastError is not null)
+                            {
+                                <div class="text-danger small mt-1">@Ui.Msg(job.LastError)</div>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    </div>
+    <div class="col-lg-8">
+        @if (Model.Decision is { } decision)
+        {
+            <div class="card mb-3">
+                <div class="card-header"><h2 class="card-title">@Ui.T("review.decision")</h2></div>
+                <div class="card-body">
+                    <div class="d-flex align-items-start gap-3">
+                        <span class="avatar @(decision.Choice == ReviewDecision.Approve ? "bg-green-lt" : "bg-red-lt")">
+                            <icon name="@(decision.Choice == ReviewDecision.Approve ? "circle-check" : "flag")" />
+                        </span>
+                        <div class="flex-fill">
+                            <div>@Ui.T(decision.Late ? "review.decided-late" : "review.decided", Ui.Enum(decision.Choice), decision.Actor, decision.At)</div>
+                            <a class="small" asp-route-version="@decision.Version">@Ui.T("review.snapshot-version", decision.Version)</a>
+                            @if (decision.Comment is { } comment)
+                            {
+                                <blockquote class="preserve mt-3 mb-0 p-3 rounded bg-secondary-lt">@comment</blockquote>
+                            }
+                        </div>
+                    </div>
+                    @if (review.ResolutionNote is { } resolution)
+                    {
+                        <hr />
+                        <h3 class="h4">@Ui.T("review.resolution")</h3>
+                        <p class="preserve mb-0">@resolution</p>
+                    }
+                    else if (review.State == ReviewState.IssueReported)
+                    {
+                        <hr />
+                        <form method="post" asp-page-handler="Resolve">
+                            <label class="form-label required" asp-for="ResolutionNote">@Ui.T("field.resolution-note")</label>
+                            <textarea asp-for="ResolutionNote" class="form-control mb-3" maxlength="8000" required rows="4"></textarea>
+                            <label class="form-check mb-3">
+                                <input asp-for="RequestNew" class="form-check-input" />
+                                <span class="form-check-label">@Ui.T("review.request-new")</span>
+                            </label>
+                            <button type="submit" class="btn btn-primary">@Ui.T("review.record-resolution")</button>
+                        </form>
+                    }
+                </div>
+            </div>
+        }
+        <div class="card">
+            <div class="card-header">
+                <h2 class="card-title">@Ui.T("review.snapshots")</h2>
+                @if (Model.Versions.Length > 1)
+                {
+                    <div class="card-actions">
+                        <div class="btn-group" role="group" aria-label="@Ui.T("review.snapshots")">
+                            @foreach (var version in Model.Versions)
+                            {
+                                <a class="btn btn-sm @(Model.Version == version.Number ? "active" : null)" asp-route-version="@version.Number"
+                                   aria-current="@(Model.Version == version.Number ? "true" : null)" title="@Ui.Time(version.CapturedAt)">@Ui.T("review.snapshot-version", version.Number)</a>
+                            }
+                        </div>
+                    </div>
+                }
+            </div>
+            @if (Model.Membership is { } membership)
+            {
+                <div class="card-body border-bottom py-2">
+                    <ul class="nav nav-pills" role="tablist">
+                        <li class="nav-item" role="presentation">
+                            <a href="#direct" class="nav-link active" data-bs-toggle="tab" role="tab" aria-selected="true">@Ui.T("review.direct") <span class="badge bg-secondary-lt ms-2">@Ui.Number(membership.Direct.Length)</span></a>
+                        </li>
+                        <li class="nav-item" role="presentation">
+                            <a href="#effective" class="nav-link" data-bs-toggle="tab" role="tab" aria-selected="false" tabindex="-1">@Ui.T("review.effective") <span class="badge bg-secondary-lt ms-2">@Ui.Number(membership.Effective.Length)</span></a>
+                        </li>
+                    </ul>
+                </div>
+                <div class="tab-content">
+                    <div class="tab-pane active show" id="direct" role="tabpanel"><partial name="/Pages/Review/_Members.cshtml" model="membership.Direct" /></div>
+                    <div class="tab-pane" id="effective" role="tabpanel"><partial name="/Pages/Review/_Members.cshtml" model="membership.Effective" /></div>
+                </div>
+            }
+            else
+            {
+                <div class="card-body">
+                    <partial name="_Empty" model='("photo", Ui.T("review.no-snapshot"), (string?)null)' />
+                </div>
+            }
+        </div>
+    </div>
+</div>

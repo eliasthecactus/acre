@@ -1,0 +1,25 @@
+@page
+@model Acre.Pages.Account.LoginModel
+@{
+    ViewData["Title"] = Ui.T("login.title");
+}
+<div class="card card-md">
+    <div class="card-body">
+        <h1 class="h2 text-center mb-1">@Ui.T("login.title")</h1>
+        <p class="text-secondary text-center mb-4">@Ui.T("login.intro", Ui.Brand.Name)</p>
+        <partial name="_Errors" />
+        <form method="post">
+            <input asp-for="ReturnUrl" type="hidden" />
+            <div class="mb-3">
+                <label class="form-label" asp-for="Email">@Ui.T("field.email")</label>
+                <input asp-for="Email" class="form-control" type="email" autocomplete="username" required autofocus />
+            </div>
+            <div class="mb-4">
+                <label class="form-label" asp-for="Password">@Ui.T("field.password")</label>
+                <input asp-for="Password" class="form-control" type="password" autocomplete="current-password" required />
+            </div>
+            <button type="submit" class="btn btn-primary w-100">@Ui.T("login.submit")</button>
+        </form>
+    </div>
+</div>
+<p class="text-center text-secondary small mt-3">@Ui.T("login.owner-hint")</p>

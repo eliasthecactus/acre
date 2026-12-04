@@ -1,0 +1,165 @@
+using System.ComponentModel.DataAnnotations;
+using Acre.Administration;
+using Acre.Data;
+using Acre.Infrastructure;
+using Acre.Notifications;
+using Acre.Organization;
+using Acre.Web;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ViewFeatures;
+using Microsoft.EntityFrameworkCore;
+
+namespace Acre.Pages.Admin;
+
+public sealed class SettingsModel(AcreDb db, AdministrationService administration, OrganizationService organization,
+    SmtpSettings smtpSettings, Branding branding) : AdminPage
+{
+    public static readonly IReadOnlyList<(string Key, string Icon)> Tabs =
+        [("general", "building"), ("schedule", "calendar"), ("email", "mail"), ("branding", "palette")];
+
+    private string tab = "general";
+
+    [BindProperty(SupportsGet = true)]
+    public string Tab { get => tab; set => tab = Tabs.Any(t => t.Key == value) ? value : "general"; }
+
+    public BrandForm Appearance { get; private set; } = null!;
+    public DefaultsForm Defaults { get; private set; } = null!;
+    public ScheduleInput Schedule { get; private set; } = null!;
+    public MailInput Smtp { get; private set; } = null!;
+    public bool RelayCredentialsConfigured { get; private set; }
+    public DateTimeOffset? SmtpTestedAt { get; private set; }
+    public string? SmtpTestError { get; private set; }
+    public MailTestForm MailTest { get; private set; } = null!;
+    public bool SmtpConfigured { get; private set; }
+    public ViewDataDictionary ScheduleViewData => new(ViewData) { TemplateInfo = { HtmlFieldPrefix = nameof(Schedule) } };
+
+    public Task<IActionResult> OnGetAsync(CancellationToken ct) => ShowAsync(ct);
+
+    public Task<IActionResult> OnPostDefaultsAsync(DefaultsForm defaults, CancellationToken ct) =>
+        SaveAsync(async () => await administration.SaveDefaultsAsync(new DefaultsInput(defaults.FallbackEmail, defaults.BaseUrl,
+            defaults.SnapshotHours, defaults.RetentionDays, defaults.Language), Actor, ct) ? "notice.defaults-saved" : "notice.no-changes", ct);
+
+    public Task<IActionResult> OnPostScheduleAsync(ScheduleInput schedule, CancellationToken ct)
+    {
+        if (!schedule.TryRule(out var rule, out var error))
+            Error(error!);
+        return SaveAsync(async () => await organization.SetGlobalScheduleAsync(rule!, Actor, ct) ? "notice.schedule-saved" : "notice.no-changes", ct);
+    }
+
+    public Task<IActionResult> OnPostSmtpAsync(MailInput smtp, CancellationToken ct) =>
+        SaveAsync(async () => await smtpSettings.SaveAsync(new SmtpInput(smtp.Host, smtp.Port, smtp.StartTls, smtp.Sender, smtp.User,
+            smtp.Password, smtp.ClearCredentials), Actor, ct) ? "notice.smtp-saved" : "notice.no-changes", ct);
+
+    public Task<IActionResult> OnPostBrandingAsync(BrandForm appearance, CancellationToken ct) =>
+        SaveAsync(async () => await branding.SaveAsync(new BrandInput(appearance.Name, appearance.Color, appearance.Base, appearance.Font,
+            appearance.Radius, appearance.SupportEmail), Actor, ct) ? "notice.branding-saved" : "notice.no-changes", ct);
+
+    public Task<IActionResult> OnPostUploadAsync(string kind, IFormFile? file, CancellationToken ct) =>
+        SaveAsync(async () =>
+        {
+            await branding.UploadAsync(kind, file, Actor, ct);
+            return "notice.image-saved";
+        }, ct);
+
+    public Task<IActionResult> OnPostRemoveImageAsync(string kind, CancellationToken ct) =>
+        SaveAsync(async () => await branding.RemoveAsync(kind, Actor, ct) ? "notice.image-removed" : "notice.no-changes", ct);
+
+    public async Task<IActionResult> OnPostTestSmtpAsync(MailTestForm mailTest, CancellationToken ct)
+    {
+        if (!ModelState.IsValid)
+            return await ShowAsync(ct);
+        try
+        {
+            var (outcome, problem, recipient) = await smtpSettings.SendAsync(mailTest.Kind, mailTest.Recipient, mailTest.Language, Actor, ct);
+            if (outcome == SmtpSettings.TestOutcome.Changed)
+                Warn("notice.smtp-test-changed");
+            else if (problem is not null)
+                Warn("notice.smtp-send-failed", recipient, problem);
+            else
+                Tell(mailTest.Kind == SmtpSettings.SampleKind.Test ? "notice.smtp-test-sent" : "notice.smtp-sample-sent", recipient);
+            return RedirectToPage(new { tab = Tab });
+        }
+        catch (UserError error)
+        {
+            Error(error);
+            return await ShowAsync(ct);
+        }
+    }
+
+    private async Task<IActionResult> SaveAsync(Func<Task<string>> save, CancellationToken ct)
+    {
+        if (!ModelState.IsValid)
+            return await ShowAsync(ct);
+        try
+        {
+            Tell(await save());
+            return RedirectToPage(new { tab = Tab });
+        }
+        catch (UserError error)
+        {
+            Error(error);
+            return await ShowAsync(ct);
+        }
+    }
+
+    private async Task<IActionResult> ShowAsync(CancellationToken ct)
+    {
+        var settings = await db.Settings.AsNoTracking().SingleAsync(ct);
+        Defaults = new DefaultsForm
+        {
+            FallbackEmail = settings.FallbackEmail, BaseUrl = settings.BaseUrl, SnapshotHours = settings.SnapshotHours,
+            RetentionDays = settings.RetentionDays, Language = settings.Language
+        };
+        Schedule = ScheduleInput.From(ScheduleRule.Read(settings.ScheduleJson));
+        Appearance = new BrandForm
+        {
+            Name = settings.BrandName, Color = settings.BrandColor, Base = settings.BrandBase, Font = settings.BrandFont,
+            Radius = settings.BrandRadius, SupportEmail = settings.SupportEmail
+        };
+        Smtp = new MailInput { Host = settings.SmtpHost, Port = settings.SmtpPort, StartTls = settings.SmtpStartTls, Sender = settings.SmtpSender };
+        RelayCredentialsConfigured = settings.SmtpUser is not null && settings.SmtpSecret is not null;
+        SmtpTestedAt = settings.SmtpTestedAt;
+        SmtpConfigured = settings.SmtpHost is not null && settings.SmtpSender is not null;
+        MailTest = new MailTestForm { Recipient = settings.FallbackEmail, Language = Ui.Language };
+        SmtpTestError = await db.Alerts.AsNoTracking().Where(a => a.Key == AlertService.SmtpTest && a.ClearedAt == null)
+            .Select(a => a.Message).SingleOrDefaultAsync(ct);
+        return Page();
+    }
+
+    public sealed class DefaultsForm
+    {
+        [Required(ErrorMessage = "val.required"), StringLength(320, ErrorMessage = "val.length"), Display(Name = "field.fallback-email")] public string? FallbackEmail { get; set; }
+        [Required(ErrorMessage = "val.required"), StringLength(2048, ErrorMessage = "val.length"), Display(Name = "field.base-url")] public string? BaseUrl { get; set; }
+        [Range(1, 8760, ErrorMessage = "val.range"), Display(Name = "field.snapshot-hours")] public int SnapshotHours { get; set; }
+        [Range(1, 36500, ErrorMessage = "val.range"), Display(Name = "field.retention-days")] public int RetentionDays { get; set; }
+        [Required(ErrorMessage = "val.required"), StringLength(16, ErrorMessage = "val.length"), Display(Name = "field.language")] public string? Language { get; set; }
+    }
+
+    public sealed class BrandForm
+    {
+        [Required(ErrorMessage = "val.required"), StringLength(80, ErrorMessage = "val.length"), Display(Name = "field.brand-name")] public string? Name { get; set; }
+        [Required(ErrorMessage = "val.required"), StringLength(7, ErrorMessage = "val.length"), Display(Name = "field.brand-color")] public string? Color { get; set; }
+        public string? Base { get; set; }
+        public string? Font { get; set; }
+        public string? Radius { get; set; }
+        [StringLength(320, ErrorMessage = "val.length"), Display(Name = "field.support-email")] public string? SupportEmail { get; set; }
+    }
+
+    public sealed class MailTestForm
+    {
+        public SmtpSettings.SampleKind Kind { get; set; }
+        [StringLength(320, ErrorMessage = "val.length"), Display(Name = "field.recipient")] public string? Recipient { get; set; }
+        [StringLength(16, ErrorMessage = "val.length")] public string? Language { get; set; }
+    }
+
+    public sealed class MailInput
+    {
+        [StringLength(255, ErrorMessage = "val.length"), Display(Name = "field.host")] public string? Host { get; set; }
+        [Range(1, 65535, ErrorMessage = "val.range"), Display(Name = "field.port")] public int Port { get; set; }
+        public bool StartTls { get; set; }
+        [StringLength(320, ErrorMessage = "val.length"), Display(Name = "field.sender")] public string? Sender { get; set; }
+        [StringLength(1024, ErrorMessage = "val.length"), Display(Name = "field.user")] public string? User { get; set; }
+        [StringLength(8192, ErrorMessage = "val.length"), Display(Name = "field.password")] public string? Password { get; set; }
+        public bool ClearCredentials { get; set; }
+    }
+}

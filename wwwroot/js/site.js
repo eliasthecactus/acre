@@ -1,0 +1,150 @@
+// Progressive enhancements. Every page works without this file.
+(function () {
+  "use strict";
+  var root = document.documentElement;
+
+  // Theme: light, dark or follow the system.
+  function applyTheme(choice) {
+    var dark = choice === "dark" || (choice === "auto" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    root.setAttribute("data-bs-theme", dark ? "dark" : "light");
+    root.setAttribute("data-theme-choice", choice);
+    document.querySelectorAll("[data-theme-set]").forEach(function (button) {
+      button.classList.toggle("active", button.getAttribute("data-theme-set") === choice);
+    });
+  }
+  function currentTheme() {
+    try { return localStorage.getItem("acre-theme") || "auto"; } catch (e) { return "auto"; }
+  }
+  document.querySelectorAll("[data-theme-set]").forEach(function (button) {
+    button.addEventListener("click", function () {
+      var choice = button.getAttribute("data-theme-set");
+      try { localStorage.setItem("acre-theme", choice); } catch (e) { /* storage blocked */ }
+      applyTheme(choice);
+    });
+  });
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", function () {
+    if (currentTheme() === "auto") applyTheme("auto");
+  });
+  applyTheme(currentTheme());
+
+  // Preselect the browser's time zone where the server could not know it.
+  document.querySelectorAll("select[data-detect-zone]").forEach(function (select) {
+    try {
+      var zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      if (zone && select.querySelector('option[value="' + CSS.escape(zone) + '"]')) select.value = zone;
+    } catch (e) { /* keep the server default */ }
+  });
+
+  // Searchable selects.
+  if (window.TomSelect) {
+    document.querySelectorAll("select[data-searchable]").forEach(function (select) {
+      new TomSelect(select, {
+        maxOptions: null,
+        allowEmptyOption: true,
+        searchField: ["text", "optgroup"],
+        copyClassesToDropdown: false,
+        dropdownParent: "body",
+        render: { no_results: function () { return '<div class="no-results">' + (select.getAttribute("data-empty") || "") + "</div>"; } }
+      });
+    });
+    document.querySelectorAll("select[data-people]").forEach(function (select) {
+      var url = select.getAttribute("data-people");
+      new TomSelect(select, {
+        valueField: "value",
+        labelField: "text",
+        searchField: ["text"],
+        allowEmptyOption: true,
+        preload: "focus",
+        dropdownParent: "body",
+        load: function (query, done) {
+          fetch(url + "?q=" + encodeURIComponent(query), { credentials: "same-origin", headers: { Accept: "application/json" } })
+            .then(function (response) { return response.ok ? response.json() : []; })
+            .then(done, function () { done(); });
+        },
+        render: { no_results: function () { return '<div class="no-results">' + (select.getAttribute("data-empty") || "") + "</div>"; } }
+      });
+    });
+  }
+
+  // New directory source: show only the settings of the chosen type.
+  var kinds = document.querySelectorAll('input[type=radio][name="Input.Kind"]');
+  if (kinds.length) {
+    var showKind = function () {
+      var chosen = document.querySelector('input[type=radio][name="Input.Kind"]:checked');
+      document.querySelectorAll("[data-kind]").forEach(function (fieldset) {
+        fieldset.hidden = !!chosen && fieldset.getAttribute("data-kind") !== chosen.value;
+      });
+    };
+    kinds.forEach(function (radio) { radio.addEventListener("change", showKind); });
+    showKind();
+  }
+
+  // Ask before destructive or far-reaching actions.
+  document.querySelectorAll("form[data-confirm]").forEach(function (form) {
+    form.addEventListener("submit", function (event) {
+      if (!window.confirm(form.getAttribute("data-confirm"))) event.preventDefault();
+    });
+  });
+
+  // Branding: keep the colour picker and hex field in step, apply swatches and preview the colour live.
+  document.querySelectorAll("[data-color-field]").forEach(function (group) {
+    var text = group.querySelector("input[type=text]");
+    var picker = group.querySelector("input[type=color]");
+    function preview(value) {
+      if (/^#[0-9a-fA-F]{6}$/.test(value)) {
+        root.style.setProperty("--tblr-primary", value);
+        root.style.setProperty("--tblr-brand", value);
+      }
+    }
+    picker.addEventListener("input", function () { text.value = picker.value; preview(picker.value); });
+    text.addEventListener("input", function () { if (/^#[0-9a-fA-F]{6}$/.test(text.value)) picker.value = text.value; preview(text.value); });
+    document.querySelectorAll("[data-swatch]").forEach(function (swatch) {
+      swatch.addEventListener("click", function () {
+        var value = swatch.getAttribute("data-swatch");
+        text.value = value; picker.value = value; preview(value);
+      });
+    });
+  });
+
+  // Show the chosen file name and a preview before uploading.
+  document.querySelectorAll("input[type=file][data-preview]").forEach(function (input) {
+    var target = document.getElementById(input.getAttribute("data-preview"));
+    input.addEventListener("change", function () {
+      if (!target || !input.files || !input.files[0]) return;
+      var url = URL.createObjectURL(input.files[0]);
+      target.innerHTML = "";
+      var img = document.createElement("img");
+      img.src = url; img.alt = "";
+      target.appendChild(img);
+    });
+  });
+
+  // Copy buttons.
+  document.querySelectorAll("[data-copy]").forEach(function (button) {
+    button.addEventListener("click", function () {
+      var source = document.getElementById(button.getAttribute("data-copy"));
+      if (!source || !navigator.clipboard) return;
+      navigator.clipboard.writeText(source.innerText.trim()).then(function () {
+        var label = button.querySelector("[data-copy-label]");
+        if (!label) return;
+        var original = label.textContent;
+        label.textContent = button.getAttribute("data-copied") || original;
+        setTimeout(function () { label.textContent = original; }, 2000);
+      });
+    });
+  });
+
+  // Filters that apply as soon as they change. Empty fields are left out so links stay short.
+  document.querySelectorAll("[data-autosubmit]").forEach(function (field) {
+    field.addEventListener("change", function () {
+      if (field.form) field.form.requestSubmit();
+    });
+  });
+  document.querySelectorAll("form[method=get]").forEach(function (form) {
+    form.addEventListener("formdata", function (event) {
+      var empty = [];
+      event.formData.forEach(function (value, key) { if (value === "") empty.push(key); });
+      empty.forEach(function (key) { event.formData.delete(key); });
+    });
+  });
+})();

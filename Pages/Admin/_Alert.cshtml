@@ -1,0 +1,26 @@
+@model Acre.Data.Alert
+<div class="list-group-item">
+    <div class="row align-items-center g-3">
+        <div class="col-auto">
+            <span class="avatar avatar-sm @(Model.ClearedAt is null ? "bg-red-lt" : "bg-secondary-lt")">
+                <icon name="@(Model.ClearedAt is null ? "alert-triangle" : "circle-check")" />
+            </span>
+        </div>
+        <div class="col text-truncate-none">
+            <div class="text-body">@Ui.Msg(Model.Message)</div>
+            <div class="text-secondary small mt-1">
+                @Ui.T("alert.opened", Model.OpenedAt)
+                @if (Model.ClearedAt is { } cleared)
+                {
+                    <span> · @Ui.T("alert.cleared", cleared)</span>
+                }
+            </div>
+        </div>
+        @if (Url.IsLocalUrl(Model.Link))
+        {
+            <div class="col-auto">
+                <a href="@Model.Link" class="btn btn-sm">@Ui.T("common.details") <icon name="chevron-right" class="ms-1" /></a>
+            </div>
+        }
+    </div>
+</div>

@@ -1,0 +1,26 @@
+# Build output
+bin/
+obj/
+TestResults/
+*.user
+
+# Local development data: PostgreSQL cluster, data protection keys, TLS key
+.dev/
+
+# Secrets that must never be committed
+.env*
+*.key
+*.pem
+*.pfx
+*.p12
+
+# Asset tooling
+node_modules/
+
+# Editor and OS files
+.DS_Store
+.vs/
+.idea/
+
+# Local tooling
+.claude/

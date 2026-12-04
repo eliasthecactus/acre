@@ -1,0 +1,9 @@
+@model (string Icon, string Title, string? Text)
+<div class="empty">
+    <div class="empty-icon"><icon name="@Model.Icon" /></div>
+    <p class="empty-title">@Model.Title</p>
+    @if (Model.Text is { } text)
+    {
+        <p class="empty-subtitle text-secondary">@text</p>
+    }
+</div>

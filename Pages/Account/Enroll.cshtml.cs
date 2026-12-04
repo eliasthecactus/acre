@@ -1,0 +1,77 @@
+using System.ComponentModel.DataAnnotations;
+using System.Security.Claims;
+using Acre.Audit;
+using Acre.Data;
+using Acre.Infrastructure;
+using Acre.Localization;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.RazorPages;
+
+namespace Acre.Pages.Account;
+
+[Authorize(Policy = "AdminAccount")]
+public sealed class EnrollModel(AcreDb db, UserManager<IdentityUser> users, SignInManager<IdentityUser> signIn,
+    AuditLog audit, Ui ui) : PageModel
+{
+    [BindProperty(SupportsGet = true)] public string? ReturnUrl { get; set; }
+    [BindProperty, Required(ErrorMessage = "val.required"), StringLength(16, ErrorMessage = "val.length"), Display(Name = "field.code")] public string Code { get; set; } = "";
+    public string? Key { get; private set; }
+    /// <summary>The key in groups of four, easier to type by hand.</summary>
+    public string? FormattedKey => Key is null ? null : string.Join(' ', Key.Chunk(4).Select(c => new string(c)));
+    /// <summary>The otpauth URI as an inline SVG QR code. Rendered on the server, so the key never leaves the page.</summary>
+    public string? QrSvg { get; private set; }
+    public IReadOnlyList<string>? RecoveryCodes { get; private set; }
+    public string ContinueUrl => Url.IsLocalUrl(ReturnUrl) ? ReturnUrl! : Url.Page("/Admin/Index")!;
+
+    public Task<IActionResult> OnGetAsync(CancellationToken ct) => EnrollAsync(false, ct);
+    public Task<IActionResult> OnPostAsync(CancellationToken ct) => EnrollAsync(true, ct);
+
+    private async Task<IActionResult> EnrollAsync(bool submit, CancellationToken ct)
+    {
+        await using var tx = await db.WriteAsync(ct);
+        var user = await users.GetUserAsync(User);
+        if (user is null) return Challenge();
+        if (await users.GetTwoFactorEnabledAsync(user))
+            return User.HasClaim("amr", "mfa") ? LocalRedirect(ContinueUrl) : Forbid();
+        if (await users.GetAuthenticatorKeyAsync(user) is not { } key)
+        {
+            Ensure(await users.ResetAuthenticatorKeyAsync(user));
+            key = await users.GetAuthenticatorKeyAsync(user) ?? throw new InvalidOperationException("Authenticator key was not stored.");
+            await signIn.RefreshSignInAsync(user);
+        }
+        Key = key;
+        var issuer = ui.Brand.Name;
+        var account = await users.GetEmailAsync(user) ?? user.UserName ?? "admin";
+        var uri = $"otpauth://totp/{Uri.EscapeDataString(issuer)}:{Uri.EscapeDataString(account)}?secret={key}&issuer={Uri.EscapeDataString(issuer)}&digits=6&period=30";
+        using (var qr = QRCoder.QRCodeGenerator.GenerateQrCode(uri, QRCoder.QRCodeGenerator.ECCLevel.M))
+            QrSvg = new QRCoder.SvgQRCode(qr).GetGraphic(4, "#000000", "#ffffff", true, QRCoder.SvgQRCode.SizingMode.ViewBoxAttribute);
+        if (submit && ModelState.IsValid)
+        {
+            if (await users.VerifyTwoFactorTokenAsync(user, TokenOptions.DefaultAuthenticatorProvider, Normalize(Code)))
+            {
+                Ensure(await users.SetTwoFactorEnabledAsync(user, true));
+                RecoveryCodes = (await users.GenerateNewTwoFactorRecoveryCodesAsync(user, 10)
+                    ?? throw new InvalidOperationException("Recovery codes were not stored.")).ToArray();
+                audit.Record(user.Id, "admin.mfa.enroll", user.Id);
+                await db.SaveChangesAsync(ct);
+                await tx.CommitAsync(ct);
+                await signIn.SignInWithClaimsAsync(user, false, [new Claim("amr", "mfa")]);
+                Key = null;
+                QrSvg = null;
+                return Page();
+            }
+            ModelState.AddModelError(string.Empty, ui.T("account.code-rejected"));
+        }
+        await tx.CommitAsync(ct);
+        return Page();
+    }
+
+    internal static string Normalize(string value) => value.Replace(" ", "", StringComparison.Ordinal).Replace("-", "", StringComparison.Ordinal);
+
+    private static void Ensure(IdentityResult result)
+    {
+        if (!result.Succeeded) throw new InvalidOperationException("Could not update administrator authentication.");
+    }
+}

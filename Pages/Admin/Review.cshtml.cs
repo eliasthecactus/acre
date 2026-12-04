@@ -1,0 +1,91 @@
+using System.ComponentModel.DataAnnotations;
+using Acre.Data;
+using Acre.Infrastructure;
+using Acre.Reviews;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace Acre.Pages.Admin;
+
+public sealed class ReviewModel(AcreDb db, ReviewService reviews) : AdminPage
+{
+    [BindProperty(SupportsGet = true)] public int? Version { get; set; }
+    [BindProperty, StringLength(8000, ErrorMessage = "val.length"), Display(Name = "field.resolution-note")] public string? ResolutionNote { get; set; }
+    [BindProperty] public bool RequestNew { get; set; }
+
+    public Data.Review Review { get; private set; } = null!;
+    public string GroupName { get; private set; } = "";
+    public string SourceName { get; private set; } = "";
+    public Decision? Decision { get; private set; }
+    public SnapshotData? Membership { get; private set; }
+    public SnapshotVersion[] Versions { get; private set; } = [];
+    public Delivery[] Mail { get; private set; } = [];
+    public bool Actionable => Review.State is ReviewState.Open or ReviewState.Blocked;
+
+    public Task<IActionResult> OnGetAsync(long id, CancellationToken ct) => ShowAsync(id, ct);
+
+    public Task<IActionResult> OnPostReissueAsync(long id, CancellationToken ct) =>
+        ApplyAsync(id, () => reviews.ReissueAsync(id, false, Actor, ct), "notice.reissue", ct);
+
+    public Task<IActionResult> OnPostFallbackAsync(long id, CancellationToken ct) =>
+        ApplyAsync(id, () => reviews.ReissueAsync(id, true, Actor, ct), "notice.fallback", ct);
+
+    public Task<IActionResult> OnPostResolveAsync(long id, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(ResolutionNote))
+            Error("err.resolution-note");
+        return ApplyAsync(id, () => reviews.ResolveAsync(id, ResolutionNote, RequestNew, Actor, ct), "notice.resolved", ct);
+    }
+
+    private async Task<IActionResult> ApplyAsync(long id, Func<Task> action, string notice, CancellationToken ct)
+    {
+        if (!ModelState.IsValid)
+            return await ShowAsync(id, ct);
+        try
+        {
+            await action();
+        }
+        catch (UserError error)
+        {
+            Error(error);
+            return await ShowAsync(id, ct);
+        }
+        Tell(notice);
+        return RedirectToPage(new { id });
+    }
+
+    private async Task<IActionResult> ShowAsync(long id, CancellationToken ct)
+    {
+        var detail = await (from review in db.Reviews.AsNoTracking()
+                            join directoryGroup in db.Objects.AsNoTracking() on review.GroupId equals directoryGroup.Id
+                            join source in db.Sources.AsNoTracking() on directoryGroup.SourceId equals source.Id
+                            where review.Id == id
+                            select new { Review = review, Group = directoryGroup.Name, Source = source.Name }).SingleOrDefaultAsync(ct);
+        if (detail is null)
+            return NotFound();
+        Review = detail.Review;
+        GroupName = detail.Group;
+        SourceName = detail.Source;
+        Decision = await db.Decisions.AsNoTracking().SingleOrDefaultAsync(d => d.ReviewId == id, ct);
+        Versions = await db.Snapshots.AsNoTracking().Where(s => s.ReviewId == id).OrderByDescending(s => s.Version)
+            .Select(s => new SnapshotVersion(s.Version, s.CapturedAt)).ToArrayAsync(ct);
+        var version = Version ?? Decision?.Version ?? Review.Version;
+        if (Versions.Any(s => s.Number == version))
+        {
+            Version = version;
+            var json = await db.Snapshots.AsNoTracking().Where(s => s.ReviewId == id && s.Version == version)
+                .Select(s => s.DataJson).SingleOrDefaultAsync(ct);
+            if (json is not null)
+                Membership = SnapshotData.Read(json);
+        }
+        else if (Version is not null)
+            return NotFound();
+        Mail = await db.Outbox.AsNoTracking().Where(j => j.ReviewId == id).OrderByDescending(j => j.Id)
+            .Take(AdminInput.PageSize).Select(j => new Delivery(j.Kind, j.State, j.Attempts, j.LastError, j.AcceptedAt))
+            .ToArrayAsync(ct);
+        return Page();
+    }
+
+    public sealed record SnapshotVersion(int Number, DateTimeOffset CapturedAt);
+    public sealed record Delivery(JobKind Kind, JobState State, int Attempts, string? LastError, DateTimeOffset? AcceptedAt);
+}

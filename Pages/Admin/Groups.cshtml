@@ -1,0 +1,131 @@
+@page
+@model Acre.Pages.Admin.GroupsModel
+@{
+    ViewData["Title"] = Ui.T("groups.title");
+    var pager = new Pager(Model.P, Model.HasNext, Url.Page("Groups")!, new Dictionary<string, string?>
+    {
+        ["q"] = Model.Q, ["folderId"] = Model.FolderId?.ToString(), ["sourceId"] = Model.SourceId?.ToString(),
+        ["unowned"] = Model.Unowned ? "true" : null, ["includeRemoved"] = Model.IncludeRemoved ? "true" : null
+    });
+    var filtered = Model.Q is not null || Model.FolderId is not null || Model.SourceId is not null || Model.Unowned || Model.IncludeRemoved;
+}
+@section Subtitle { @Ui.T("groups.intro") }
+@section Actions {
+    <a class="btn" asp-page="Folders"><icon name="folders" class="me-1" /> @Ui.T("groups.browse-folders")</a>
+}
+<div class="card">
+    <div class="card-body border-bottom">
+        <form method="get" class="row g-2 align-items-end">
+            <div class="col-12 col-lg-4">
+                <label class="form-label" for="Q">@Ui.T("groups.filter.query")</label>
+                <div class="input-icon">
+                    <span class="input-icon-addon"><icon name="search" /></span>
+                    <input asp-for="Q" class="form-control" maxlength="200" placeholder="@Ui.T("groups.filter.placeholder")" />
+                </div>
+            </div>
+            <div class="col-6 col-lg-3">
+                <label class="form-label" for="SourceId">@Ui.T("groups.filter.source")</label>
+                <select asp-for="SourceId" class="form-select">
+                    <option value="">@Ui.T("groups.filter.all-sources")</option>
+                    @foreach (var source in Model.Sources)
+                    {
+                        <option value="@source.Id">@source.Name (@Ui.Enum(source.Kind))</option>
+                    }
+                </select>
+            </div>
+            <div class="col-6 col-lg-3">
+                <label class="form-label" for="FolderId">@Ui.T("groups.filter.folder")</label>
+                <select asp-for="FolderId" class="form-select">
+                    <option value="">@Ui.T("groups.filter.all-folders")</option>
+                    <option value="0">@Ui.T("folders.root-unplaced")</option>
+                    @foreach (var folder in Model.Organization.Folders)
+                    {
+                        <option value="@folder.Id">@Model.Organization.Path(folder.Id, Ui)</option>
+                    }
+                </select>
+            </div>
+            <div class="col-12 col-lg-2 d-flex gap-2">
+                <button type="submit" class="btn btn-primary flex-fill"><icon name="filter" class="me-1" /> @Ui.T("common.filter")</button>
+            </div>
+            <div class="col-12 d-flex flex-wrap gap-3 pt-1">
+                <label class="form-check form-switch m-0">
+                    <input asp-for="Unowned" class="form-check-input" />
+                    <span class="form-check-label">@Ui.T("groups.filter.unowned")</span>
+                </label>
+                <label class="form-check form-switch m-0">
+                    <input asp-for="IncludeRemoved" class="form-check-input" />
+                    <span class="form-check-label">@Ui.T("groups.filter.removed")</span>
+                </label>
+                @if (filtered)
+                {
+                    <a class="ms-auto" asp-page="Groups"><icon name="x" /> @Ui.T("common.clear-filters")</a>
+                }
+            </div>
+        </form>
+    </div>
+    @if (Model.Rows.Length == 0)
+    {
+        <div class="card-body">
+            <partial name="_Empty" model='("users-group", Ui.T("groups.none"), filtered ? Ui.T("groups.none-filtered") : Ui.T("groups.none-text"))' />
+        </div>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table table-vcenter card-table table-hover">
+                <thead>
+                    <tr>
+                        <th scope="col">@Ui.T("groups.col.group")</th>
+                        <th scope="col">@Ui.T("groups.col.folder")</th>
+                        <th scope="col">@Ui.T("groups.col.owner")</th>
+                        <th scope="col">@Ui.T("groups.col.status")</th>
+                    </tr>
+                </thead>
+                <tbody>
+                @foreach (var row in Model.Rows)
+                {
+                    var owner = Model.Organization.Owner(row.Setting?.OwnerId, row.Setting?.FolderId);
+                    var status = row.Group.Missing ? ("group.status.removed", "secondary") : row.Group.Foreign ? ("group.status.foreign", "purple")
+                        : !row.Source.Enabled ? ("group.status.source-disabled", "secondary") : !row.Group.CoverageComplete ? ("group.status.incomplete", "yellow")
+                        : ("group.status.present", "green");
+                    <tr>
+                        <td>
+                            <a class="fw-medium" asp-page="Group" asp-route-id="@row.Group.Id">@row.Group.Name</a>
+                            <div class="text-secondary small"><icon name="@(row.Source.Kind == DirectoryKind.Entra ? "cloud" : "server")" class="icon-sm" /> @row.Source.Name</div>
+                        </td>
+                        <td class="text-secondary"><icon name="folder" class="icon-sm" /> @Model.Organization.Path(row.Setting?.FolderId, Ui)</td>
+                        <td>
+                            @if (owner.UserId is null)
+                            {
+                                <span class="badge bg-orange-lt">@Ui.T("owner.status.unowned")</span>
+                            }
+                            else
+                            {
+                                <div class="text-truncate">@(owner.User?.Name ?? owner.Name(Ui))</div>
+                                <div class="text-secondary small">
+                                    @if (owner.FromFolder is { } inherited)
+                                    {
+                                        <span>@Ui.T("owner.inherited-from") <a asp-page="Folders" asp-route-id="@inherited.Id">@inherited.Name</a></span>
+                                    }
+                                    else
+                                    {
+                                        <span>@owner.Status(Ui)</span>
+                                    }
+                                </div>
+                            }
+                        </td>
+                        <td>
+                            <span class="@Tone.Badge(status.Item2)">@Ui.T(status.Item1)</span>
+                            @if (row.Setting?.PauseReason is not null)
+                            {
+                                <span class="badge bg-secondary-lt ms-1"><icon name="player-pause" class="icon-sm" /> @Ui.T("groups.paused")</span>
+                            }
+                        </td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    }
+    <partial name="_Pager" model="pager" />
+</div>

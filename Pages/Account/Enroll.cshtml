@@ -1,0 +1,69 @@
+@page
+@model Acre.Pages.Account.EnrollModel
+@{
+    ViewData["Title"] = Ui.T("enroll.title");
+    ViewData["Width"] = "narrow";
+}
+@if (Model.RecoveryCodes is { } codes)
+{
+    <div class="card card-md">
+        <div class="card-body">
+            <div class="text-center mb-4">
+                <span class="avatar avatar-lg bg-green-lt mb-3"><icon name="circle-check" /></span>
+                <h1 class="h2 mb-1">@Ui.T("enroll.codes-title")</h1>
+                <p class="text-secondary mb-0">@Ui.T("enroll.codes-body")</p>
+            </div>
+            <ul class="recovery-codes p-0 mb-3" id="recovery-codes">
+                @foreach (var code in codes)
+                {
+                    <li>@code</li>
+                }
+            </ul>
+            <div class="d-flex flex-wrap gap-2">
+                <button type="button" class="btn" data-copy="recovery-codes" data-copied="@Ui.T("common.copied")">
+                    <icon name="copy" class="me-1" /> <span data-copy-label>@Ui.T("enroll.copy-codes")</span>
+                </button>
+                <a class="btn btn-primary ms-auto" href="@Model.ContinueUrl">@Ui.T("enroll.continue", Ui.Brand.Name) <icon name="arrow-right" class="ms-1" /></a>
+            </div>
+        </div>
+    </div>
+}
+else
+{
+    <div class="card card-md">
+        <div class="card-body">
+            <div class="text-center mb-4">
+                <span class="avatar avatar-lg bg-primary-lt mb-3"><icon name="shield-lock" /></span>
+                <h1 class="h2 mb-1">@Ui.T("enroll.title")</h1>
+                <p class="text-secondary mb-0">@Ui.T("enroll.body")</p>
+            </div>
+            <partial name="_Errors" />
+            <div class="row g-4 align-items-center mb-4">
+                <div class="col-sm-auto text-center">
+                    <div class="qr-code mx-auto" role="img" aria-label="@Ui.T("enroll.qr")">@Html.Raw(Model.QrSvg)</div>
+                </div>
+                <div class="col">
+                    <ol class="ps-3 mb-3">
+                        <li>@Ui.T("enroll.step.scan")</li>
+                        <li>@Ui.T("enroll.step.code")</li>
+                    </ol>
+                    <div class="text-secondary small mb-1">@Ui.T("enroll.manual")</div>
+                    <div class="d-flex align-items-center gap-2">
+                        <code class="secret-key flex-fill p-2" id="secret-key">@Model.FormattedKey</code>
+                        <button type="button" class="btn btn-icon" data-copy="secret-key" data-copied="@Ui.T("common.copied")" aria-label="@Ui.T("common.copy")">
+                            <icon name="copy" /><span class="visually-hidden" data-copy-label>@Ui.T("common.copy")</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+            <form method="post">
+                <input asp-for="ReturnUrl" type="hidden" />
+                <label class="form-label" asp-for="Code">@Ui.T("enroll.code")</label>
+                <div class="input-group">
+                    <input asp-for="Code" class="form-control secret-key" inputmode="numeric" autocomplete="one-time-code" placeholder="000 000" required autofocus />
+                    <button type="submit" class="btn btn-primary">@Ui.T("enroll.submit")</button>
+                </div>
+            </form>
+        </div>
+    </div>
+}

@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.15" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.15" PrivateAssets="all" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
+    <PackageReference Include="Novell.Directory.Ldap.NETStandard" Version="4.0.0" />
+    <PackageReference Include="MailKit" Version="4.18.2" />
+    <PackageReference Include="QRCoder" Version="1.9.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Remove="tests/**/*.cs" />
+    <Content Remove="tests/**/*" />
+    <None Remove="tests/**/*" />
+    <Content Remove="Localization/Resources/*.json" />
+    <None Remove="Localization/Resources/*.json" />
+    <EmbeddedResource Include="Localization/Resources/*.json" LogicalName="Acre.Localization.%(Filename).json" />
+    <Content Remove="Web/Resources/*.json" />
+    <None Remove="Web/Resources/*.json" />
+    <EmbeddedResource Include="Web/Resources/icons.json" LogicalName="Acre.Web.icons.json" />
+    <Compile Remove="tools/**" />
+    <Content Remove="tools/**" />
+    <None Remove="tools/**" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Acre.Tests" />
+  </ItemGroup>
+</Project>

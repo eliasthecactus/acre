@@ -1,0 +1,94 @@
+@page
+@model Acre.Pages.Admin.IntegrationsModel
+@{
+    ViewData["Title"] = Ui.T("integrations.title");
+}
+@section Subtitle { @Ui.T("integrations.intro") }
+@section Actions {
+    <a class="btn" href="#setup-guide"><icon name="list-check" class="me-1" /> @Ui.T("guide.title")</a>
+    <a class="btn" asp-page="Operations" asp-route-tab="sync"><icon name="history" class="me-1" /> @Ui.T("integrations.runs")</a>
+    <a class="btn btn-primary" asp-page="Source"><icon name="plus" class="me-1" /> @Ui.T("integrations.add")</a>
+}
+@if (Model.Sources.Length == 0)
+{
+    <div class="card mb-4">
+        <div class="card-body">
+            <partial name="_Empty" model='("plug-connected", Ui.T("integrations.none"), Ui.T("integrations.none-text"))' />
+            <div class="text-center"><a class="btn btn-primary" asp-page="Source"><icon name="plus" class="me-1" /> @Ui.T("integrations.add")</a></div>
+        </div>
+    </div>
+}
+else
+{
+    <div class="row row-cards mb-4">
+        @foreach (var source in Model.Sources)
+        {
+            <div class="col-md-6 col-xl-4">
+                <div class="card h-100">
+                    <div class="card-body">
+                        <div class="d-flex align-items-center gap-3 mb-3">
+                            <span class="avatar bg-primary-lt"><icon name="@(source.Kind == DirectoryKind.Entra ? "cloud" : "server")" /></span>
+                            <div class="flex-fill text-truncate">
+                                <a class="fw-semibold text-body text-truncate d-block" asp-page="Source" asp-route-id="@source.Id">@source.Name</a>
+                                <div class="text-secondary small">@Ui.Enum(source.Kind)</div>
+                            </div>
+                            <span class="@Tone.Badge(Tone.OfSource(source.Status))">@Ui.T(source.Status)</span>
+                        </div>
+                        <div class="datagrid datagrid-2 small">
+                            <div class="datagrid-item">
+                                <div class="datagrid-title">@Ui.T("integrations.col.tested")</div>
+                                <div class="datagrid-content text-body">@Ui.Time(source.Tested, "source.test-required")</div>
+                            </div>
+                            <div class="datagrid-item">
+                                <div class="datagrid-title">@Ui.T("integrations.col.success")</div>
+                                <div class="datagrid-content text-body">@Ui.Time(source.LastSuccess)</div>
+                            </div>
+                        </div>
+                        @if (source.Queued is not null)
+                        {
+                            <div class="text-secondary small mt-3"><icon name="clock" class="icon-sm" /> @Ui.T("integrations.queued")</div>
+                        }
+                        @if (source.Error is not null)
+                        {
+                            <div class="text-danger small mt-3"><icon name="alert-circle" class="icon-sm" /> @Ui.Msg(source.Error)</div>
+                        }
+                    </div>
+                    <div class="card-footer d-flex flex-wrap align-items-center gap-2">
+                        <form method="post" asp-page-handler="Test" asp-route-id="@source.Id" class="m-0">
+                            <button type="submit" class="btn btn-sm"><icon name="plug-connected" class="me-1" /> @Ui.T("source.test")</button>
+                        </form>
+                        @if (source.Enabled && source.Tested is not null)
+                        {
+                            <form method="post" asp-page-handler="Sync" asp-route-id="@source.Id" class="m-0">
+                                <button type="submit" class="btn btn-sm"><icon name="refresh" class="me-1" /> @Ui.T("source.sync")</button>
+                            </form>
+                        }
+                        <a class="btn btn-sm btn-ghost-secondary ms-auto" asp-page="Source" asp-route-id="@source.Id"><icon name="settings" class="me-1" /> @Ui.T("integrations.configure")</a>
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+}
+<div class="card" id="setup-guide">
+    <div class="card-header">
+        <div>
+            <h2 class="card-title"><icon name="list-check" class="me-2 text-secondary" /> @Ui.T("guide.title")</h2>
+            <div class="card-subtitle">@Ui.T("guide.subtitle")</div>
+        </div>
+    </div>
+    <div class="card-header">
+        <ul class="nav nav-tabs card-header-tabs" role="tablist">
+            <li class="nav-item" role="presentation">
+                <a href="#guide-ad" class="nav-link active" data-bs-toggle="tab" role="tab" aria-selected="true"><icon name="server" class="me-2" /> @Ui.Enum(DirectoryKind.AdDs)</a>
+            </li>
+            <li class="nav-item" role="presentation">
+                <a href="#guide-entra" class="nav-link" data-bs-toggle="tab" role="tab" aria-selected="false" tabindex="-1"><icon name="brand-azure" class="me-2" /> @Ui.Enum(DirectoryKind.Entra)</a>
+            </li>
+        </ul>
+    </div>
+    <div class="card-body tab-content">
+        <div class="tab-pane active show" id="guide-ad" role="tabpanel"><partial name="_SetupGuide" model="DirectoryKind.AdDs" /></div>
+        <div class="tab-pane" id="guide-entra" role="tabpanel"><partial name="_SetupGuide" model="DirectoryKind.Entra" /></div>
+    </div>
+</div>

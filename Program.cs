@@ -1,0 +1,165 @@
+using System.Text.Encodings.Web;
+using System.Text.Unicode;
+using System.Threading.RateLimiting;
+using Acre.Administration;
+using Acre.Audit;
+using Acre.Data;
+using Acre.Directory;
+using Acre.Infrastructure;
+using Acre.Localization;
+using Acre.Notifications;
+using Acre.Organization;
+using Acre.Reviews;
+using Acre.Web;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.EntityFrameworkCore;
+
+const string admin = "Admin";
+var migrate = args is ["--migrate"];
+var recoverAdmin = args is ["--recover-admin"];
+var builder = WebApplication.CreateBuilder(migrate || recoverAdmin ? [] : args);
+var connectionString = builder.Configuration.GetConnectionString("Acre")
+    ?? throw new InvalidOperationException("Configure ConnectionStrings__Acre.");
+if (migrate)
+{
+    await using var db = new AcreDb(new DbContextOptionsBuilder<AcreDb>().UseNpgsql(connectionString).Options);
+    await db.Database.MigrateAsync();
+    return;
+}
+
+builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
+builder.Logging.AddFilter("Microsoft.AspNetCore.Routing.EndpointMiddleware", LogLevel.Warning);
+builder.Logging.AddFilter("Microsoft.AspNetCore.Mvc", LogLevel.Warning);
+builder.Logging.AddFilter("Microsoft.EntityFrameworkCore.Database.Command", LogLevel.Warning);
+builder.Logging.AddFilter("System.Net.Http.HttpClient", LogLevel.Warning);
+var keys = builder.Configuration["Acre:DataProtectionPath"]
+    ?? throw new InvalidOperationException("Configure Acre__DataProtectionPath with a durable, private directory.");
+builder.Services.AddDataProtection().SetApplicationName("Acre").PersistKeysToFileSystem(new DirectoryInfo(keys));
+builder.Services.AddDbContext<AcreDb>(options => options.UseNpgsql(connectionString));
+builder.Services.AddIdentity<IdentityUser, IdentityRole>(options =>
+{
+    options.Password.RequiredLength = 14;
+    options.Password.RequireNonAlphanumeric = false;
+    options.Password.RequireUppercase = false;
+    options.Password.RequireLowercase = false;
+    options.Password.RequireDigit = false;
+    options.Password.RequiredUniqueChars = 4;
+    options.User.RequireUniqueEmail = true;
+    options.Lockout.MaxFailedAccessAttempts = 10;
+    options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
+}).AddEntityFrameworkStores<AcreDb>().AddDefaultTokenProviders().AddErrorDescriber<LocalizedIdentityErrors>();
+builder.Services.ConfigureApplicationCookie(options =>
+{
+    options.Cookie.Name = "__Host-acre-admin";
+    options.Cookie.HttpOnly = true;
+    options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+    options.Cookie.Path = "/";
+    // Lax is required on a fallback link arriving from an email client.
+    options.Cookie.SameSite = SameSiteMode.Lax;
+    options.LoginPath = "/Account/Login";
+    options.AccessDeniedPath = "/Account/Enroll";
+    options.SlidingExpiration = false;
+    options.ExpireTimeSpan = TimeSpan.FromHours(8);
+});
+builder.Services.Configure<SecurityStampValidatorOptions>(x =>
+{
+    // Operator recovery must invalidate existing sessions on their next request.
+    x.ValidationInterval = TimeSpan.Zero;
+    x.OnRefreshingPrincipal = context =>
+    {
+        // Identity regenerates claims from the database when validating the security stamp.
+        // Preserve the assurance achieved by this particular sign-in, not by the user in general.
+        var amr = context.CurrentPrincipal?.FindFirst("amr");
+        if (amr?.Value == "mfa" && context.NewPrincipal?.Identity is System.Security.Claims.ClaimsIdentity identity
+            && !identity.HasClaim("amr", "mfa"))
+            identity.AddClaim(amr);
+        return Task.CompletedTask;
+    };
+});
+builder.Services.AddAntiforgery(x => x.Cookie.SecurePolicy = CookieSecurePolicy.Always);
+builder.Services.AddAuthorizationBuilder()
+    .AddPolicy("AdminAccount", policy => policy.RequireRole(admin))
+    .AddPolicy(admin, policy => policy.RequireRole(admin).RequireClaim("amr", "mfa"));
+builder.Services.AddAcreLocalization();
+// German text renders as UTF-8 characters rather than numeric entities; markup characters are still encoded.
+builder.Services.Configure<Microsoft.Extensions.WebEncoders.WebEncoderOptions>(options =>
+    options.TextEncoderSettings = new TextEncoderSettings(UnicodeRanges.BasicLatin, UnicodeRanges.Latin1Supplement,
+        UnicodeRanges.GeneralPunctuation));
+builder.Services.AddRazorPages(options => options.Conventions.AuthorizeFolder("/Admin", admin))
+    // Required fields carry an explicit, localized [Required]. Without this, every non-nullable string (such as an optional
+    // ?tab= query value) would be required too, with an untranslated message.
+    .AddMvcOptions(options => options.SuppressImplicitRequiredAttributeForNonNullableReferenceTypes = true)
+    .AddDataAnnotationsLocalization();
+builder.Services.AddRateLimiter(x =>
+{
+    x.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    x.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
+    {
+        var path = context.Request.Path;
+        var review = path.StartsWithSegments("/Review", StringComparison.OrdinalIgnoreCase);
+        if (!review && !path.StartsWithSegments("/Account", StringComparison.OrdinalIgnoreCase)
+                    && !path.StartsWithSegments("/Setup", StringComparison.OrdinalIgnoreCase))
+            return RateLimitPartition.GetNoLimiter("other");
+        return RateLimitPartition.GetFixedWindowLimiter($"{review}:{context.Connection.RemoteIpAddress}",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = review ? 90 : 18, Window = TimeSpan.FromMinutes(1), AutoReplenishment = true
+            });
+    });
+});
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<SecretBox>();
+builder.Services.AddSingleton<WorkerPulse>();
+builder.Services.AddSingleton<WorkerSignal>();
+builder.Services.AddScoped<AuditLog>();
+builder.Services.AddScoped<AlertService>();
+builder.Services.AddSingleton<MailTemplates>();
+builder.Services.AddScoped<IMailTransport, SmtpTransport>();
+builder.Services.AddScoped<SmtpSettings>();
+builder.Services.AddScoped<OutboxDelivery>();
+builder.Services.AddDirectories();
+builder.Services.AddScoped<OwnershipMonitor>();
+builder.Services.AddScoped<OrganizationService>();
+builder.Services.AddScoped<AdministrationService>();
+builder.Services.AddScoped<Branding>();
+builder.Services.AddScoped<ReviewService>();
+builder.Services.AddScoped<IOutboxParticipant, ReviewMail>();
+builder.Services.AddHostedService<AcreWorker>();
+
+var app = builder.Build();
+if (recoverAdmin)
+{
+    await using (app)
+    {
+        await using var scope = app.Services.CreateAsyncScope();
+        Environment.ExitCode = await AdminRecovery.RunAsync(scope.ServiceProvider, admin);
+    }
+    return;
+}
+
+app.UseExceptionHandler("/Error");
+app.UseHsts();
+app.Use(async (context, next) =>
+{
+    var headers = context.Response.Headers;
+    headers.CacheControl = "no-store";
+    headers["Referrer-Policy"] = "no-referrer";
+    headers["X-Content-Type-Options"] = "nosniff";
+    // The component library draws form controls with data: SVGs; scripts and styles only come from this origin.
+    headers["Content-Security-Policy"] = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+    await next();
+});
+app.UseRouting();
+app.UseAcreCulture();
+app.UseRateLimiter();
+app.UseAuthentication();
+app.UseAuthorization();
+app.MapStaticAssets();
+app.MapRazorPages();
+app.MapBranding();
+app.MapAdminApi(admin);
+app.MapGet("/health/ready", async (AcreDb db, WorkerPulse pulse, CancellationToken ct) =>
+    pulse.IsReady && await db.Database.CanConnectAsync(ct) ? Results.Text("ready\n") : Results.StatusCode(503));
+await app.RunAsync();

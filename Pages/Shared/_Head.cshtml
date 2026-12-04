@@ -1,0 +1,15 @@
+@{
+    var brand = Ui.Brand;
+}
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<title>@(ViewData["Title"] is { } title ? $"{title} · {brand.Name}" : brand.Name)</title>
+<link rel="icon" href="@brand.AssetUrl(Brand.Icon)" />
+<script src="~/js/theme.js" asp-append-version="true"></script>
+<link rel="stylesheet" href="~/lib/tabler/tabler.min.css" asp-append-version="true" />
+<link rel="stylesheet" href="~/lib/tabler/tabler-themes.min.css" asp-append-version="true" />
+<link rel="stylesheet" href="~/lib/tom-select/tom-select.bootstrap5.min.css" asp-append-version="true" />
+<link rel="stylesheet" href="~/lib/tabler/tabler-vendors.min.css" asp-append-version="true" />
+<link rel="stylesheet" href="~/site.css" asp-append-version="true" />
+<link rel="stylesheet" href="/brand/theme.css?v=@brand.Version" />

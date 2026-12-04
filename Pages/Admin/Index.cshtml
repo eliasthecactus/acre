@@ -1,0 +1,141 @@
+@page
+@model Acre.Pages.Admin.IndexModel
+@{
+    ViewData["Title"] = Ui.T("dashboard.title");
+    var directoryReady = Model.Sources.Any(s => s.Enabled && s.Tested is not null && s.LastSuccess is not null);
+    (bool Done, string Icon, string Title, string Text, string Page, string? Tab, bool Optional)[] steps =
+    [
+        (true, "shield-check", "dashboard.step.admin", "dashboard.step.admin-text", "/Admin/Index", null, false),
+        (Model.SmtpReady, "mail", "dashboard.step.smtp", "dashboard.step.smtp-text", "/Admin/Settings", "email", false),
+        (directoryReady, "plug-connected", "dashboard.step.directory", "dashboard.step.directory-text", "/Admin/Integrations", null, false),
+        (Ui.Brand.IsCustomized, "palette", "dashboard.step.branding", "dashboard.step.branding-text", "/Admin/Settings", "branding", true),
+    ];
+    var done = steps.Count(s => s.Done);
+    (string Icon, string Tone, int Value, string Label, string Page, object? Route)[] stats =
+    [
+        ("users-group", "primary", Model.Groups, "dashboard.stat.groups", "/Admin/Groups", null),
+        ("user-question", Model.Unowned > 0 ? "orange" : "secondary", Model.Unowned, "dashboard.stat.unowned", "/Admin/Groups", new { unowned = true }),
+        ("clipboard-check", "azure", Model.Active, "dashboard.stat.open", "/Admin/Reviews", null),
+        ("hourglass", Model.Overdue > 0 ? "red" : "secondary", Model.Overdue, "dashboard.stat.overdue", "/Admin/Reviews", new { status = "overdue" }),
+        ("flag", Model.Unresolved > 0 ? "yellow" : "secondary", Model.Unresolved, "dashboard.stat.issues", "/Admin/Reviews", new { status = "issues" }),
+        ("mail", Model.FailedMail > 0 ? "red" : "secondary", Model.FailedMail, "dashboard.stat.failed-mail", "/Admin/Operations", new { tab = "outbox", state = "failed" }),
+    ];
+}
+@section Pretitle { @Ui.T("dashboard.pretitle") }
+@section Actions {
+    <a class="btn btn-primary" asp-page="Reviews"><icon name="clipboard-check" class="me-1" /> @Ui.T("dashboard.go-reviews")</a>
+}
+@if (!Model.SmtpReady || !directoryReady)
+{
+    <div class="card mb-4">
+        <div class="card-header">
+            <div>
+                <h2 class="card-title">@Ui.T("dashboard.getting-started")</h2>
+                <div class="card-subtitle">@Ui.T("dashboard.getting-started-progress", done, steps.Length)</div>
+            </div>
+        </div>
+        <div class="progress progress-sm rounded-0">
+            <div class="progress-bar bg-primary w-@(done * 25)" role="progressbar" aria-valuenow="@done" aria-valuemin="0" aria-valuemax="@steps.Length" aria-label="@Ui.T("dashboard.getting-started")"></div>
+        </div>
+        <div class="list-group list-group-flush">
+            @foreach (var step in steps)
+            {
+                <div class="list-group-item">
+                    <div class="row align-items-center g-3">
+                        <div class="col-auto">
+                            <span class="avatar @(step.Done ? "bg-green-lt" : "bg-primary-lt")"><icon name="@(step.Done ? "check" : step.Icon)" /></span>
+                        </div>
+                        <div class="col">
+                            <div class="fw-medium @(step.Done ? "text-secondary text-decoration-line-through" : null)">
+                                @Ui.T(step.Title)
+                                @if (step.Optional)
+                                {
+                                    <span class="badge bg-secondary-lt ms-1">@Ui.T("common.optional")</span>
+                                }
+                            </div>
+                            <div class="text-secondary small">@Ui.T(step.Text)</div>
+                        </div>
+                        @if (!step.Done)
+                        {
+                            <div class="col-auto">
+                                <a class="btn btn-sm" asp-page="@step.Page" asp-route-tab="@step.Tab">@Ui.T("dashboard.step.open") <icon name="arrow-right" class="ms-1" /></a>
+                            </div>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+    </div>
+}
+<div class="row row-cards mb-4">
+    @foreach (var stat in stats)
+    {
+        <div class="col-6 col-md-4 col-xl-2">
+            <a class="card card-sm card-link card-link-pop h-100" href="@Url.Page(stat.Page, stat.Route)">
+                <div class="card-body">
+                    <span class="avatar stat-icon bg-@(stat.Tone)-lt mb-3"><icon name="@stat.Icon" /></span>
+                    <div class="h1 mb-0">@Ui.Number(stat.Value)</div>
+                    <div class="text-secondary">@Ui.T(stat.Label)</div>
+                </div>
+            </a>
+        </div>
+    }
+</div>
+<div class="row row-cards">
+    <div class="col-lg-8">
+        <div class="card h-100">
+            <div class="card-header">
+                <h2 class="card-title">@Ui.T("dashboard.alerts")</h2>
+                <div class="card-actions"><a asp-page="Operations">@Ui.T("dashboard.history") <icon name="chevron-right" /></a></div>
+            </div>
+            @if (Model.Alerts.Length == 0)
+            {
+                <div class="card-body">
+                    <partial name="_Empty" model='("circle-check", Ui.T("dashboard.no-alerts"), Ui.T("dashboard.no-alerts-text"))' />
+                </div>
+            }
+            else
+            {
+                <div class="list-group list-group-flush">
+                    @foreach (var alert in Model.Alerts)
+                    {
+                        <partial name="_Alert" model="alert" />
+                    }
+                </div>
+            }
+        </div>
+    </div>
+    <div class="col-lg-4">
+        <div class="card h-100">
+            <div class="card-header">
+                <h2 class="card-title">@Ui.T("dashboard.directories")</h2>
+                <div class="card-actions"><a asp-page="Integrations">@Ui.T("dashboard.manage") <icon name="chevron-right" /></a></div>
+            </div>
+            @if (Model.Sources.Length == 0)
+            {
+                <div class="card-body">
+                    <partial name="_Empty" model='("plug-connected", Ui.T("integrations.none"), (string?)null)' />
+                    <div class="text-center"><a class="btn btn-primary" asp-page="Source"><icon name="plus" class="me-1" /> @Ui.T("integrations.add")</a></div>
+                </div>
+            }
+            else
+            {
+                <div class="list-group list-group-flush">
+                    @foreach (var source in Model.Sources)
+                    {
+                        <a class="list-group-item list-group-item-action" asp-page="Source" asp-route-id="@source.Id">
+                            <div class="d-flex align-items-center gap-3">
+                                <span class="avatar avatar-sm bg-secondary-lt"><icon name="@(source.Kind == DirectoryKind.Entra ? "cloud" : "server")" /></span>
+                                <div class="flex-fill text-truncate">
+                                    <div class="fw-medium text-body text-truncate">@source.Name</div>
+                                    <div class="text-secondary small">@Ui.Enum(source.Kind)</div>
+                                </div>
+                                <span class="@Tone.Badge(Tone.OfSource(source.Status))">@Ui.T(source.Status)</span>
+                            </div>
+                        </a>
+                    }
+                </div>
+            }
+        </div>
+    </div>
+</div>

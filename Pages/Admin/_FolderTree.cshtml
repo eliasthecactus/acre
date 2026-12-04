@@ -1,0 +1,17 @@
+@model Acre.Pages.Admin.FolderTree
+@if (Model.Children.Contains(Model.ParentId))
+{
+    <ul>
+        @foreach (var child in Model.Children[Model.ParentId])
+        {
+            <li>
+                <a class="folder-link" asp-page="Folders" asp-route-id="@child.Id" aria-current="@(child.Id == Model.SelectedId ? "page" : null)">
+                    <icon name="folder" class="icon-sm" />
+                    <span class="flex-fill text-truncate">@child.Name</span>
+                    <span class="badge bg-secondary-lt" title="@Ui.T("folders.direct-groups", Model.Counts.GetValueOrDefault(child.Id))">@Ui.Number(Model.Counts.GetValueOrDefault(child.Id))</span>
+                </a>
+                <partial name="_FolderTree" model="@(Model with { ParentId = child.Id })" />
+            </li>
+        }
+    </ul>
+}

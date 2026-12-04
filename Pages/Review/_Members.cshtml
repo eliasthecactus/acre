@@ -1,0 +1,42 @@
+@model Acre.Reviews.SnapshotMember[]
+@if (Model.Length == 0)
+{
+    <partial name="_Empty" model='("users", Ui.T("members.none"), (string?)null)' />
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table table-vcenter card-table">
+            <thead>
+                <tr>
+                    <th scope="col">@Ui.T("members.member")</th>
+                    <th scope="col">@Ui.T("members.type")</th>
+                    <th scope="col">@Ui.T("members.source")</th>
+                    <th scope="col">@Ui.T("members.status")</th>
+                </tr>
+            </thead>
+            <tbody>
+            @foreach (var member in Model)
+            {
+                var status = member.Missing ? ("members.missing", "red") : member.Enabled == true ? ("members.enabled", "green")
+                    : member.Enabled == false ? ("members.disabled", "orange") : ("members.unknown", "secondary");
+                <tr>
+                    <td>
+                        <div class="d-flex align-items-center gap-2">
+                            <span class="avatar avatar-sm">@(member.Name.Length > 0 ? char.ToUpperInvariant(member.Name[0]) : '?')</span>
+                            <span class="fw-medium">@member.Name</span>
+                            @if (member.Foreign)
+                            {
+                                <span class="badge bg-purple-lt">@Ui.T("members.foreign")</span>
+                            }
+                        </div>
+                    </td>
+                    <td class="text-secondary">@Ui.Enum(member.Kind)</td>
+                    <td class="text-secondary">@member.SourceName</td>
+                    <td><span class="@Tone.Badge(status.Item2)">@Ui.T(status.Item1)</span></td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </div>
+}

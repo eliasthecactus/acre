@@ -1,0 +1,27 @@
+@page
+@model Acre.Pages.Account.VerifyModel
+@{
+    ViewData["Title"] = Ui.T("verify.title");
+}
+<div class="card card-md">
+    <div class="card-body">
+        <div class="text-center mb-4">
+            <span class="avatar avatar-lg bg-primary-lt mb-3"><icon name="shield-lock" /></span>
+            <h1 class="h2 mb-1">@Ui.T("verify.title")</h1>
+            <p class="text-secondary mb-0">@Ui.T("verify.intro")</p>
+        </div>
+        <partial name="_Errors" />
+        <form method="post">
+            <input asp-for="ReturnUrl" type="hidden" />
+            <div class="mb-3">
+                <label class="form-label" asp-for="Code">@Ui.T("verify.code")</label>
+                <input asp-for="Code" class="form-control form-control-lg text-center secret-key" autocomplete="one-time-code" required autofocus />
+            </div>
+            <label class="form-check mb-4">
+                <input asp-for="Recovery" class="form-check-input" />
+                <span class="form-check-label">@Ui.T("verify.recovery")</span>
+            </label>
+            <button type="submit" class="btn btn-primary w-100">@Ui.T("verify.submit")</button>
+        </form>
+    </div>
+</div>

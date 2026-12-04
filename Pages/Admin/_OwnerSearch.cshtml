@@ -1,0 +1,8 @@
+@* Without script the picker lists the first matches only; this search narrows them. *@
+@model string?
+<noscript>
+    <form method="get" class="d-flex gap-2 mb-3">
+        <input name="OwnerQuery" value="@Model" class="form-control" maxlength="200" aria-label="@Ui.T("owner.find")" placeholder="@Ui.T("owner.find")" />
+        <button type="submit" class="btn">@Ui.T("owner.find-submit")</button>
+    </form>
+</noscript>

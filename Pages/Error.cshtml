@@ -1,0 +1,15 @@
+@page
+@model Acre.Pages.ErrorModel
+@{
+    ViewData["Title"] = Ui.T("error.title");
+    Layout = "_Public";
+}
+<div class="empty">
+    <div class="empty-icon"><icon name="alert-triangle" class="text-danger" /></div>
+    <p class="empty-title">@Ui.T("error.title")</p>
+    <p class="empty-subtitle text-secondary">@Ui.T("error.body")</p>
+    <p><code>@HttpContext.TraceIdentifier</code></p>
+    <div class="empty-action">
+        <a asp-page="/Index" class="btn btn-primary"><icon name="arrow-left" class="me-1" /> @Ui.T("error.return")</a>
+    </div>
+</div>

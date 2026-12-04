@@ -1,0 +1,19 @@
+@model Acre.Web.Pager
+@if (Model.Page > 1 || Model.HasNext)
+{
+    <div class="card-footer d-flex align-items-center">
+        <p class="m-0 text-secondary">@Ui.T("common.page", Model.Page)</p>
+        <ul class="pagination m-0 ms-auto">
+            <li class="page-item @(Model.Page > 1 ? null : "disabled")">
+                <a class="page-link" href="@(Model.Page > 1 ? Model.Link(Model.Page - 1) : null)" aria-disabled="@(Model.Page > 1 ? null : "true")">
+                    <icon name="chevron-left" /> @Ui.T("common.previous")
+                </a>
+            </li>
+            <li class="page-item @(Model.HasNext ? null : "disabled")">
+                <a class="page-link" href="@(Model.HasNext ? Model.Link(Model.Page + 1) : null)" aria-disabled="@(Model.HasNext ? null : "true")">
+                    @Ui.T("common.next") <icon name="chevron-right" />
+                </a>
+            </li>
+        </ul>
+    </div>
+}

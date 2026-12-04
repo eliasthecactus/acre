@@ -1,0 +1,74 @@
+@page
+@model Acre.Pages.SetupModel
+@{
+    ViewData["Title"] = Ui.T("setup.title");
+    ViewData["Width"] = "narrow";
+    Layout = "_Public";
+}
+<div class="text-center mb-4">
+    <h1 class="h1 mb-2">@Ui.T("setup.welcome")</h1>
+    <p class="text-secondary fs-3 mb-0">@Ui.T("setup.intro")</p>
+</div>
+<ul class="steps steps-counter steps-primary mb-4">
+    <li class="step-item active">@Ui.T("setup.step.organization")</li>
+    <li class="step-item">@Ui.T("setup.step.security")</li>
+    <li class="step-item">@Ui.T("setup.step.connect")</li>
+</ul>
+<form method="post" class="card card-md">
+    <div class="card-body">
+        <partial name="_Errors" />
+        <h2 class="card-title d-flex align-items-center gap-2"><icon name="building" class="text-primary" /> @Ui.T("setup.section.organization")</h2>
+        <div class="row g-3 mb-4">
+            <div class="col-12">
+                <label class="form-label required" asp-for="Name">@Ui.T("setup.name")</label>
+                <input asp-for="Name" class="form-control" maxlength="80" required autofocus />
+                <div class="form-hint">@Ui.T("setup.name-hint")</div>
+            </div>
+            <div class="col-md-6">
+                <label class="form-label required" asp-for="Language">@Ui.T("setup.language")</label>
+                <select asp-for="Language" class="form-select">
+                    @foreach (var language in Cultures.Supported)
+                    {
+                        <option value="@language" selected="@(language == Model.Language)">@Ui.T($"language.{language}")</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-6">
+                <label class="form-label required" for="TimeZone">@Ui.T("setup.time-zone")</label>
+                <partial name="_TimeZoneSelect" model="(nameof(Model.TimeZone), Model.TimeZone, true)" />
+            </div>
+            <div class="col-12"><div class="form-hint mt-0">@Ui.T("setup.language-hint")</div></div>
+        </div>
+        <h2 class="card-title d-flex align-items-center gap-2"><icon name="user" class="text-primary" /> @Ui.T("setup.section.admin")</h2>
+        <div class="row g-3 mb-4">
+            <div class="col-md-6">
+                <label class="form-label required" asp-for="Email">@Ui.T("setup.email")</label>
+                <input asp-for="Email" class="form-control" type="email" autocomplete="username" required />
+            </div>
+            <div class="col-md-6">
+                <label class="form-label required" asp-for="Password">@Ui.T("setup.password")</label>
+                <input asp-for="Password" class="form-control" type="password" autocomplete="new-password" minlength="14" required />
+                <div class="form-hint">@Ui.T("setup.password-hint")</div>
+            </div>
+        </div>
+        <h2 class="card-title d-flex align-items-center gap-2"><icon name="mail" class="text-primary" /> @Ui.T("setup.section.delivery")</h2>
+        <div class="row g-3">
+            <div class="col-md-6">
+                <label class="form-label required" asp-for="BaseUrl">@Ui.T("setup.base-url")</label>
+                <input asp-for="BaseUrl" class="form-control" type="url" placeholder="https://acre.example.com" required />
+                <div class="form-hint">@Ui.T("setup.base-url-hint")</div>
+            </div>
+            <div class="col-md-6">
+                <label class="form-label" asp-for="FallbackEmail">@Ui.T("setup.fallback")</label>
+                <input asp-for="FallbackEmail" class="form-control" type="email" placeholder="@Ui.T("setup.fallback-placeholder")" />
+                <div class="form-hint">@Ui.T("setup.fallback-hint")</div>
+            </div>
+        </div>
+    </div>
+    <div class="card-footer">
+        <div class="d-flex flex-wrap align-items-center gap-3">
+            <span class="text-secondary small"><icon name="shield-lock" /> @Ui.T("setup.next")</span>
+            <button type="submit" class="btn btn-primary ms-auto">@Ui.T("setup.submit") <icon name="arrow-right" class="ms-1" /></button>
+        </div>
+    </div>
+</form>

@@ -1,0 +1,133 @@
+@using Acre.Pages.Admin
+@{
+    var brand = Ui.Brand;
+    var page = ViewContext.RouteData.Values["page"] as string ?? "";
+    var admin = User.IsInRole("Admin") && User.HasClaim("amr", "mfa");
+    var account = User.Identity?.Name ?? "";
+    var notice = (ViewContext.ViewData.Model as AdminPage)?.Notice;
+    var noticeFailed = (ViewContext.ViewData.Model as AdminPage)?.NoticeFailed == true;
+    (string Page, string Icon, string Label, string[] Also)[] main =
+    [
+        ("/Admin/Index", "layout-dashboard", "nav.dashboard", []),
+        ("/Admin/Groups", "users-group", "nav.groups", ["/Admin/Group"]),
+        ("/Admin/Folders", "folders", "nav.folders", []),
+        ("/Admin/Reviews", "clipboard-check", "nav.reviews", ["/Admin/Review"]),
+    ];
+    (string Page, string Icon, string Label, string[] Also)[] system =
+    [
+        ("/Admin/Integrations", "plug-connected", "nav.integrations", ["/Admin/Source"]),
+        ("/Admin/Operations", "activity", "nav.activity", []),
+        ("/Admin/Settings", "settings", "nav.settings", []),
+    ];
+    bool Active(string target, string[] also) => page == target || also.Contains(page);
+}
+<!doctype html>
+<html lang="@Ui.Language" data-bs-theme-base="@(brand.Base == "neutral" ? null : brand.Base)">
+<head>
+    <partial name="_Head" />
+</head>
+<body>
+<a class="visually-hidden-focusable skip-link" href="#main">@Ui.T("nav.skip")</a>
+<div class="page">
+    <aside class="navbar navbar-vertical navbar-expand-lg app-sidebar" aria-label="@Ui.T("nav.label")">
+        <div class="container-fluid">
+            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#sidebar-menu"
+                    aria-controls="sidebar-menu" aria-expanded="false" aria-label="@Ui.T("nav.toggle")">
+                <span class="navbar-toggler-icon"></span>
+            </button>
+            <a class="navbar-brand app-brand" asp-page="/Index"><partial name="_BrandMark" /></a>
+            <div class="collapse navbar-collapse" id="sidebar-menu">
+                @if (admin)
+                {
+                    <ul class="navbar-nav pt-lg-3">
+                        @foreach (var item in main)
+                        {
+                            <li class="nav-item @(Active(item.Page, item.Also) ? "active" : null)">
+                                <a class="nav-link" asp-page="@item.Page" aria-current="@(Active(item.Page, item.Also) ? "page" : null)">
+                                    <span class="nav-link-icon"><icon name="@item.Icon" /></span>
+                                    <span class="nav-link-title">@Ui.T(item.Label)</span>
+                                </a>
+                            </li>
+                        }
+                        <li class="nav-section">@Ui.T("nav.section.system")</li>
+                        @foreach (var item in system)
+                        {
+                            <li class="nav-item @(Active(item.Page, item.Also) ? "active" : null)">
+                                <a class="nav-link" asp-page="@item.Page" aria-current="@(Active(item.Page, item.Also) ? "page" : null)">
+                                    <span class="nav-link-icon"><icon name="@item.Icon" /></span>
+                                    <span class="nav-link-title">@Ui.T(item.Label)</span>
+                                </a>
+                            </li>
+                        }
+                    </ul>
+                }
+                <div class="app-account mt-lg-auto">
+                    <div class="dropdown dropup w-100">
+                        <button type="button" class="btn btn-ghost-secondary w-100 justify-content-start text-start app-account-button" data-bs-toggle="dropdown" aria-expanded="false">
+                            <span class="avatar avatar-sm bg-primary-lt">@(account.Length > 0 ? char.ToUpperInvariant(account[0]) : '?')</span>
+                            <span class="ms-2 text-truncate">
+                                <span class="d-block text-body text-truncate small fw-medium">@account</span>
+                                <span class="d-block text-secondary small">@Ui.T("nav.administrator")</span>
+                            </span>
+                            <icon name="chevron-down" class="ms-auto" />
+                        </button>
+                        <div class="dropdown-menu w-100">
+                            <partial name="_Preferences" />
+                            <div class="dropdown-divider"></div>
+                            <form method="post" asp-page="/Account/Logout" class="m-0">
+                                <button type="submit" class="dropdown-item"><icon name="logout" class="dropdown-item-icon" /> @Ui.T("nav.sign-out")</button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </aside>
+    <div class="page-wrapper">
+        <div class="page-header d-print-none">
+            <div class="container-xl">
+                <div class="row g-3 align-items-center">
+                    <div class="col">
+                        @if (IsSectionDefined("Pretitle"))
+                        {
+                            <div class="page-pretitle">@RenderSection("Pretitle")</div>
+                        }
+                        <h1 class="page-title">@ViewData["Title"]</h1>
+                        @if (IsSectionDefined("Subtitle"))
+                        {
+                            <div class="text-secondary mt-1">@RenderSection("Subtitle")</div>
+                        }
+                    </div>
+                    @if (IsSectionDefined("Actions"))
+                    {
+                        <div class="col-auto ms-auto d-print-none">
+                            <div class="btn-list">@RenderSection("Actions")</div>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+        <main class="page-body" id="main">
+            <div class="container-xl">
+                @if (notice is not null)
+                {
+                    <div class="alert @(noticeFailed ? "alert-danger" : "alert-success") alert-dismissible" role="@(noticeFailed ? "alert" : "status")">
+                        <div class="alert-icon"><icon name="@(noticeFailed ? "alert-circle" : "circle-check")" /></div>
+                        <div>@Ui.Msg(notice)</div>
+                        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="@Ui.T("common.close")"></button>
+                    </div>
+                }
+                <partial name="_Errors" />
+                @RenderBody()
+            </div>
+        </main>
+        <footer class="footer footer-transparent d-print-none">
+            <div class="container-xl text-secondary small">
+                @(brand.Name == Brand.DefaultName ? Ui.T("footer.acre") : Ui.T("footer.powered"))
+            </div>
+        </footer>
+    </div>
+</div>
+<partial name="_Scripts" />
+</body>
+</html>

@@ -1,0 +1,284 @@
+@page
+@model Acre.Pages.Admin.OperationsModel
+@{
+    ViewData["Title"] = Ui.T("ops.title");
+    (string Key, string Icon)[] tabs = [("alerts", "bell"), ("sync", "refresh"), ("outbox", "mail"), ("audit", "list-check")];
+    var pager = new Pager(Model.P, Model.HasNext, Url.Page("Operations")!, Model.PagerQuery);
+    var first = Model.Total == 0 ? 0 : (Model.P - 1) * Acre.Pages.Admin.AdminInput.PageSize + 1;
+    var last = Math.Min(Model.Total, Model.P * Acre.Pages.Admin.AdminInput.PageSize);
+    var empty = Model.Tab switch { "alerts" => ("bell", "ops.alerts-none"), "sync" => ("refresh", "ops.sync-none"), "outbox" => ("mail", "ops.outbox-none"), _ => ("list-check", "ops.audit-none") };
+    var rows = Model.Tab switch { "alerts" => Model.Alerts.Length, "sync" => Model.SyncRuns.Length, "outbox" => Model.Outbox.Length, _ => Model.Audit.Length };
+
+    async Task Th(string key, string label, string? css = null)
+    {
+        var active = Model.SortKey == key;
+        <th scope="col" class="@css" aria-sort="@(active ? Model.Descending ? "descending" : "ascending" : null)">
+            <a class="table-sort-link @(active ? "active" : null)" href="@Model.SortLink(key)">
+                @Ui.T(label)
+                <icon name="@(active ? Model.Descending ? "sort-descending" : "sort-ascending" : "arrows-sort")" class="icon-sm" />
+            </a>
+        </th>
+    }
+}
+@section Subtitle { @Ui.T("ops.intro") }
+@section Actions {
+    <a class="btn" href="@Model.Link("Export")" download><icon name="download" class="me-1" /> @Ui.T("ops.export")</a>
+}
+<div class="card">
+    <div class="card-header">
+        <ul class="nav nav-tabs card-header-tabs" aria-label="@Ui.T("ops.history")">
+            @foreach (var tab in tabs)
+            {
+                <li class="nav-item">
+                    <a class="nav-link @(Model.Tab == tab.Key ? "active" : null)" asp-page="Operations" asp-route-tab="@tab.Key"
+                       aria-current="@(Model.Tab == tab.Key ? "page" : null)"><icon name="@tab.Icon" class="me-2" /> @Ui.T($"ops.tab.{tab.Key}")</a>
+                </li>
+            }
+        </ul>
+    </div>
+    <form method="get" class="card-body border-bottom" role="search" aria-label="@Ui.T("ops.filter")">
+        <input type="hidden" name="tab" value="@Model.Tab" />
+        <input type="hidden" name="sort" value="@Model.Sort" />
+        <input type="hidden" name="dir" value="@Model.Dir" />
+        @if (Model.ReviewId is { } reviewFilter)
+        {
+            <input type="hidden" name="reviewId" value="@reviewFilter" />
+        }
+        <div class="row g-2 align-items-end">
+            <div class="col-12 col-lg ops-search">
+                <label class="form-label" for="q">@Ui.T("ops.search")</label>
+                <div class="input-icon">
+                    <span class="input-icon-addon"><icon name="search" /></span>
+                    <input id="q" name="q" value="@Model.Q" type="search" class="form-control" maxlength="200" placeholder="@Ui.T($"ops.search.{Model.Tab}")" />
+                </div>
+            </div>
+            @if (Model.Tab == "sync" && Model.Sources.Length > 0)
+            {
+                <div class="col-6 col-md-3 col-lg-2">
+                    <label class="form-label" for="sourceId">@Ui.T("ops.col.source")</label>
+                    <select id="sourceId" name="sourceId" class="form-select" data-autosubmit>
+                        <option value="">@Ui.T("ops.all")</option>
+                        @foreach (var (id, name) in Model.Sources)
+                        {
+                            <option value="@id" selected="@(Model.SourceId == id)">@name</option>
+                        }
+                    </select>
+                </div>
+            }
+            @if (Model.Tab == "outbox")
+            {
+                <div class="col-6 col-md-3 col-lg-2">
+                    <label class="form-label" for="kind">@Ui.T("outbox.col.kind")</label>
+                    <select id="kind" name="kind" class="form-select" data-autosubmit>
+                        <option value="">@Ui.T("ops.all")</option>
+                        @foreach (var kind in Enum.GetValues<JobKind>())
+                        {
+                            <option value="@kind" selected="@(Model.Kind == kind.ToString())">@Ui.Enum(kind)</option>
+                        }
+                    </select>
+                </div>
+            }
+            @if (Model.Tab == "audit")
+            {
+                <div class="col-12 col-md-4 col-lg-2">
+                    <label class="form-label" for="code">@Ui.T("ops.col.action")</label>
+                    <select id="code" name="code" class="form-select" data-autosubmit data-searchable>
+                        <option value="">@Ui.T("ops.all")</option>
+                        @foreach (var action in Model.Actions)
+                        {
+                            <option value="@action" selected="@(Model.Code == action)">@Ui.Code("audit.action", action)</option>
+                        }
+                    </select>
+                </div>
+            }
+            <div class="col-6 col-md-3 col-lg-2">
+                <label class="form-label" for="state">@Ui.T(Model.Tab == "audit" ? "ops.col.outcome" : "ops.col.state")</label>
+                <select id="state" name="state" class="form-select" data-autosubmit>
+                    <option value="">@Ui.T("ops.all")</option>
+                    @foreach (var (value, label) in Model.States)
+                    {
+                        <option value="@value" selected="@(Model.State == value)">@(Model.Tab == "audit" ? Ui.Code("audit.outcome", value) : Ui.T(label))</option>
+                    }
+                </select>
+            </div>
+            <div class="col-6 col-md-3 col-lg-auto">
+                <label class="form-label" for="from">@Ui.T("ops.from")</label>
+                <input id="from" name="from" type="date" class="form-control" value="@Model.From?.ToString("yyyy-MM-dd")" data-autosubmit />
+            </div>
+            <div class="col-6 col-md-3 col-lg-auto">
+                <label class="form-label" for="to">@Ui.T("ops.to")</label>
+                <input id="to" name="to" type="date" class="form-control" value="@Model.To?.ToString("yyyy-MM-dd")" data-autosubmit />
+            </div>
+            <div class="col-auto">
+                <button type="submit" class="btn btn-primary"><icon name="filter" class="me-1" /> @Ui.T("ops.apply")</button>
+            </div>
+            @if (Model.Filtered)
+            {
+                <div class="col-auto">
+                    <a class="btn btn-ghost-secondary" asp-page="Operations" asp-route-tab="@Model.Tab"><icon name="filter-off" class="me-1" /> @Ui.T("common.clear-filters")</a>
+                </div>
+            }
+        </div>
+        @if (Model.ReviewId is { } reviewId)
+        {
+            <div class="mt-3 small">
+                <span class="badge bg-primary-lt">@Ui.T("ops.outbox-for") <a asp-page="Review" asp-route-id="@reviewId">@Ui.T("review.number", reviewId)</a></span>
+            </div>
+        }
+    </form>
+    @if (rows == 0)
+    {
+        <div class="card-body">
+            <partial name="_Empty" model='(empty.Item1, Ui.T(Model.Filtered ? "ops.none-filtered" : empty.Item2), (string?)null)' />
+        </div>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table table-vcenter card-table table-hover table-activity">
+                @if (Model.Tab == "alerts")
+                {
+                    <thead>
+                    <tr>
+                        <th scope="col">@Ui.T("ops.col.message")</th>
+                        @{ await Th("opened", "ops.col.opened", "text-nowrap"); await Th("cleared", "ops.col.cleared", "text-nowrap"); }
+                        <th scope="col"><span class="visually-hidden">@Ui.T("common.details")</span></th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    @foreach (var alert in Model.Alerts)
+                    {
+                        <tr>
+                            <td>
+                                <div class="d-flex align-items-center gap-2">
+                                    <span class="status-dot @(alert.ClearedAt is null ? "status-red status-dot-animated" : "status-secondary")" aria-hidden="true"></span>
+                                    <span>@Ui.Msg(alert.Message)</span>
+                                </div>
+                            </td>
+                            <td class="text-secondary text-nowrap">@Ui.Stamp(alert.OpenedAt)</td>
+                            <td class="text-nowrap">
+                                @if (alert.ClearedAt is { } cleared)
+                                {
+                                    <span class="text-secondary">@Ui.Stamp(cleared)</span>
+                                }
+                                else
+                                {
+                                    <span class="badge bg-red-lt">@Ui.T("ops.state.open")</span>
+                                }
+                            </td>
+                            <td class="text-end">
+                                @if (Url.IsLocalUrl(alert.Link))
+                                {
+                                    <a href="@alert.Link" class="btn btn-sm btn-ghost-secondary">@Ui.T("common.details") <icon name="chevron-right" class="ms-1" /></a>
+                                }
+                            </td>
+                        </tr>
+                    }
+                    </tbody>
+                }
+                else if (Model.Tab == "sync")
+                {
+                    <thead>
+                    <tr>
+                        @{ await Th("source", "ops.col.source"); await Th("started", "ops.col.started", "text-nowrap"); await Th("completed", "ops.col.completed", "text-nowrap"); }
+                        <th scope="col">@Ui.T("ops.col.inventory")</th>
+                        <th scope="col">@Ui.T("ops.col.diagnostic")</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    @foreach (var run in Model.SyncRuns)
+                    {
+                        <tr>
+                            <td><a asp-page="Source" asp-route-id="@run.SourceId">@run.Source</a></td>
+                            <td class="text-secondary text-nowrap">@Ui.Stamp(run.Started)</td>
+                            <td class="text-secondary text-nowrap">@Ui.Stamp(run.Completed, "common.empty")</td>
+                            <td><span class="@Tone.Badge(run.Tone)">@Ui.T(run.StateKey)</span></td>
+                            <td class="text-secondary small">@Ui.Msg(run.Error)</td>
+                        </tr>
+                    }
+                    </tbody>
+                }
+                else if (Model.Tab == "outbox")
+                {
+                    <thead>
+                    <tr>
+                        @{ await Th("id", "outbox.col.job"); await Th("kind", "outbox.col.kind"); await Th("state", "outbox.col.state"); await Th("attempts", "outbox.col.attempts", "text-end");
+                           await Th("due", "outbox.col.next", "text-nowrap"); await Th("accepted", "outbox.col.accepted", "text-nowrap"); }
+                    </tr>
+                    </thead>
+                    <tbody>
+                    @foreach (var job in Model.Outbox)
+                    {
+                        <tr>
+                            <td>
+                                <span class="text-secondary">#@job.Id</span>
+                                @if (job.ReviewId is { } id)
+                                {
+                                    <div class="small"><a asp-page="Review" asp-route-id="@id">@Ui.T("review.number", id)</a></div>
+                                }
+                            </td>
+                            <td>@Ui.Enum(job.Kind)</td>
+                            <td>
+                                <span class="@Tone.Badge(Tone.Of(job.State))">@Ui.Enum(job.State)</span>
+                                @if (job.Error is not null)
+                                {
+                                    <div class="text-danger small mt-1">@Ui.Msg(job.Error)</div>
+                                }
+                            </td>
+                            <td class="text-end">@Ui.Number(job.Attempts)</td>
+                            <td class="text-secondary text-nowrap">@(job.State == JobState.Pending ? Ui.Stamp(job.Due) : Ui.T("common.empty"))</td>
+                            <td class="text-secondary text-nowrap">@Ui.Stamp(job.Accepted, "common.empty")</td>
+                        </tr>
+                    }
+                    </tbody>
+                }
+                else
+                {
+                    <thead>
+                    <tr>
+                        @{ await Th("at", "ops.col.time", "text-nowrap"); await Th("action", "ops.col.action"); await Th("actor", "ops.col.actor"); await Th("target", "ops.col.target"); await Th("outcome", "ops.col.outcome"); }
+                    </tr>
+                    </thead>
+                    <tbody>
+                    @foreach (var entry in Model.Audit)
+                    {
+                        <tr>
+                            <td class="text-secondary text-nowrap">@Ui.Stamp(entry.At)</td>
+                            <td>
+                                <a class="text-body" href="@Model.Link(null, ("code", entry.Action))">@Ui.Code("audit.action", entry.Action)</a>
+                                <div class="text-secondary small"><code>@entry.Action</code></div>
+                            </td>
+                            <td class="small text-break">
+                                @if (entry.ActorName == "worker")
+                                {
+                                    <span class="badge bg-secondary-lt">@Ui.T("ops.actor.system")</span>
+                                }
+                                else
+                                {
+                                    @entry.ActorName
+                                }
+                            </td>
+                            <td class="text-secondary small text-break">@entry.Target</td>
+                            <td><span class="@Tone.Badge(entry.Outcome == "ok" ? "green" : entry.Outcome == "failed" ? "red" : "secondary")">@Ui.Code("audit.outcome", entry.Outcome)</span></td>
+                        </tr>
+                    }
+                    </tbody>
+                }
+            </table>
+        </div>
+    }
+    <div class="card-footer d-flex flex-wrap align-items-center gap-2">
+        <p class="m-0 text-secondary">@Ui.T("ops.showing", first, last, Model.Total) · <span class="small">@Ui.T("ops.zone", Ui.ZoneId)</span></p>
+        @if (Model.P > 1 || Model.HasNext)
+        {
+            <ul class="pagination m-0 ms-auto">
+                <li class="page-item @(Model.P > 1 ? null : "disabled")">
+                    <a class="page-link" href="@(Model.P > 1 ? pager.Link(Model.P - 1) : null)" aria-disabled="@(Model.P > 1 ? null : "true")"><icon name="chevron-left" /> @Ui.T("common.previous")</a>
+                </li>
+                <li class="page-item @(Model.HasNext ? null : "disabled")">
+                    <a class="page-link" href="@(Model.HasNext ? pager.Link(Model.P + 1) : null)" aria-disabled="@(Model.HasNext ? null : "true")">@Ui.T("common.next") <icon name="chevron-right" /></a>
+                </li>
+            </ul>
+        }
+    </div>
+</div>

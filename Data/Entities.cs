@@ -1,0 +1,243 @@
+using Acre.Web;
+
+namespace Acre.Data;
+
+public enum DirectoryKind { AdDs, Entra }
+public enum ObjectKind { Group, User, Device, ServicePrincipal, ForeignPrincipal, Other }
+public enum Recurrence { Weekly, Monthly, EveryNDays }
+public enum ReviewState { Blocked, Open, Approved, IssueReported, Expired, Cancelled }
+public enum ReviewDecision { Approve, Issue }
+public enum JobKind { Invitation, Reminder, Alert }
+public enum JobState { Pending, Accepted, Failed, Cancelled }
+
+public sealed class Settings
+{
+    public int Id { get; set; } = 1;
+    public string FallbackEmail { get; set; } = "";
+    public string BaseUrl { get; set; } = "";
+    public string Language { get; set; } = "en";
+    public string ScheduleJson { get; set; } = ScheduleRule.DefaultJson;
+    public int SnapshotHours { get; set; } = 24;
+    public int RetentionDays { get; set; } = 365;
+    public string? SmtpHost { get; set; }
+    public int SmtpPort { get; set; } = 465;
+    public bool SmtpStartTls { get; set; }
+    public string? SmtpSender { get; set; }
+    public string? SmtpUser { get; set; }
+    public string? SmtpSecret { get; set; }
+    public DateTimeOffset? SmtpTestedAt { get; set; }
+    public string BrandName { get; set; } = Brand.DefaultName;
+    public string BrandColor { get; set; } = Brand.DefaultColor;
+    public string BrandBase { get; set; } = "neutral";
+    public string BrandFont { get; set; } = "inter";
+    public string BrandRadius { get; set; } = "default";
+    public string? SupportEmail { get; set; }
+    /// <summary>Bumped on every branding change so stylesheet and image URLs change with it.</summary>
+    public int BrandVersion { get; set; } = 1;
+}
+
+/// <summary>An uploaded branding image: the logo, its dark-mode variant or the square icon used as favicon.</summary>
+public sealed class BrandAsset
+{
+    public string Kind { get; set; } = "";
+    public string ContentType { get; set; } = "";
+    public byte[] Data { get; set; } = [];
+    public DateTimeOffset UpdatedAt { get; set; }
+}
+
+public sealed record ScheduleRule(Recurrence Recurrence, DateOnly Start, TimeOnly SendTime, string TimeZone,
+    int MonthDay, int IntervalDays, int ResponseDays, int ReminderDays)
+{
+    public static ScheduleRule CreateDefault(DateOnly start, string zone) =>
+        new(Recurrence.Monthly, start, new TimeOnly(9, 0), zone, 1, 1, 7, 5);
+    public static string DefaultJson => Write(CreateDefault(DateOnly.FromDateTime(DateTime.UtcNow), "UTC"));
+    public static string Write(ScheduleRule value) => System.Text.Json.JsonSerializer.Serialize(value);
+    public static ScheduleRule Read(string value) => System.Text.Json.JsonSerializer.Deserialize<ScheduleRule>(value)!;
+}
+
+public sealed class DirectorySource
+{
+    public long Id { get; set; }
+    public DirectoryKind Kind { get; set; }
+    public string Name { get; set; } = "";
+    public bool Enabled { get; set; } = true;
+    public string? Host { get; set; }
+    public int Port { get; set; } = 636;
+    public bool StartTls { get; set; }
+    public bool UseGlobalCatalog { get; set; } = true;
+    public string? SearchBase { get; set; }
+    public string? BindName { get; set; }
+    public string? TenantId { get; set; }
+    public string? ClientId { get; set; }
+    public string? CertificatePath { get; set; }
+    public string? Secret { get; set; }
+    public int SyncMinutes { get; set; } = 60;
+    public DateTimeOffset? ConnectionTestedAt { get; set; }
+    public DateTimeOffset? LastAttemptAt { get; set; }
+    public DateTimeOffset? LastSuccessAt { get; set; }
+    public DateTimeOffset? SyncRequestedAt { get; set; }
+    public string? LastError { get; set; }
+    public long Revision { get; set; }
+}
+
+public sealed class SyncRun
+{
+    public long Id { get; set; }
+    public long SourceId { get; set; }
+    public DateTimeOffset StartedAt { get; set; }
+    public DateTimeOffset? CompletedAt { get; set; }
+    public bool InventoryComplete { get; set; }
+    public string? Error { get; set; }
+}
+
+public sealed class DirectoryObject
+{
+    public long Id { get; set; }
+    public long SourceId { get; set; }
+    public string ExternalId { get; set; } = "";
+    public ObjectKind Kind { get; set; }
+    public string Name { get; set; } = "";
+    public string? Address { get; set; }
+    public bool? Enabled { get; set; }
+    public string? Language { get; set; }
+    public bool Missing { get; set; }
+    // A member identified by another AD domain of the same forest: shown, resolved through another source when configured.
+    public bool Foreign { get; set; }
+    public bool CoverageComplete { get; set; }
+    public DateTimeOffset? MembershipAt { get; set; }
+    public string? CoverageError { get; set; }
+}
+
+public sealed class MembershipEdge
+{
+    public long GroupId { get; set; }
+    public long MemberId { get; set; }
+}
+
+public sealed class Folder
+{
+    public long Id { get; set; }
+    public string Name { get; set; } = "";
+    public long? ParentId { get; set; }
+    public long? OwnerId { get; set; }
+}
+
+public sealed class GroupSetting
+{
+    public long GroupId { get; set; }
+    public long? FolderId { get; set; }
+    public long? OwnerId { get; set; }
+    public string? ScheduleJson { get; set; }
+    public string? PauseReason { get; set; }
+    public DateTimeOffset? LastScheduledAt { get; set; }
+}
+
+public sealed class Review
+{
+    public long Id { get; set; }
+    public long GroupId { get; set; }
+    public DateTimeOffset? OccurrenceAt { get; set; }
+    public DateTimeOffset OpenedAt { get; set; }
+    public ReviewState State { get; set; }
+    public int Version { get; set; }
+    public long? RoutedOwnerId { get; set; }
+    public string? RoutedEmail { get; set; }
+    public string? RouteReason { get; set; }
+    public long? RejectedOwnerId { get; set; }
+    public string? RejectedOwnerEmail { get; set; }
+    public bool ForceFallback { get; set; }
+    public bool Overdue { get; set; }
+    public bool ReminderQueued { get; set; }
+    public DateTimeOffset? FirstAcceptedAt { get; set; }
+    public DateTimeOffset? Deadline { get; set; }
+    public int ResponseDays { get; set; }
+    public int ReminderDays { get; set; }
+    public DateTimeOffset? ClosedAt { get; set; }
+    public string? CloseReason { get; set; }
+    public string? ResolutionNote { get; set; }
+}
+
+public sealed class Snapshot
+{
+    public long ReviewId { get; set; }
+    public int Version { get; set; }
+    public DateTimeOffset CapturedAt { get; set; }
+    public string Fingerprint { get; set; } = "";
+    public string DataJson { get; set; } = "";
+}
+
+public sealed class Decision
+{
+    public long ReviewId { get; set; }
+    public int Version { get; set; }
+    public ReviewDecision Choice { get; set; }
+    public string? Comment { get; set; }
+    public string Actor { get; set; } = "";
+    public DateTimeOffset At { get; set; }
+    public bool Late { get; set; }
+}
+
+public sealed class Invitation
+{
+    public long Id { get; set; }
+    public long ReviewId { get; set; }
+    public int Version { get; set; }
+    public string Digest { get; set; } = "";
+    public long? OwnerId { get; set; }
+    public string Email { get; set; } = "";
+    public DateTimeOffset IssuedAt { get; set; }
+    public DateTimeOffset? ExpiresAt { get; set; }
+    public DateTimeOffset? RevokedAt { get; set; }
+}
+
+public sealed class OutboxJob
+{
+    public long Id { get; set; }
+    public string Key { get; set; } = "";
+    public JobKind Kind { get; set; }
+    public JobState State { get; set; }
+    public long? ReviewId { get; set; }
+    public long? InvitationId { get; set; }
+    // Alert digests list the alert revisions they announce; delivery skips any that cleared or changed since.
+    public string? Payload { get; set; }
+    public string? ProtectedToken { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset DueAt { get; set; }
+    public int Attempts { get; set; }
+    public string? LastError { get; set; }
+    public DateTimeOffset? AcceptedAt { get; set; }
+}
+
+public sealed class Alert
+{
+    public long Id { get; set; }
+    public string Key { get; set; } = "";
+    public string Message { get; set; } = "";
+    public string? Link { get; set; }
+    public int Revision { get; set; } = 1;
+    public int NotifiedRevision { get; set; }
+    public DateTimeOffset OpenedAt { get; set; }
+    public DateTimeOffset? ClearedAt { get; set; }
+}
+
+// One row per opened or materially changed incident; clearing closes the row instead of deleting history.
+public sealed class AlertEvent
+{
+    public long Id { get; set; }
+    public string AlertKey { get; set; } = "";
+    public int Revision { get; set; }
+    public string Message { get; set; } = "";
+    public string? Link { get; set; }
+    public DateTimeOffset OpenedAt { get; set; }
+    public DateTimeOffset? ClearedAt { get; set; }
+}
+
+public sealed class AuditEvent
+{
+    public long Id { get; set; }
+    public DateTimeOffset At { get; set; }
+    public string Actor { get; set; } = "";
+    public string Action { get; set; } = "";
+    public string Target { get; set; } = "";
+    public string Outcome { get; set; } = "";
+}

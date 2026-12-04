@@ -1,0 +1,209 @@
+using Acre.Audit;
+using Acre.Data;
+using Acre.Localization;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+
+namespace Acre.Notifications;
+
+/// <summary>
+/// Durable outbox: transport, retries with bounded backoff, and status. It does not decide ownership or review
+/// state; <see cref="IOutboxParticipant"/> implementations do. SMTP runs outside the write lock.
+/// </summary>
+public sealed class OutboxDelivery(AcreDb db, IEnumerable<IOutboxParticipant> participants, AlertService alerts, AuditLog audit,
+    MailTemplates templates, IMailTransport mail, TimeProvider time)
+{
+    internal const int MaxAttempts = 6;
+
+    public async Task TickAsync(CancellationToken ct)
+    {
+        if (!await db.Settings.AnyAsync(s => s.SmtpTestedAt != null, ct))
+            return;
+        var now = time.GetUtcNow();
+        var ids = await db.Outbox.AsNoTracking().Where(j => j.State == JobState.Pending && j.DueAt <= now)
+            .OrderBy(j => j.DueAt).ThenBy(j => j.Id).Select(j => j.Id).Take(24).ToArrayAsync(ct);
+        var started = time.GetTimestamp();
+        foreach (var id in ids)
+        {
+            db.ChangeTracker.Clear();
+            var job = await db.Outbox.AsNoTracking().SingleOrDefaultAsync(j => j.Id == id, ct);
+            if (job is null)
+                continue;
+            if (Participant(job.Kind) is { } participant)
+                await participant.WarmAsync(job, ct);
+            var delivery = await PrepareAsync(id, ct);
+            if (delivery is not null)
+            {
+                MailFailure? failure = null;
+                try { await mail.SendAsync(delivery.Settings, delivery.To, delivery.Message, ct); }
+                catch (MailFailure error) { failure = error; }
+                // Reload the outcome targets after a possible reroute or cancellation while SMTP ran.
+                db.ChangeTracker.Clear();
+                await FinishAsync(id, delivery.Attempt, time.GetUtcNow(), failure, ct);
+            }
+            if (time.GetElapsedTime(started) >= TimeSpan.FromSeconds(25))
+                return;
+        }
+    }
+
+    private IOutboxParticipant? Participant(JobKind kind) => participants.FirstOrDefault(p => p.Handles(kind));
+
+    private async Task<Delivery?> PrepareAsync(long id, CancellationToken ct)
+    {
+        await using var tx = await db.WriteAsync(ct);
+        var job = await db.Outbox.FindAsync([id], ct);
+        var now = time.GetUtcNow();
+        if (job is not { State: JobState.Pending } || job.DueAt > now)
+            return null;
+        var settings = await db.Settings.SingleOrDefaultAsync(ct);
+        if (settings?.SmtpTestedAt is null)
+            return null;
+
+        string to;
+        MailMessageText message;
+        if (job.Kind == JobKind.Alert)
+        {
+            var open = await alerts.StillOpenAsync(job.Payload, ct);
+            if (open.Count == 0)
+            {
+                Cancel(job);
+                await CommitAsync(tx, ct);
+                return null;
+            }
+            to = settings.FallbackEmail;
+            message = templates.Digest(open, settings.BaseUrl, SiteDefaults.For(settings), await MailBrand.LoadAsync(db, settings, ct));
+        }
+        else if (Participant(job.Kind) is { } participant)
+        {
+            switch (await participant.PrepareAsync(job, settings, ct))
+            {
+                case Preparation.Send send:
+                    to = send.To;
+                    message = templates.Review(send.Content, SiteDefaults.For(settings, send.Language), await MailBrand.LoadAsync(db, settings, ct));
+                    break;
+                case Preparation.Postpone postpone:
+                    job.DueAt = postpone.Until;
+                    await CommitAsync(tx, ct);
+                    return null;
+                case Preparation.Fail fail:
+                    Fail(job, fail.Error);
+                    audit.Record("worker", Action(job), Target(job), "failed");
+                    await CommitAsync(tx, ct);
+                    return null;
+                default:
+                    Cancel(job);
+                    await CommitAsync(tx, ct);
+                    return null;
+            }
+        }
+        else
+        {
+            Cancel(job);
+            await CommitAsync(tx, ct);
+            return null;
+        }
+
+        if (job.Attempts >= MaxAttempts)
+        {
+            Fail(job, job.LastError is { } last && Msg.TryDecode(last, out var previous) ? previous! : new Msg("mail.outcome-unrecorded"));
+            if (Participant(job.Kind) is { } failed)
+                await failed.FailedAsync(job, ct);
+            await ReportFailureAsync(job, ct);
+            await CommitAsync(tx, ct);
+            return null;
+        }
+        ++job.Attempts;
+        // Persist the attempt and postpone reclaim across a restart. An interruption after SMTP accepts
+        // can resend the same message, but cannot create a second credential or decision.
+        job.DueAt = now + RetryDelay(job.Attempts);
+        await CommitAsync(tx, ct);
+        return new Delivery(settings, to, message, job.Attempts);
+    }
+
+    private async Task FinishAsync(long id, int attempt, DateTimeOffset now, MailFailure? failure, CancellationToken ct)
+    {
+        await using var tx = await db.WriteAsync(ct);
+        var job = await db.Outbox.FindAsync([id], ct);
+        if (job is null || job.Attempts != attempt)
+            return;
+        if (job.State != JobState.Pending)
+        {
+            if (failure is null)
+            {
+                job.AcceptedAt = now;
+                audit.Record("worker", Action(job), Target(job), "accepted-after-cancellation");
+                await CommitAsync(tx, ct);
+            }
+            return;
+        }
+        var participant = Participant(job.Kind);
+        if (failure is null)
+        {
+            job.State = JobState.Accepted;
+            job.AcceptedAt = now;
+            job.ProtectedToken = null;
+            job.LastError = null;
+            if (participant is not null)
+                await participant.AcceptedAsync(job, now, ct);
+            await alerts.SetAsync(AlertService.SmtpDelivery, null, null, ct);
+            audit.Record("worker", Action(job), Target(job), "accepted");
+        }
+        else if (failure.RecipientRejected && participant is not null &&
+                 await participant.RecipientRejectedAsync(job, await db.Settings.SingleAsync(ct), ct))
+        {
+            job.State = JobState.Failed;
+            job.LastError = failure.Message;
+            job.ProtectedToken = null;
+            audit.Record("worker", Action(job), Target(job), "recipient-rejected");
+        }
+        else if (failure.Permanent || attempt >= MaxAttempts)
+        {
+            job.State = JobState.Failed;
+            job.LastError = failure.Message;
+            job.ProtectedToken = null;
+            if (participant is not null)
+                await participant.FailedAsync(job, ct);
+            await ReportFailureAsync(job, ct);
+        }
+        else
+        {
+            job.LastError = failure.Message;
+            job.DueAt = now + RetryDelay(attempt);
+            if (!failure.RecipientRejected)
+                await alerts.SetAsync(AlertService.SmtpDelivery, new Msg("alert.smtp-retrying"), "/Admin/Operations", ct);
+            audit.Record("worker", Action(job), Target(job), "retry-scheduled");
+        }
+        await CommitAsync(tx, ct);
+    }
+
+    private async Task ReportFailureAsync(OutboxJob job, CancellationToken ct)
+    {
+        await alerts.SetAsync(AlertService.SmtpDelivery, new Msg("alert.smtp-failed"), "/Admin/Operations", ct);
+        audit.Record("worker", Action(job), Target(job), "failed");
+    }
+
+    private static string Action(OutboxJob job) => $"mail.{job.Kind.ToString().ToLowerInvariant()}";
+    private static string Target(OutboxJob job) => job.ReviewId is { } reviewId ? $"review:{reviewId}" : $"outbox:{job.Id}";
+    private static TimeSpan RetryDelay(int attempt) => TimeSpan.FromMinutes(1 << (attempt - 1));
+
+    private static void Cancel(OutboxJob job)
+    {
+        job.State = JobState.Cancelled;
+        job.ProtectedToken = null;
+    }
+
+    private static void Fail(OutboxJob job, Msg error)
+    {
+        job.State = JobState.Failed;
+        job.LastError = error.Encode();
+        job.ProtectedToken = null;
+    }
+
+    private async Task CommitAsync(IDbContextTransaction tx, CancellationToken ct)
+    {
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+    }
+
+    private sealed record Delivery(Settings Settings, string To, MailMessageText Message, int Attempt);
+}

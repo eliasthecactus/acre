@@ -1,0 +1,22 @@
+@model (string Name, string? Value, bool Detect)
+@{
+    var now = DateTimeOffset.UtcNow;
+    var id = Model.Name.Replace('.', '_');
+    var known = TimeZones.All.Any(z => z.Id == Model.Value);
+}
+<select class="form-select" id="@id" name="@Model.Name" required data-searchable data-empty="@Ui.T("common.no-results")"
+        data-detect-zone="@(Model.Detect ? "" : null)">
+    @if (!known && !string.IsNullOrEmpty(Model.Value))
+    {
+        <option value="@Model.Value" selected>@Model.Value</option>
+    }
+    @foreach (var region in TimeZones.ByRegion)
+    {
+        <optgroup label="@Ui.T($"tz.region.{region.Key}")">
+            @foreach (var zone in region)
+            {
+                <option value="@zone.Id" selected="@(zone.Id == Model.Value)">@zone.Label(now)</option>
+            }
+        </optgroup>
+    }
+</select>

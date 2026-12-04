@@ -1,0 +1,187 @@
+@page "{id:long}"
+@model Acre.Pages.Admin.GroupModel
+@{
+    var group = Model.Row.Group;
+    var source = Model.Row.Source;
+    var setting = Model.Row.Setting;
+    ViewData["Title"] = group.Name;
+    var inventory = group.Missing ? ("group.status.removed", "secondary") : group.Foreign ? ("group.status.foreign", "purple")
+        : !source.Enabled ? ("group.status.source-disabled", "secondary") : ("group.status.present", "green");
+}
+@section Pretitle { <a asp-page="Groups"><icon name="arrow-left" class="icon-sm" /> @Ui.T("groups.title")</a> }
+@section Subtitle {
+    <icon name="@(source.Kind == DirectoryKind.Entra ? "cloud" : "server")" class="icon-sm" />
+    <a asp-page="Source" asp-route-id="@source.Id">@source.Name</a> · @Ui.Enum(source.Kind)
+}
+@section Actions {
+    @if (Model.ActiveReview is { } active)
+    {
+        <a class="btn btn-primary" asp-page="Review" asp-route-id="@active.Id"><icon name="clipboard-check" class="me-1" /> @Ui.T("group.open-review", active.Id)</a>
+    }
+    else if (!group.Missing && !group.Foreign && source.Enabled)
+    {
+        <form method="post" asp-page-handler="Start" class="d-inline" data-confirm="@Ui.T("group.start-confirm")">
+            <button type="submit" class="btn btn-primary"><icon name="player-play" class="me-1" /> @Ui.T("group.start")</button>
+        </form>
+    }
+}
+<div class="row row-cards">
+    <div class="col-lg-4">
+        <div class="card mb-3">
+            <div class="card-header"><h2 class="card-title">@Ui.T("group.details")</h2></div>
+            <div class="card-body">
+                <div class="datagrid datagrid-1">
+                    <div class="datagrid-item">
+                        <div class="datagrid-title">@Ui.T("group.inventory")</div>
+                        <div class="datagrid-content"><span class="@Tone.Badge(inventory.Item2)">@Ui.T(inventory.Item1)</span></div>
+                    </div>
+                    <div class="datagrid-item">
+                        <div class="datagrid-title">@Ui.T("group.membership")</div>
+                        <div class="datagrid-content">
+                            <span class="@Tone.Badge(group.CoverageComplete ? "green" : "yellow")">@Ui.T(group.CoverageComplete ? "group.membership.complete" : "group.membership.incomplete")</span>
+                            @if (group.CoverageError is not null)
+                            {
+                                <div class="text-secondary small mt-1">@Ui.Msg(group.CoverageError)</div>
+                            }
+                        </div>
+                    </div>
+                    <div class="datagrid-item">
+                        <div class="datagrid-title">@Ui.T("group.captured")</div>
+                        <div class="datagrid-content">@Ui.Time(group.MembershipAt, "group.not-captured")</div>
+                    </div>
+                    <div class="datagrid-item">
+                        <div class="datagrid-title">@Ui.T("group.owner")</div>
+                        <div class="datagrid-content">
+                            @Model.Owner.Name(Ui)
+                            @if (Model.Owner.FromFolder is { } inherited)
+                            {
+                                <div class="small">@Ui.T("owner.inherited-from") <a asp-page="Folders" asp-route-id="@inherited.Id">@Model.Organization.Path(inherited.Id, Ui)</a></div>
+                            }
+                            <div class="text-secondary small">@Model.Owner.Status(Ui)</div>
+                        </div>
+                    </div>
+                    <div class="datagrid-item">
+                        <div class="datagrid-title">@Ui.T("group.object-id")</div>
+                        <div class="datagrid-content"><code class="text-break">@group.ExternalId</code></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="card">
+            <div class="card-header">
+                <h2 class="card-title">@Ui.T("nav.reviews")</h2>
+                <div class="card-actions"><a asp-page="Reviews" asp-route-groupId="@group.Id">@Ui.T("group.all-reviews") <icon name="chevron-right" /></a></div>
+            </div>
+            <div class="card-body">
+                @if (Model.ActiveReview is { } review)
+                {
+                    <a class="d-flex align-items-center gap-2" asp-page="Review" asp-route-id="@review.Id">
+                        <span class="@Tone.Badge(Tone.Of(review.State))">@Ui.Enum(review.State)</span>
+                        @Ui.T("review.number", review.Id)
+                    </a>
+                }
+                else
+                {
+                    <p class="text-secondary mb-0">@Ui.T("group.no-active-review")</p>
+                    @if (!group.Missing && !group.Foreign && source.Enabled)
+                    {
+                        <p class="text-secondary small mt-2 mb-0">@Ui.T("group.start-hint")</p>
+                    }
+                }
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-8">
+        @if (group.Foreign)
+        {
+            <div class="alert alert-info">
+                <div class="alert-icon"><icon name="info-circle" /></div>
+                <div>@Ui.T("group.foreign-hint")</div>
+            </div>
+        }
+        else
+        {
+            <div class="card mb-3">
+                <div class="card-header">
+                    <div>
+                        <h2 class="card-title">@Ui.T("group.owner-assignment")</h2>
+                        <div class="card-subtitle">@Ui.T("group.owner-assignment-hint")</div>
+                    </div>
+                </div>
+                <div class="card-body">
+                    <partial name="_OwnerSearch" model="Model.OwnerQuery" />
+                    <form method="post" asp-page-handler="Owner">
+                        <partial name="_OwnerPicker" model="Model.Picker" />
+                        <div class="mt-3"><button type="submit" class="btn btn-primary">@Ui.T("owner.save")</button></div>
+                    </form>
+                </div>
+            </div>
+            <div class="card mb-3">
+                <div class="card-header">
+                    <div>
+                        <h2 class="card-title">@Ui.T("group.placement")</h2>
+                        <div class="card-subtitle">@Ui.T("group.placement-hint")</div>
+                    </div>
+                </div>
+                <div class="card-body">
+                    <form method="post" asp-page-handler="Placement" class="row g-2 align-items-end">
+                        <div class="col">
+                            <label class="form-label" for="FolderId">@Ui.T("group.folder")</label>
+                            <select asp-for="FolderId" class="form-select" data-searchable data-empty="@Ui.T("common.no-results")">
+                                <option value="">@Ui.T("folders.root-unplaced")</option>
+                                @foreach (var folder in Model.Organization.Folders)
+                                {
+                                    <option value="@folder.Id">@Model.Organization.Path(folder.Id, Ui)</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="col-auto"><button type="submit" class="btn btn-primary">@Ui.T("group.save-placement")</button></div>
+                    </form>
+                </div>
+            </div>
+            <form method="post" asp-page-handler="Schedule" class="card">
+                <div class="card-header">
+                    <div>
+                        <h2 class="card-title">@Ui.T("group.schedule")</h2>
+                        <div class="card-subtitle">
+                            @Ui.T(setting?.ScheduleJson is null ? "group.schedule.global" : "group.schedule.override")
+                            · @Ui.T("group.schedule.last", Ui.Time(setting?.LastScheduledAt))
+                        </div>
+                    </div>
+                    <div class="card-actions">
+                        @if (setting?.PauseReason is { } reason)
+                        {
+                            <span class="badge bg-orange-lt" title="@reason"><icon name="player-pause" class="icon-sm" /> @Ui.T("groups.paused")</span>
+                        }
+                        else
+                        {
+                            <span class="badge bg-green-lt">@Ui.T("group.schedule.active-badge")</span>
+                        }
+                    </div>
+                </div>
+                <div class="card-body">
+                    @if (setting?.PauseReason is { } pauseReason)
+                    {
+                        <div class="alert alert-warning">@Ui.T("group.schedule.paused", pauseReason)</div>
+                    }
+                    <label class="form-check form-switch mb-3">
+                        <input asp-for="Schedule.Override" class="form-check-input" />
+                        <span class="form-check-label">@Ui.T("group.schedule.use-override")</span>
+                    </label>
+                    <partial name="_ScheduleFields" for="Schedule" />
+                    <hr class="my-4" />
+                    <label class="form-check form-switch mb-3">
+                        <input asp-for="Schedule.Paused" class="form-check-input" />
+                        <span class="form-check-label">@Ui.T("group.schedule.pause")</span>
+                    </label>
+                    <label class="form-label" asp-for="Schedule.PauseReason">@Ui.T("field.pause-reason")</label>
+                    <input asp-for="Schedule.PauseReason" class="form-control" maxlength="1000" />
+                </div>
+                <div class="card-footer d-flex align-items-center">
+                    <a asp-page="Settings" asp-route-tab="schedule" class="text-secondary">@Ui.T("group.schedule.edit-global")</a>
+                    <button type="submit" class="btn btn-primary ms-auto">@Ui.T("group.schedule.save")</button>
+                </div>
+            </form>
+        }
+    </div>
+</div>

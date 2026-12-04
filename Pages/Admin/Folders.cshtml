@@ -1,0 +1,96 @@
+@page "{id:long?}"
+@model Acre.Pages.Admin.FoldersModel
+@{
+    ViewData["Title"] = Ui.T("folders.title");
+    var selected = Model.Selected;
+}
+@section Subtitle { @Ui.T("folders.intro") }
+@section Actions {
+    @if (selected is not null)
+    {
+        <a class="btn" asp-page="Folders" asp-route-id="" asp-route-under="@selected.Id"><icon name="folder-plus" class="me-1" /> @Ui.T("folders.create-child")</a>
+    }
+    <a class="btn btn-primary" asp-page="Folders" asp-route-id=""><icon name="plus" class="me-1" /> @Ui.T("folders.create-root")</a>
+}
+<div class="row row-cards">
+    <div class="col-lg-5 col-xl-4">
+        <div class="card">
+            <div class="card-header"><h2 class="card-title">@Ui.T("folders.tree")</h2></div>
+            <div class="card-body folder-tree">
+                <a class="folder-link" asp-page="Groups" asp-route-folderId="0">
+                    <icon name="binary-tree" class="icon-sm" />
+                    <span class="flex-fill">@Ui.T("folders.root")</span>
+                    <span class="badge bg-secondary-lt" title="@Ui.T("folders.unplaced", Model.Tree.Counts.GetValueOrDefault(0))">@Ui.Number(Model.Tree.Counts.GetValueOrDefault(0))</span>
+                </a>
+                <partial name="_FolderTree" model="Model.Tree" />
+                @if (Model.Organization.Folders.Count == 0)
+                {
+                    <p class="text-secondary small mt-3 mb-0">@Ui.T("folders.empty")</p>
+                }
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-7 col-xl-8">
+        <form method="post" asp-page-handler="Save" class="card mb-3">
+            <div class="card-header">
+                <h2 class="card-title">@(selected is null ? Ui.T("folders.create") : Ui.T("folders.edit", Model.Organization.Path(selected.Id, Ui)))</h2>
+                @if (selected is not null)
+                {
+                    <div class="card-actions"><a asp-page="Groups" asp-route-folderId="@selected.Id">@Ui.T("folders.show-groups") <icon name="chevron-right" /></a></div>
+                }
+            </div>
+            <div class="card-body">
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <label class="form-label required" asp-for="Input.Name">@Ui.T("field.name")</label>
+                        <input asp-for="Input.Name" class="form-control" maxlength="200" required />
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label" asp-for="Input.ParentId">@Ui.T("folders.parent")</label>
+                        <select asp-for="Input.ParentId" class="form-select" data-searchable data-empty="@Ui.T("common.no-results")">
+                            <option value="">@Ui.T("folders.root")</option>
+                            @foreach (var folder in Model.ValidParents)
+                            {
+                                <option value="@folder.Id">@Model.Organization.Path(folder.Id, Ui)</option>
+                            }
+                        </select>
+                    </div>
+                </div>
+            </div>
+            <div class="card-footer text-end">
+                <button type="submit" class="btn btn-primary">@Ui.T("folders.save")</button>
+            </div>
+        </form>
+        @if (selected is not null && Model.Owner is { } owner)
+        {
+            <div class="card">
+                <div class="card-header">
+                    <div>
+                        <h2 class="card-title">@Ui.T("folders.ownership")</h2>
+                        <div class="card-subtitle">@Ui.T("folders.inheritance")</div>
+                    </div>
+                </div>
+                <div class="card-body">
+                    <div class="d-flex align-items-center gap-3 mb-3 p-3 rounded bg-secondary-lt">
+                        <span class="avatar"><icon name="user" /></span>
+                        <div>
+                            <div class="fw-medium">@Ui.T("folders.effective-owner", owner.Name(Ui))</div>
+                            <div class="text-secondary small">
+                                @owner.Status(Ui)
+                                @if (owner.FromFolder is { } inherited)
+                                {
+                                    <span> · @Ui.T("owner.inherited-from") <a asp-page="Folders" asp-route-id="@inherited.Id">@Model.Organization.Path(inherited.Id, Ui)</a></span>
+                                }
+                            </div>
+                        </div>
+                    </div>
+                    <partial name="_OwnerSearch" model="Model.OwnerQuery" />
+                    <form method="post" asp-page-handler="Owner">
+                        <partial name="_OwnerPicker" model="Model.Picker" />
+                        <div class="mt-3"><button type="submit" class="btn btn-primary">@Ui.T("owner.save")</button></div>
+                    </form>
+                </div>
+            </div>
+        }
+    </div>
+</div>

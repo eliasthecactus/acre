@@ -1,0 +1,149 @@
+using Acre.Audit;
+using Acre.Data;
+using Acre.Infrastructure;
+using Acre.Localization;
+using Microsoft.EntityFrameworkCore;
+
+namespace Acre.Notifications;
+
+public sealed record SmtpInput(string? Host, int Port, bool StartTls, string? Sender, string? User, string? Password, bool ClearCredentials);
+
+/// <summary>SMTP transport configuration and its acceptance test to the fallback mailbox.</summary>
+public sealed class SmtpSettings(AcreDb db, AlertService alerts, AuditLog audit, SecretBox secrets, IMailTransport mail,
+    MailTemplates templates, Text text, TimeProvider clock)
+{
+    /// <summary>Saves the transport. Returns false when nothing changed.</summary>
+    public async Task<bool> SaveAsync(SmtpInput input, string actor, CancellationToken ct)
+    {
+        var host = Optional(input.Host);
+        var sender = Optional(input.Sender);
+        var user = Optional(input.User);
+        if (host is not null && Uri.CheckHostName(host) == UriHostNameType.Unknown)
+            throw new UserError("err.smtp-host");
+        if (sender is not null && !Input.IsMailbox(sender))
+            throw new UserError("err.smtp-sender");
+        if (input.ClearCredentials && (user is not null || !string.IsNullOrEmpty(input.Password)))
+            throw new UserError("err.smtp-credentials-both");
+
+        await using var tx = await db.WriteAsync(ct);
+        var settings = await db.Settings.SingleAsync(ct);
+        var hasUser = user is not null || settings.SmtpUser is not null;
+        var hasPassword = !string.IsNullOrEmpty(input.Password) || settings.SmtpSecret is not null;
+        if (!input.ClearCredentials && hasUser != hasPassword)
+            throw new UserError("err.smtp-credentials-pair");
+
+        var protectedUser = input.ClearCredentials ? null : user is null ? settings.SmtpUser : secrets.Protect(user);
+        var protectedPassword = input.ClearCredentials ? null
+            : string.IsNullOrEmpty(input.Password) ? settings.SmtpSecret : secrets.Protect(input.Password);
+        var changed = settings.SmtpHost != host || settings.SmtpPort != input.Port || settings.SmtpStartTls != input.StartTls ||
+            settings.SmtpSender != sender || settings.SmtpUser != protectedUser || settings.SmtpSecret != protectedPassword;
+        if (changed)
+        {
+            settings.SmtpHost = host;
+            settings.SmtpPort = input.Port;
+            settings.SmtpStartTls = input.StartTls;
+            settings.SmtpSender = sender;
+            settings.SmtpUser = protectedUser;
+            settings.SmtpSecret = protectedPassword;
+            await InvalidateTestAsync(settings, ct);
+            audit.Record(actor, "smtp.settings.update", "organization");
+            await db.SaveChangesAsync(ct);
+        }
+        await tx.CommitAsync(ct);
+        return changed;
+    }
+
+    /// <summary>Sends a test to the fallback mailbox and records whether SMTP accepted it.</summary>
+    public async Task<TestOutcome> TestAsync(string actor, CancellationToken ct) =>
+        (await SendAsync(SampleKind.Test, null, null, actor, ct)).Outcome;
+
+    /// <summary>
+    /// Sends a test message or a sample of a real template. A test message to the fallback mailbox is the acceptance test that
+    /// invitations wait for; anything else only reports whether SMTP accepted it.
+    /// </summary>
+    public async Task<(TestOutcome Outcome, Msg? Problem, string Recipient)> SendAsync(SampleKind kind, string? recipient, string? language,
+        string actor, CancellationToken ct)
+    {
+        var candidate = await db.Settings.AsNoTracking().SingleAsync(ct);
+        var to = string.IsNullOrWhiteSpace(recipient) ? candidate.FallbackEmail : recipient.Trim();
+        if (!Input.IsMailbox(to))
+            throw new UserError("err.mailbox");
+        if (language is not null && Cultures.Normalize(language) is null)
+            throw new UserError("err.language");
+        var acceptance = kind == SampleKind.Test && string.Equals(to, candidate.FallbackEmail, StringComparison.OrdinalIgnoreCase);
+        var f = SiteDefaults.For(candidate, language is null ? null : Cultures.Normalize(language));
+        var brand = await MailBrand.LoadAsync(db, candidate, ct);
+        var message = kind switch
+        {
+            SampleKind.Review => Sample(templates.Review(await SampleReviewAsync(candidate, f, ct), f, brand), f),
+            SampleKind.Reminder => Sample(templates.Review(await SampleReviewAsync(candidate, f, ct) with { Reminder = true }, f, brand), f),
+            SampleKind.Digest => Sample(templates.Digest(await SampleAlertsAsync(ct), candidate.BaseUrl, f, brand), f),
+            _ => templates.SmtpTest(f, brand)
+        };
+
+        Msg? problem = null;
+        try
+        {
+            await mail.SendAsync(candidate, to, message, ct);
+        }
+        catch (MailFailure error)
+        {
+            problem = Msg.TryDecode(error.Message, out var decoded) ? decoded : new Msg("mail.connection-failed");
+        }
+
+        await using var tx = await db.WriteAsync(ct);
+        var settings = await db.Settings.SingleAsync(ct);
+        if (acceptance)
+        {
+            if (Signature(settings) != Signature(candidate))
+                return (TestOutcome.Changed, problem, to);
+            settings.SmtpTestedAt = problem is null ? clock.GetUtcNow() : null;
+            await alerts.SetAsync(AlertService.SmtpTest, problem is null ? null : new Msg("alert.smtp-test", problem), "/Admin/Settings", ct);
+        }
+        audit.Record(actor, acceptance ? "smtp.test" : "smtp.sample", $"{kind.ToString().ToLowerInvariant()}:{to}", problem is null ? "ok" : "failed");
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return (problem is null ? TestOutcome.Accepted : TestOutcome.Failed, problem, to);
+    }
+
+    private MailMessageText Sample(MailMessageText message, Formatting f) =>
+        message with { Subject = text.Format(f, "mail.sample.subject", message.Subject) };
+
+    private async Task<ReviewMailContent> SampleReviewAsync(Settings settings, Formatting f, CancellationToken ct)
+    {
+        var source = await db.Sources.AsNoTracking().OrderBy(s => s.Id).Select(s => s.Name).FirstOrDefaultAsync(ct);
+        var now = clock.GetUtcNow();
+        var rule = ScheduleRule.Read(settings.ScheduleJson);
+        return new ReviewMailContent(false, text.Format(f, "mail.sample.group"), source ?? text.Format(f, "mail.sample.source"),
+            12, 18, now, now.AddDays(rule.ResponseDays), rule.ResponseDays, null, settings.BaseUrl + "/Review");
+    }
+
+    private async Task<IReadOnlyList<Alert>> SampleAlertsAsync(CancellationToken ct)
+    {
+        var open = await db.Alerts.AsNoTracking().Where(a => a.ClearedAt == null).OrderByDescending(a => a.OpenedAt).Take(5).ToListAsync(ct);
+        if (open.Count > 0)
+            return open;
+        var now = clock.GetUtcNow();
+        return
+        [
+            new Alert { Key = "sample:unowned", Message = new Msg("alert.unowned", 3).Encode(), Link = "/Admin/Groups", OpenedAt = now },
+            new Alert { Key = "sample:smtp", Message = new Msg("alert.smtp-retrying").Encode(), Link = "/Admin/Operations", OpenedAt = now }
+        ];
+    }
+
+    /// <summary>A transport or fallback change needs a new test before invitations are sent. Call with the write lock held.</summary>
+    public async Task InvalidateTestAsync(Settings settings, CancellationToken ct)
+    {
+        settings.SmtpTestedAt = null;
+        await alerts.SetAsync(AlertService.SmtpTest, null, null, ct);
+    }
+
+    public enum TestOutcome { Accepted, Failed, Changed }
+
+    public enum SampleKind { Test, Review, Reminder, Digest }
+
+    private static string? Optional(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private static (string, string?, int, bool, string?, string?, string?) Signature(Settings s) =>
+        (s.FallbackEmail, s.SmtpHost, s.SmtpPort, s.SmtpStartTls, s.SmtpSender, s.SmtpUser, s.SmtpSecret);
+}
