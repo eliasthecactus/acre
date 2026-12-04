@@ -1,0 +1,61 @@
+# Security model
+
+## Principles
+
+- **Read-only toward directories.** Acre never writes to AD DS or Entra ID. It needs only a plain domain user or four
+  read-only Graph application permissions.
+- **Fail closed.** Membership that cannot be read is incomplete, not empty. An owner that cannot be verified blocks the
+  review instead of rerouting it. Unencrypted LDAP and SMTP are not supported, and certificate validation cannot be
+  disabled.
+- **Least privilege at runtime.** The app, the migrations and PostgreSQL run as separate unprivileged identities in a
+  read-only container. PostgreSQL listens only on a Unix socket.
+
+## Administrator access
+
+- One administrator role. Signing in to the console requires a password (at least 14 characters) **and** a TOTP
+  authenticator; recovery codes are one-time.
+- Ten failed sign-ins lock the account for 15 minutes. Sessions expire after eight hours.
+- The session cookie is `__Host-` prefixed, `Secure`, `HttpOnly` and `SameSite=Lax`. All forms carry anti-forgery
+  tokens.
+- Setup is open only until the first administrator exists. Recovery requires shell access to the Docker host.
+
+## Reviewer access
+
+- Reviewers do not have accounts. Each invitation carries a random 256-bit token, stored only as a SHA-256 hash.
+- Links are revoked when a review is reissued, rerouted, superseded or closed, and when a new snapshot version is
+  sent.
+- Links to the fallback mailbox only work for an administrator signed in with two factors.
+- A reviewer sees only the group and snapshot of their own review.
+
+## Data protection
+
+- Directory passwords, client secrets, certificate passwords, SMTP credentials and pending invitation tokens are
+  encrypted with the ASP.NET Core Data Protection key ring stored in the volume.
+- Private keys (HTTPS, Graph) stay in the read-only input directory on the host and are staged to a private tmpfs.
+  They are never stored in the database.
+- The audit log is append-only: the database rejects updates to audit rows.
+- Closed reviews, snapshots and audit events are deleted after the retention period.
+
+## HTTP hardening
+
+Every response carries:
+
+| Header | Value |
+| --- | --- |
+| `Content-Security-Policy` | `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'` |
+| `Strict-Transport-Security` | HSTS enabled |
+| `Referrer-Policy` | `no-referrer` (review tokens never leak via referrer) |
+| `X-Content-Type-Options` | `nosniff` |
+| `Cache-Control` | `no-store` (brand assets are cached by version) |
+
+- No inline scripts or styles; all assets, fonts and icons are served by Acre itself. No external CDNs.
+- Sign-in, setup and review pages are rate limited per IP address (18 and 90 requests per minute).
+- Uploaded SVG logos are parsed and rejected if they contain scripts, event handlers, embedded HTML or external
+  references, and are served with a sandboxing Content Security Policy.
+- CSV exports neutralize spreadsheet formulas.
+
+## Reporting a vulnerability
+
+Please report security issues privately through
+[GitHub security advisories](https://github.com/eliasthecactus/acre/security/advisories/new) instead of opening a
+public issue.

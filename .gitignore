@@ -24,3 +24,5 @@ node_modules/
 
 # Local tooling
 .claude/
+.venv/
+site/

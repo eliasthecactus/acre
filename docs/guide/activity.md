@@ -1,0 +1,49 @@
+# Activity and audit
+
+**Activity** contains the complete history of the instance in four tables:
+
+| Tab | Content |
+| --- | --- |
+| **Alerts** | Every alert that was opened or materially changed, with its open and cleared time and a link to the affected object. |
+| **Directory sync** | Every synchronization run per source: start, end, whether the inventory was complete, and diagnostics. |
+| **Mail delivery** | Every invitation, reminder and digest job: state, attempts, next attempt, acceptance time and error. |
+| **Audit** | The append-only audit log: time, action, actor, target and outcome. |
+
+![Activity log](../assets/screens/activity.png)
+
+## Search, filter and sort
+
+- **Search** looks in the message or alert code, the source or diagnostic, the error message, or (audit) the person,
+  action and target.
+- **Filters** depend on the tab: status or outcome, source, job type, audit action, and a **from/to** date range in
+  the instance's time zone. Selections apply immediately.
+- Click an action in the audit table to filter by it.
+- **Sort** by clicking a column header; click again to reverse the order.
+- The footer shows how many entries match and the time zone of the times shown.
+
+Links from other pages open the right tab with a filter, for example a review's delivery history or a source's sync
+runs.
+
+## Export
+
+**Export CSV** downloads the rows that match the current filters, in the current order, up to 100'000 rows.
+
+- Column titles and texts are in your display language.
+- The separator follows the language: comma for English, semicolon for German, so spreadsheet apps open the file
+  directly.
+- Times are ISO 8601 with offset, for example `2026-12-04T13:30:00+01:00`.
+- The file is UTF-8 with byte order mark.
+- Cells that start with `=`, `+`, `-` or `@` are prefixed with `'`, so spreadsheets do not run them as formulas.
+
+## The audit log
+
+The audit log records:
+
+- setup, sign-in factors and administrator recovery,
+- changes to settings, branding, schedules, folders, placements and owners,
+- directory sources: creation, changes, connection tests and sync requests,
+- reviews: start, snapshots, routing changes, reissues, decisions and resolutions,
+- delivery outcomes of every email and SMTP tests.
+
+The database rejects updates to audit rows. Entries are removed only by the **retention** setting
+(*Settings → General*, default 365 days), which also removes closed reviews and their snapshots.

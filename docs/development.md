@@ -1,0 +1,98 @@
+# Development
+
+Acre is an ASP.NET Core Razor Pages application on .NET 10 with Entity Framework Core and PostgreSQL. The UI uses
+[Tabler](https://tabler.io/), Tom Select and the Inter font, all vendored into `wwwroot/lib`.
+
+## Prerequisites
+
+- .NET SDK 10 (a newer SDK works with `DOTNET_ROLL_FORWARD=Major`)
+- PostgreSQL 16 client and server tools (`initdb`, `pg_ctl`, `psql`) on the `PATH`
+- OpenSSL
+- Node.js, only to rebuild the vendored UI assets
+
+## Run locally
+
+```sh
+tools/run-local.sh
+```
+
+The script creates a private PostgreSQL cluster, a data protection key ring and a self-signed certificate under
+`.dev/` (ignored by Git), builds the app, applies the migrations and serves it on <https://localhost:5443>. Open the
+setup page to create the first administrator. Stop it with ++ctrl+c++; PostgreSQL is stopped with it.
+
+## Build and test
+
+```sh
+dotnet build
+dotnet test tests/Acre.Tests
+```
+
+Warnings are errors. The tests cover scheduling, CSV export, branding sanitizing, mail rendering, distinguished name
+parsing and the localization rules (key parity, placeholders, Swiss German conventions, and that every key used in
+code exists).
+
+## Database migrations
+
+The EF Core tool is pinned in `dotnet-tools.json`:
+
+```sh
+dotnet tool restore
+dotnet tool run dotnet-ef migrations add <Name> -o Data/Migrations
+```
+
+Migrations are applied by `Acre.dll --migrate` as a separate identity before the app starts. Never edit a migration
+that has been released.
+
+## UI assets and icons
+
+Libraries and the icon table are vendored, not loaded from a CDN. After changing a version in
+`tools/assets/package.json` or adding an icon to `tools/assets/build.mjs`:
+
+```sh
+cd tools/assets
+npm ci
+npm run build
+```
+
+Icons are used with the tag helper `<icon name="..."/>`; only icons listed in `build.mjs` are available.
+
+## Conventions
+
+- **No inline scripts or styles.** The Content Security Policy forbids them. Put CSS in `wwwroot/site.css` and
+  behavior in `wwwroot/js/site.js`, wired through `data-*` attributes.
+- **Every text is localized.** Add keys to both `Localization/Resources/en.json` and `de.json`. German follows Swiss
+  conventions: no ß, no en or em dashes, straight quotes.
+- **Errors are user errors.** Expected failures throw `UserError` with a localized message; they reach the UI and the
+  audit log in the reader's language.
+- **Fail closed.** If data cannot be verified, block instead of guessing.
+
+## Project layout
+
+| Folder | Content |
+| --- | --- |
+| `Administration/` | Administrator use cases behind the console |
+| `Audit/` | Append-only audit log |
+| `Data/` | EF Core model, entities and migrations |
+| `Directory/` | AD DS (LDAP) and Entra ID (Microsoft Graph) connectors and sync |
+| `Infrastructure/` | Background worker, secret encryption, recovery command |
+| `Localization/` | Text lookup, cultures and resource files |
+| `Notifications/` | SMTP transport, mail templates and outbox |
+| `Organization/` | Groups, owners, schedules |
+| `Pages/` | Razor Pages: console (`Admin/`), review, setup, account |
+| `Reviews/` | Review lifecycle, snapshots and decisions |
+| `Web/` | Branding, icons, time zones, setup guides, UI helpers |
+| `deploy/` | Container entrypoint and PostgreSQL configuration |
+| `docs/` | This documentation (MkDocs Material) |
+| `tests/` | xUnit tests |
+| `tools/` | Local run script and asset build |
+
+## Documentation
+
+The site is built with MkDocs Material and published to GitHub Pages by `.github/workflows/docs.yml` on every push to
+`main` that touches `docs/` or `mkdocs.yml`. To preview locally:
+
+```sh
+python3 -m venv .venv
+.venv/bin/pip install mkdocs-material==9.8.2
+.venv/bin/mkdocs serve
+```

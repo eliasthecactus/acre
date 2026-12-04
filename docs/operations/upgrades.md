@@ -1,0 +1,57 @@
+# Upgrades and releases
+
+## Upgrade
+
+1. Read the [release notes](https://github.com/eliasthecactus/acre/releases) for application and PostgreSQL changes.
+   Pull the new exact tag or digest and rebuild your trust derivative if you use one.
+2. Stop the container and take a fresh [backup](backup-restore.md) with the **old** image. During a planned upgrade,
+   leave the container stopped instead of running the backup's final `docker start`.
+3. Test the upgrade on a restored copy without network access. Keep the old image and the archive.
+4. Remove the stopped container and run the new image with the **same volume**:
+
+    ```sh
+    docker rm acre
+    ACRE_IMAGE=ghcr.io/eliasthecactus/acre:v0.2.0
+    # run the docker run command from the installation
+    ```
+
+    The new version reuses the PostgreSQL data and the key ring and applies its database migrations before it opens
+    HTTPS.
+5. Check readiness, the external certificate, sign-in and the integrations.
+
+## Roll back
+
+Do not point an old version at a database that a newer version migrated. To roll back, restore the pre-upgrade
+archive to a **fresh** volume and run the old image. Decisions and deliveries made after the upgrade are lost;
+reconcile before resuming service.
+
+## PostgreSQL major versions
+
+PostgreSQL major upgrades are **never automatic**. The supervisor refuses a data directory with a different
+`PG_VERSION` before it starts PostgreSQL. Keep the original volume unchanged and use a separate, tested procedure:
+
+- `pg_upgrade` on a copy, or
+- a logical dump and restore into a separately initialized target with `acre_migrate` as database owner and the same
+  runtime grants.
+
+Keep the paired Data Protection keys, the peer role names and the socket-only setup. Validate the target before
+starting Acre. A physical tar archive is not a cross-major backup format. See the
+[PostgreSQL upgrade documentation](https://www.postgresql.org/docs/current/upgrading.html).
+
+## Publishing a release
+
+Releases are built by `.github/workflows/release.yml` when a version tag is pushed:
+
+```sh
+git tag -a v0.1.0 -m 'Acre v0.1.0'
+git push origin refs/tags/v0.1.0
+```
+
+The workflow publishes `ghcr.io/<owner>/<repo>:v0.1.0` for Linux amd64 and arm64 and creates a GitHub Release with
+generated notes and the image digest.
+
+- The application and the OCI version label use the tag without the leading `v`.
+- A tag such as `v0.2.0-rc.1` creates a prerelease. `+` build metadata is not supported in Docker tags.
+- There is no floating `latest` image. Do not move or reuse release tags; deploy by digest for exact reproducibility.
+- The workflow uses `GITHUB_TOKEN` with content and package write permissions. Restrict who can push tags, and check
+  the package visibility after the first publish: a public repository does not make its container package public.

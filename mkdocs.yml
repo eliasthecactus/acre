@@ -1,0 +1,101 @@
+site_name: Acre
+site_description: Self-hosted access reviews for Active Directory and Microsoft Entra ID groups.
+site_url: https://eliasthecactus.github.io/acre/
+repo_url: https://github.com/eliasthecactus/acre
+repo_name: eliasthecactus/acre
+edit_uri: edit/main/docs/
+copyright: Acre is released under the MIT License.
+
+theme:
+  name: material
+  language: en
+  icon:
+    logo: material/shield-account-outline
+    repo: fontawesome/brands/github
+  favicon: assets/favicon.svg
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: teal
+      accent: teal
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: teal
+      accent: teal
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+  features:
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - navigation.indexes
+    - navigation.instant
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.code.annotate
+    - content.tabs.link
+    - toc.follow
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.snippets
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+
+nav:
+  - Home: index.md
+  - Getting started:
+      - Quick start: getting-started/quickstart.md
+      - Installation: getting-started/installation.md
+      - First-time setup: getting-started/first-setup.md
+  - Administration:
+      - Concepts: guide/concepts.md
+      - Directory sources: guide/directories.md
+      - Active Directory: guide/active-directory.md
+      - Microsoft Entra ID: guide/entra-id.md
+      - Groups, folders and owners: guide/organization.md
+      - Review schedules: guide/schedules.md
+      - Running reviews: guide/reviews.md
+      - Email delivery: guide/email.md
+      - Branding: guide/branding.md
+      - Activity and audit: guide/activity.md
+  - For reviewers: reviewers.md
+  - Operations:
+      - Certificates and trust: operations/certificates.md
+      - Monitoring: operations/monitoring.md
+      - Backup and restore: operations/backup-restore.md
+      - Upgrades and releases: operations/upgrades.md
+      - Administrator recovery: operations/admin-recovery.md
+  - Reference:
+      - Security model: reference/security.md
+      - Languages: reference/languages.md
+      - Troubleshooting: reference/troubleshooting.md
+  - Development: development.md
+
+validation:
+  omitted_files: warn
+  absolute_links: warn
+  unrecognized_links: warn
+  anchors: warn
