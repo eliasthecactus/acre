@@ -1407,5 +1407,7 @@
   "audit.action.group.description.clear": "Group description removed",
   "audit.action.review.changes": "Review started by changes",
   "audit.action.mail.changes": "Change summary mail",
-  "review.trigger": "Started by"
+  "review.trigger": "Started by",
+  "footer.version": "Version {0}",
+  "footer.release-notes": "Release notes of this version"
 }

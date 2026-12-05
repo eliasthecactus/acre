@@ -23,7 +23,7 @@ Acre, its background worker and PostgreSQL 16 run in **one Linux container**. No
 Pick an exact version or digest from the [GitHub Releases](https://github.com/eliasthecactus/acre/releases) page.
 
 ```sh
-ACRE_IMAGE=ghcr.io/eliasthecactus/acre:0.6.1
+ACRE_IMAGE=ghcr.io/eliasthecactus/acre:1.0.0
 ACRE_VOLUME=acre-data
 
 docker pull "$ACRE_IMAGE"
@@ -32,11 +32,11 @@ docker volume create "$ACRE_VOLUME"
 
 | Tag | Points to |
 | --- | --- |
-| `0.6.1` (also `v0.6.1`) | Exactly this release. Recommended. |
-| `0.6` | The newest patch release of 0.6. |
+| `1.0.0` (also `v1.0.0`) | Exactly this release. Recommended. |
+| `1.0` | The newest patch release of 1.0. |
 | `latest` | The newest release. Only for tests. |
 
-!!! warning "Do not run `latest` or `0.6` in production"
+!!! warning "Do not run `latest` or `1.0` in production"
     Every new version can migrate the database, and a migrated database cannot go back to the old version. With a
     moving tag, a `docker pull` or an update tool upgrades Acre without the backup an upgrade needs. Pin an exact
     version and upgrade as described in [Upgrades](../operations/upgrades.md).

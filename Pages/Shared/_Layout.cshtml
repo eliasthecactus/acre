@@ -123,8 +123,19 @@
             </div>
         </main>
         <footer class="footer footer-transparent d-print-none">
-            <div class="container-xl text-secondary small">
-                @(brand.Name == Brand.DefaultName ? Ui.T("footer.acre") : Ui.T("footer.powered"))
+            <div class="container-xl text-secondary small d-flex flex-wrap gap-2">
+                <span>@(brand.Name == Brand.DefaultName ? Ui.T("footer.acre") : Ui.T("footer.powered"))</span>
+                <span class="ms-auto">
+                    @if (Acre.Infrastructure.AppInfo.IsRelease)
+                    {
+                        <a class="text-secondary" href="@Acre.Infrastructure.AppInfo.ReleaseUrl" target="_blank" rel="noopener noreferrer"
+                           title="@Ui.T("footer.release-notes")">@Ui.T("footer.version", Acre.Infrastructure.AppInfo.Version)</a>
+                    }
+                    else
+                    {
+                        @Ui.T("footer.version", Acre.Infrastructure.AppInfo.Version)
+                    }
+                </span>
             </div>
         </footer>
     </div>
