@@ -86,6 +86,28 @@
     });
   });
 
+  // Row selection: a header box that selects every enabled row, and a live count of the selected rows.
+  document.querySelectorAll("[data-check-all]").forEach(function (all) {
+    var name = all.getAttribute("data-check-all");
+    var boxes = function () { return document.querySelectorAll('input[type=checkbox][name="' + name + '"]:not(:disabled)'); };
+    var counters = document.querySelectorAll('[data-check-count="' + name + '"]');
+    var update = function () {
+      var list = boxes(), checked = 0;
+      list.forEach(function (box) { if (box.checked) checked++; });
+      all.checked = list.length > 0 && checked === list.length;
+      all.indeterminate = checked > 0 && checked < list.length;
+      counters.forEach(function (counter) {
+        counter.textContent = checked ? "(" + counter.getAttribute("data-template").replace("{0}", checked) + ")" : "";
+      });
+    };
+    all.addEventListener("change", function () {
+      boxes().forEach(function (box) { box.checked = all.checked; });
+      update();
+    });
+    boxes().forEach(function (box) { box.addEventListener("change", update); });
+    update();
+  });
+
   // Branding: keep the colour picker and hex field in step, apply swatches and preview the colour live.
   document.querySelectorAll("[data-color-field]").forEach(function (group) {
     var text = group.querySelector("input[type=text]");

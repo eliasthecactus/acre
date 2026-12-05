@@ -52,7 +52,14 @@
                     <div class="datagrid-item">
                         <div class="datagrid-title">@Ui.T("group.owner")</div>
                         <div class="datagrid-content">
-                            @Model.Owner.Name(Ui)
+                            @if (Model.Owner.UserId is { } ownerId)
+                            {
+                                <a asp-page="Owner" asp-route-id="@ownerId">@Model.Owner.Name(Ui)</a>
+                            }
+                            else
+                            {
+                                @Model.Owner.Name(Ui)
+                            }
                             @if (Model.Owner.FromFolder is { } inherited)
                             {
                                 <div class="small">@Ui.T("owner.inherited-from") <a asp-page="Folders" asp-route-id="@inherited.Id">@Model.Organization.Path(inherited.Id, Ui)</a></div>

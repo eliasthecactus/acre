@@ -1,0 +1,119 @@
+@page
+@model Acre.Pages.Admin.OwnersModel
+@{
+    ViewData["Title"] = Ui.T("owners.title");
+    var pager = new Pager(Model.P, Model.HasNext, Url.Page("Owners")!, new Dictionary<string, string?>
+    {
+        ["q"] = Model.Q, ["problems"] = Model.Problems ? "true" : null
+    });
+    var filtered = Model.Q is not null || Model.Problems;
+    var problems = Model.Index.Owners.Count(o => o.Problem is not null);
+    (string Icon, string Tone, int Value, string Label, string Page, object? Route)[] stats =
+    [
+        ("user-check", "primary", Model.Index.Owners.Count, "owners.stat.owners", "/Admin/Owners", null),
+        ("alert-triangle", problems > 0 ? "red" : "secondary", problems, "owners.stat.problems", "/Admin/Owners", new { problems = true }),
+        ("user-question", Model.Index.Unowned > 0 ? "orange" : "secondary", Model.Index.Unowned, "dashboard.stat.unowned", "/Admin/Groups", new { unowned = true }),
+    ];
+}
+@section Subtitle { @Ui.T("owners.intro") }
+<div class="row row-cards mb-3">
+    @foreach (var stat in stats)
+    {
+        <div class="col-12 col-sm-4">
+            <a class="card card-sm card-link card-link-pop h-100" href="@Url.Page(stat.Page, stat.Route)">
+                <div class="card-body d-flex align-items-center gap-3">
+                    <span class="avatar stat-icon bg-@(stat.Tone)-lt"><icon name="@stat.Icon" /></span>
+                    <div>
+                        <div class="h2 mb-0">@Ui.Number(stat.Value)</div>
+                        <div class="text-secondary">@Ui.T(stat.Label)</div>
+                    </div>
+                </div>
+            </a>
+        </div>
+    }
+</div>
+<div class="card">
+    <div class="card-body border-bottom">
+        <form method="get" class="row g-2 align-items-end">
+            <div class="col-12 col-lg-6">
+                <label class="form-label" for="Q">@Ui.T("owners.filter.query")</label>
+                <div class="input-icon">
+                    <span class="input-icon-addon"><icon name="search" /></span>
+                    <input asp-for="Q" class="form-control" maxlength="200" placeholder="@Ui.T("owner.search-placeholder")" />
+                </div>
+            </div>
+            <div class="col-12 col-lg-auto">
+                <label class="form-check form-switch m-0 py-2">
+                    <input asp-for="Problems" class="form-check-input" />
+                    <span class="form-check-label">@Ui.T("owners.filter.problems")</span>
+                </label>
+            </div>
+            <div class="col-12 col-lg-auto d-flex gap-2 align-items-center">
+                <button type="submit" class="btn btn-primary"><icon name="filter" class="me-1" /> @Ui.T("common.filter")</button>
+                @if (filtered)
+                {
+                    <a asp-page="Owners"><icon name="x" /> @Ui.T("common.clear-filters")</a>
+                }
+            </div>
+        </form>
+    </div>
+    @if (Model.Rows.Length == 0)
+    {
+        <div class="card-body">
+            <partial name="_Empty" model='("user-check", Ui.T("owners.none"), filtered ? Ui.T("groups.none-filtered") : Ui.T("owners.none-text"))' />
+        </div>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table table-vcenter card-table table-hover">
+                <thead>
+                    <tr>
+                        <th scope="col">@Ui.T("owners.col.owner")</th>
+                        <th scope="col">@Ui.T("owners.col.groups")</th>
+                        <th scope="col">@Ui.T("owners.col.folders")</th>
+                        <th scope="col">@Ui.T("owners.col.reviews")</th>
+                        <th scope="col">@Ui.T("groups.col.status")</th>
+                    </tr>
+                </thead>
+                <tbody>
+                @foreach (var owner in Model.Rows)
+                {
+                    <tr>
+                        <td>
+                            <a class="fw-medium" asp-page="Owner" asp-route-id="@owner.Id">@(owner.Person?.Name ?? Ui.T("owner.user-missing", owner.Id))</a>
+                            @if (owner.Person is { } person)
+                            {
+                                <div class="text-secondary small text-truncate">@(person.Address ?? Ui.T("common.none")) · @person.Source</div>
+                            }
+                        </td>
+                        <td>
+                            <div class="fw-medium">@Ui.Number(owner.Groups.Count)</div>
+                            <div class="text-secondary small">@Ui.T("owners.split", owner.Direct, owner.Inherited)</div>
+                        </td>
+                        <td>@Ui.Number(owner.Folders.Count)</td>
+                        <td>
+                            @Ui.Number(owner.ActiveReviews)
+                            @if (owner.Overdue > 0)
+                            {
+                                <span class="badge bg-red-lt ms-1">@Ui.T("owners.overdue", owner.Overdue)</span>
+                            }
+                        </td>
+                        <td>
+                            @if (owner.Problem is { } problem)
+                            {
+                                <span class="badge bg-red-lt text-wrap text-start">@Ui.T(problem)</span>
+                            }
+                            else
+                            {
+                                <span class="badge bg-green-lt">@Ui.T("owners.ok")</span>
+                            }
+                        </td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    }
+    <partial name="_Pager" model="pager" />
+</div>

@@ -74,7 +74,16 @@
                     <div class="d-flex align-items-center gap-3 mb-3 p-3 rounded bg-secondary-lt">
                         <span class="avatar"><icon name="user" /></span>
                         <div>
-                            <div class="fw-medium">@Ui.T("folders.effective-owner", owner.Name(Ui))</div>
+                            <div class="fw-medium">
+                                @if (owner.UserId is { } ownerId)
+                                {
+                                    <a class="text-reset" asp-page="Owner" asp-route-id="@ownerId">@Ui.T("folders.effective-owner", owner.Name(Ui))</a>
+                                }
+                                else
+                                {
+                                    @Ui.T("folders.effective-owner", owner.Name(Ui))
+                                }
+                            </div>
                             <div class="text-secondary small">
                                 @owner.Status(Ui)
                                 @if (owner.FromFolder is { } inherited)
@@ -91,6 +100,21 @@
                     </form>
                 </div>
             </div>
+        }
+        @if (selected is not null)
+        {
+            var target = Model.Organization.Path(selected.ParentId, Ui);
+            var subfolders = Model.Organization.Folders.Count(f => f.ParentId == selected.Id);
+            <form method="post" asp-page-handler="Delete" asp-route-id="@selected.Id" class="card mt-3"
+                  data-confirm="@Ui.T("folders.delete-confirm", selected.Name, Model.PlacedGroups, subfolders, target)">
+                <div class="card-body d-flex flex-wrap align-items-center gap-3">
+                    <div class="flex-fill">
+                        <h3 class="card-title mb-1">@Ui.T("folders.delete")</h3>
+                        <div class="text-secondary">@Ui.T("folders.delete-hint", Model.PlacedGroups, subfolders, target)</div>
+                    </div>
+                    <button type="submit" class="btn btn-outline-danger"><icon name="trash" class="me-1" /> @Ui.T("folders.delete-submit")</button>
+                </div>
+            </form>
         }
     </div>
 </div>

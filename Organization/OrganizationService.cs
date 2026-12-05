@@ -13,6 +13,9 @@ namespace Acre.Organization;
 /// </summary>
 public sealed class OrganizationService(AcreDb db, AuditLog audit, OwnershipMonitor monitor, WorkerSignal signal)
 {
+    /// <summary>The most groups one bulk change may touch.</summary>
+    public const int MaxBulk = 500;
+
     public async Task<long> SaveFolderAsync(long? id, string? name, long? parentId, string actor, CancellationToken ct)
     {
         name = string.IsNullOrWhiteSpace(name) ? null : name.Trim();
@@ -49,6 +52,92 @@ public sealed class OrganizationService(AcreDb db, AuditLog audit, OwnershipMoni
         }
         await CommitAsync(tx, parentId is not null, ct);
         return folder.Id;
+    }
+
+    /// <summary>
+    /// Deletes a folder. Its groups and subfolders move to its parent, or to the root; groups without their own owner
+    /// then inherit from there. Returns the folder's name, its parent and how many groups and subfolders moved.
+    /// </summary>
+    public async Task<FolderRemoval> DeleteFolderAsync(long id, string actor, CancellationToken ct)
+    {
+        await using var tx = await db.WriteAsync(ct);
+        var folder = await db.Folders.FindAsync([id], ct) ?? throw new UserError("err.folder-missing");
+        var children = await db.Folders.Where(f => f.ParentId == id).ToListAsync(ct);
+        foreach (var child in children)
+            child.ParentId = folder.ParentId;
+        var groups = await db.GroupSettings.Where(g => g.FolderId == id).ToListAsync(ct);
+        foreach (var group in groups)
+            group.FolderId = folder.ParentId;
+        // The references go first: the folder table restricts deleting a folder that is still referenced.
+        await db.SaveChangesAsync(ct);
+        db.Folders.Remove(folder);
+        audit.Record(actor, "folder.delete", $"folder:{id} {folder.Name}");
+        await CommitAsync(tx, true, ct);
+        return new FolderRemoval(folder.Name, folder.ParentId, groups.Count, children.Count);
+    }
+
+    /// <summary>Sets or clears the explicit owner of several groups in one change. Returns how many groups changed.</summary>
+    public async Task<int> SetGroupOwnersAsync(IReadOnlyCollection<long> groupIds, long? ownerId, string actor, CancellationToken ct)
+    {
+        var ids = groupIds.Distinct().ToArray();
+        if (ids.Length == 0)
+            throw new UserError("err.bulk-none");
+        if (ids.Length > MaxBulk)
+            throw new UserError("err.bulk-many", MaxBulk);
+        await using var tx = await db.WriteAsync(ct);
+        if (ownerId is { } user && !await IsEligibleOwnerAsync(user, ct))
+            throw new UserError("err.owner-ineligible");
+        var found = await db.Objects.CountAsync(o => ids.Contains(o.Id) && o.Kind == ObjectKind.Group && !o.Foreign, ct);
+        if (found != ids.Length)
+            throw new UserError("err.group-missing");
+        var settings = await db.GroupSettings.Where(g => ids.Contains(g.GroupId)).ToDictionaryAsync(g => g.GroupId, ct);
+        var changed = 0;
+        foreach (var id in ids)
+        {
+            if (settings.GetValueOrDefault(id) is not { } setting)
+            {
+                if (ownerId is null)
+                    continue;
+                setting = new GroupSetting { GroupId = id };
+                db.GroupSettings.Add(setting);
+            }
+            if (setting.OwnerId == ownerId)
+                continue;
+            setting.OwnerId = ownerId;
+            audit.Record(actor, ownerId is null ? "group.owner.clear" : "group.owner.assign", $"group:{id}");
+            ++changed;
+        }
+        if (changed > 0)
+            await CommitAsync(tx, true, ct);
+        return changed;
+    }
+
+    /// <summary>
+    /// Moves every explicit assignment of one owner, on groups and folders, to another owner or clears them. Groups that
+    /// inherit through a folder follow that folder. Returns how many groups and folders changed.
+    /// </summary>
+    public async Task<(int Groups, int Folders)> ReassignOwnerAsync(long fromId, long? toId, string actor, CancellationToken ct)
+    {
+        if (toId == fromId)
+            throw new UserError("err.owner-same");
+        await using var tx = await db.WriteAsync(ct);
+        if (toId is { } user && !await IsEligibleOwnerAsync(user, ct))
+            throw new UserError("err.owner-ineligible");
+        var groups = await db.GroupSettings.Where(g => g.OwnerId == fromId).ToListAsync(ct);
+        var folders = await db.Folders.Where(f => f.OwnerId == fromId).ToListAsync(ct);
+        foreach (var group in groups)
+        {
+            group.OwnerId = toId;
+            audit.Record(actor, toId is null ? "group.owner.clear" : "group.owner.assign", $"group:{group.GroupId}");
+        }
+        foreach (var folder in folders)
+        {
+            folder.OwnerId = toId;
+            audit.Record(actor, toId is null ? "folder.owner.clear" : "folder.owner.assign", $"folder:{folder.Id}");
+        }
+        if (groups.Count + folders.Count > 0)
+            await CommitAsync(tx, true, ct);
+        return (groups.Count, folders.Count);
     }
 
     public async Task<bool> SetFolderOwnerAsync(long folderId, long? ownerId, string actor, CancellationToken ct)
@@ -170,3 +259,5 @@ public sealed class OrganizationService(AcreDb db, AuditLog audit, OwnershipMoni
         return false;
     }
 }
+
+public sealed record FolderRemoval(string Name, long? ParentId, int Groups, int Folders);

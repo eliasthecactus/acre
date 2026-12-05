@@ -16,6 +16,13 @@ A group's page shows:
 - **Review schedule**: global, overridden or paused. See [Review schedules](schedules.md).
 - The active review, if any, and a button to **start a manual review**.
 
+### Assign an owner to several groups
+
+Select groups with the boxes in the first column (the box in the header selects every group on the page), choose a
+directory user under *Owner for the selected groups* and choose **Assign owner**. **Remove assignment** clears the
+explicit owner, so the groups inherit from their folder again. Up to 500 groups can be changed at once; filters and
+the page stay as they were. Every change is recorded in **Activity** per group, and open reviews are rerouted.
+
 ## Folders
 
 **Folders** is a tree that exists only in Acre. Use it to organize groups across sources, for example by department,
@@ -24,6 +31,10 @@ application or location, and to assign owners to many groups at once. Folders ne
 - Create root folders and child folders; move a folder by choosing another parent.
 - Place a group in a folder on the group's page under *Platform placement*.
 - Groups that are not placed anywhere are listed under *Root (unplaced)*.
+- **Delete folder** at the bottom of a folder's page removes it. Its groups and subfolders move to its parent folder,
+  or to the root for a top-level folder. The folder's own owner assignment is removed: groups without an owner of
+  their own then inherit from the new parent. The confirmation shows how many groups and subfolders move, and the
+  deletion is recorded in **Activity**.
 
 ## Owners
 
@@ -38,6 +49,23 @@ To assign an owner, open the group or folder, search for a directory user under 
 
 Only **enabled users of enabled, successfully synchronized sources** can be newly assigned. An owner can come from a
 different source than the group, for example an Entra ID user owning an AD group.
+
+### Owner overview
+
+**Owners** lists everyone who owns at least one group, directly or through a folder, or who has a folder assigned:
+
+- how many groups they own, split into direct assignments and inherited ones,
+- how many folders are assigned to them,
+- how many reviews of their groups are active, and how many of those are overdue,
+- whether reviews can reach them, or why they go to the fallback mailbox (the same checks as below, from the last
+  synchronization).
+
+Filter by name, mail or source, or show only owners with problems. The page also links the number of unowned groups.
+
+An owner's page lists every group they own with its folder, whether the assignment is direct or inherited (and from
+which folder), and the active review. Under **Hand over responsibilities** you move all their direct group
+assignments and folder assignments to another person in one step, for example when someone leaves the company.
+Groups that inherit through those folders follow automatically. **Remove all assignments** clears them instead.
 
 ### Live owner checks
 

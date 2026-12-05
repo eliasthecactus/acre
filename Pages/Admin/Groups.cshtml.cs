@@ -1,10 +1,12 @@
 using Acre.Data;
+using Acre.Infrastructure;
+using Acre.Organization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
 namespace Acre.Pages.Admin;
 
-public sealed class GroupsModel(AcreDb db) : AdminPage
+public sealed class GroupsModel(AcreDb db, OrganizationService organization) : AdminPage
 {
     [BindProperty(SupportsGet = true)] public string? Q { get; set; }
     [BindProperty(SupportsGet = true)] public long? FolderId { get; set; }
@@ -17,10 +19,40 @@ public sealed class GroupsModel(AcreDb db) : AdminPage
     public GroupRow[] Rows { get; private set; } = [];
     public SourceInfo[] Sources { get; private set; } = [];
     public bool HasNext { get; private set; }
+    /// <summary>The first eligible owners for the bulk picker without script; with script it searches.</summary>
+    public OwnerChoice[] OwnerChoices { get; private set; } = [];
 
-    public async Task<IActionResult> OnGetAsync(CancellationToken ct)
+    public async Task<IActionResult> OnGetAsync(CancellationToken ct) => ModelState.IsValid ? await ShowAsync(ct) : BadRequest();
+
+    /// <summary>Sets or clears the explicit owner of the selected groups, then returns to the same filtered page.</summary>
+    public async Task<IActionResult> OnPostOwnerAsync(long[] ids, long? ownerId, bool clear, CancellationToken ct)
     {
-        if (!ModelState.IsValid || Q?.Length > 200)
+        if (Q?.Length > 200 || ModelState.ErrorCount > 0)
+            return BadRequest();
+        try
+        {
+            if (!clear && ownerId is null)
+                throw new UserError("err.bulk-owner");
+            var changed = await organization.SetGroupOwnersAsync(ids, clear ? null : ownerId, Actor, ct);
+            Tell(changed == 0 ? "notice.no-changes" : clear ? "notice.bulk-owner-cleared" : "notice.bulk-owner-saved", changed);
+            return RedirectToPage(RouteValues());
+        }
+        catch (UserError error)
+        {
+            Error(error);
+            return await ShowAsync(ct);
+        }
+    }
+
+    public object RouteValues() => new
+    {
+        q = Q, folderId = FolderId, sourceId = SourceId, unowned = Unowned ? true : (bool?)null,
+        includeRemoved = IncludeRemoved ? true : (bool?)null, p = P > 1 ? P : (int?)null
+    };
+
+    private async Task<IActionResult> ShowAsync(CancellationToken ct)
+    {
+        if (Q?.Length > 200)
             return BadRequest();
 
         P = AdminInput.Page(P);
@@ -54,6 +86,8 @@ public sealed class GroupsModel(AcreDb db) : AdminPage
             {
                 Id = s.Id, Name = s.Name, Kind = s.Kind, Enabled = s.Enabled, LastSuccessAt = s.LastSuccessAt
             }).ToArrayAsync(ct);
+        if (Rows.Length > 0)
+            OwnerChoices = await Organization.PickAsync(db, null, ct);
         return Page();
     }
 }

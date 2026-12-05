@@ -17,6 +17,8 @@ public sealed class FoldersModel(AcreDb db, OrganizationService organization) : 
     public OwnerPicker? Picker { get; private set; }
     public Ownership? Owner { get; private set; }
     public FolderTree Tree { get; private set; } = null!;
+    /// <summary>All groups placed directly in the selected folder, removed ones included: they move when it is deleted.</summary>
+    public int PlacedGroups { get; private set; }
     public IEnumerable<Folder> ValidParents => Organization.Folders.Where(f => Selected is null || !Organization.IsDescendantOrSelf(f.Id, Selected.Id));
 
     public Task<IActionResult> OnGetAsync(long? id, CancellationToken ct) => ShowAsync(id, ct);
@@ -54,6 +56,22 @@ public sealed class FoldersModel(AcreDb db, OrganizationService organization) : 
         }
     }
 
+    public async Task<IActionResult> OnPostDeleteAsync(long id, CancellationToken ct)
+    {
+        try
+        {
+            var removal = await organization.DeleteFolderAsync(id, Actor, ct);
+            var organizationAfter = await Organization.LoadAsync(db, [], ct);
+            Tell("notice.folder-deleted", removal.Name, removal.Groups, removal.Folders, organizationAfter.Path(removal.ParentId, Ui));
+            return RedirectToPage(new { id = removal.ParentId });
+        }
+        catch (UserError error)
+        {
+            Error(error);
+            return await ShowAsync(id, ct);
+        }
+    }
+
     private async Task<IActionResult> ShowAsync(long? id, CancellationToken ct)
     {
         if (OwnerQuery?.Length > 200)
@@ -71,6 +89,7 @@ public sealed class FoldersModel(AcreDb db, OrganizationService organization) : 
             Owner = Organization.Owner(folder.OwnerId, folder.ParentId);
             Picker = new OwnerPicker(folder.OwnerId, folder.OwnerId is null ? null : Owner.User,
                 await Organization.PickAsync(db, OwnerQuery, ct));
+            PlacedGroups = await db.GroupSettings.CountAsync(g => g.FolderId == folder.Id, ct);
         }
 
         var counts = await AdminQueries.Groups(db).Where(g => !g.Group.Missing && !g.Group.Foreign)

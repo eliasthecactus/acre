@@ -75,6 +75,9 @@
             <table class="table table-vcenter card-table table-hover">
                 <thead>
                     <tr>
+                        <th scope="col" class="w-1">
+                            <input type="checkbox" class="form-check-input m-0 align-middle" data-check-all="ids" aria-label="@Ui.T("groups.select-all")" />
+                        </th>
                         <th scope="col">@Ui.T("groups.col.group")</th>
                         <th scope="col">@Ui.T("groups.col.folder")</th>
                         <th scope="col">@Ui.T("groups.col.owner")</th>
@@ -90,6 +93,10 @@
                         : ("group.status.present", "green");
                     <tr>
                         <td>
+                            <input type="checkbox" class="form-check-input m-0 align-middle" name="ids" value="@row.Group.Id" form="bulk-owner"
+                                   disabled="@(row.Group.Foreign ? "disabled" : null)" aria-label="@Ui.T("groups.select", row.Group.Name)" />
+                        </td>
+                        <td>
                             <a class="fw-medium" asp-page="Group" asp-route-id="@row.Group.Id">@row.Group.Name</a>
                             <div class="text-secondary small"><icon name="@(row.Source.Kind == DirectoryKind.Entra ? "cloud" : "server")" class="icon-sm" /> @row.Source.Name</div>
                         </td>
@@ -101,7 +108,7 @@
                             }
                             else
                             {
-                                <div class="text-truncate">@(owner.User?.Name ?? owner.Name(Ui))</div>
+                                <a class="d-block text-truncate text-reset" asp-page="Owner" asp-route-id="@owner.UserId">@(owner.User?.Name ?? owner.Name(Ui))</a>
                                 <div class="text-secondary small">
                                     @if (owner.FromFolder is { } inherited)
                                     {
@@ -126,6 +133,37 @@
                 </tbody>
             </table>
         </div>
+    }
+    @if (Model.Rows.Length > 0)
+    {
+        var route = new Dictionary<string, string?>
+        {
+            ["q"] = Model.Q, ["folderId"] = Model.FolderId?.ToString(), ["sourceId"] = Model.SourceId?.ToString(),
+            ["unowned"] = Model.Unowned ? "true" : null, ["includeRemoved"] = Model.IncludeRemoved ? "true" : null,
+            ["p"] = Model.P > 1 ? Model.P.ToString(System.Globalization.CultureInfo.InvariantCulture) : null
+        };
+        <form id="bulk-owner" method="post" asp-page-handler="Owner" asp-all-route-data="@route" class="card-body border-top bulk-bar">
+            <div class="row g-2 align-items-end">
+                <div class="col-12 col-lg">
+                    <label class="form-label" for="bulk-owner-id">
+                        @Ui.T("groups.bulk-owner") <span class="text-secondary fw-normal" data-check-count="ids" data-template="@Ui.T("groups.selected", "{0}")"></span>
+                    </label>
+                    <select name="ownerId" id="bulk-owner-id" class="form-select" data-people="/Admin/api/people" data-empty="@Ui.T("owner.no-match")"
+                            placeholder="@Ui.T("owner.search-placeholder")">
+                        <option value="">@Ui.T("owner.search-placeholder")</option>
+                        @foreach (var person in Model.OwnerChoices.Take(AdminInput.PageSize))
+                        {
+                            <option value="@person.Id">@person.Label(Ui)</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-12 col-lg-auto d-flex flex-wrap gap-2">
+                    <button type="submit" class="btn btn-primary"><icon name="user-check" class="me-1" /> @Ui.T("groups.bulk-assign")</button>
+                    <button type="submit" name="clear" value="true" class="btn btn-outline-secondary">@Ui.T("groups.bulk-clear")</button>
+                </div>
+            </div>
+            <div class="form-hint">@Ui.T("groups.bulk-hint")</div>
+        </form>
     }
     <partial name="_Pager" model="pager" />
 </div>
