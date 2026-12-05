@@ -29,7 +29,8 @@ public sealed class WorkerPulse(TimeProvider time)
 }
 
 /// <summary>
-/// Background loops: scheduling and reconciliation, outbox delivery, directory synchronization, retention and the
+/// Background loops: scheduling and reconciliation, outbox delivery, directory synchronization, retention, the daily
+/// membership export and the
 /// HTTPS certificate (renewal, expiry alerts and changes made by the recovery command).
 /// Each pass runs in its own scope. Web requests wake the scheduler and directory loops through <see cref="WorkerSignal"/>.
 /// </summary>
@@ -43,6 +44,8 @@ public sealed class AcreWorker(IServiceScopeFactory scopes, WorkerPulse pulse, W
         LoopAsync("directory", (sp, ct) => sp.GetRequiredService<DirectoryService>().RunDueAsync(ct),
             ct => signal.WaitSyncAsync(TimeSpan.FromSeconds(20), ct), null, stoppingToken),
         LoopAsync("retention", RetainAsync, ct => Task.Delay(TimeSpan.FromHours(24), time, ct), null, stoppingToken),
+        LoopAsync("exports", (sp, ct) => sp.GetRequiredService<Acre.Administration.MembershipExports>().RunDueAsync(ct),
+            ct => Task.Delay(TimeSpan.FromMinutes(15), time, ct), null, stoppingToken),
         LoopAsync("certificates", (sp, ct) => sp.GetRequiredService<CertificateService>().MaintainAsync(ct),
             ct => Task.Delay(TimeSpan.FromMinutes(5), time, ct), null, stoppingToken));
 

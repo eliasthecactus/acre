@@ -67,7 +67,8 @@ Failed jobs raise an alert; the dashboard counts them, and **Activity → Mail d
 state, attempts and error.
 
 Alert digests group everything that changed: reported issues go out at once, other alerts wait at least five minutes
-after the previous digest, and one digest lists at most 25 alerts.
+after the previous digest, and one digest lists at most 25 alerts. After 12 digests within 24 hours, further digests
+wait an hour, so a condition that keeps coming and going cannot trip the mail brake.
 
 ## Pause and mail brake
 

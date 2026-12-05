@@ -16,9 +16,9 @@ public sealed class SettingsModel(AcreDb db, AdministrationService administratio
     SmtpSettings smtpSettings, Branding branding, CertificateService certificates, MailControl mailControl) : AdminPage
 {
     public static readonly IReadOnlyList<(string Key, string Icon)> Tabs =
-        [("general", "building"), ("schedule", "calendar"), ("email", "mail"), ("branding", "palette"), ("certificate", "certificate"), ("trust", "shield-lock")];
+        [("general", "building"), ("schedule", "calendar"), ("email", "mail"), ("branding", "palette"), ("certificate", "certificate"), ("trust", "shield-lock"), ("exports", "table-export")];
     /// <summary>Tabs with a page of their own.</summary>
-    public static readonly IReadOnlyDictionary<string, string> TabPages = new Dictionary<string, string> { ["certificate"] = "Certificate", ["trust"] = "Trust" };
+    public static readonly IReadOnlyDictionary<string, string> TabPages = new Dictionary<string, string> { ["certificate"] = "Certificate", ["trust"] = "Trust", ["exports"] = "Exports" };
 
     private string tab = "general";
 

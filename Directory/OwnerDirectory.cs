@@ -21,6 +21,8 @@ public readonly record struct OwnerRequest(DirectorySource Source, string Extern
 /// before taking the lock and only read it while holding it, so a slow or unreachable directory never blocks
 /// decisions, delivery or administration. Concurrent checks of the same owner share one request; each source
 /// gets a small concurrency limit and a circuit breaker so an outage costs one timeout, not one per review.
+/// A failed check keeps the last successful answer for <see cref="Grace"/>: routing and delivery go on with it during a
+/// short outage, while decisions always need a check that just succeeded.
 /// </summary>
 public sealed class OwnerDirectory
 {
@@ -30,12 +32,19 @@ public sealed class OwnerDirectory
     private const int BreakerThreshold = 3;
     private const int PerSourceConcurrency = 4;
 
+    /// <summary>How long the last successful answer stands in for failing checks, except for decisions.</summary>
+    public static readonly TimeSpan Grace = TimeSpan.FromHours(24);
+
+    /// <summary>A source whose last failure is older than this no longer counts as failing (nothing asked since).</summary>
+    private static readonly TimeSpan FailingWindow = TimeSpan.FromHours(1);
+
     private readonly Dictionary<DirectoryKind, IDirectoryConnector> connectors;
     private readonly TimeProvider clock;
     private readonly ConcurrentDictionary<Key, Entry> entries = new();
     private readonly ConcurrentDictionary<Key, Lazy<Task<Entry>>> inflight = new();
     private readonly ConcurrentDictionary<long, SemaphoreSlim> gates = new();
     private readonly ConcurrentDictionary<long, Breaker> breakers = new();
+    private readonly ConcurrentDictionary<long, Failing> failing = new();
 
     internal OwnerDirectory(IEnumerable<IDirectoryConnector> connectors, TimeProvider clock)
     {
@@ -68,9 +77,24 @@ public sealed class OwnerDirectory
     }
 
     /// <summary>The cached result if it is recent enough for the purpose, otherwise null. Never touches the network.</summary>
-    public OwnerLookup? Peek(DirectorySource source, string externalId, Freshness freshness) =>
-        entries.TryGetValue(new Key(source.Id, source.Revision, externalId), out var entry) &&
-        clock.GetUtcNow() - entry.At <= AcceptAge(freshness) ? entry.Result : null;
+    /// A failed check answers with the last successful one if it is at most <see cref="Grace"/> old, except for decisions.
+    public OwnerLookup? Peek(DirectorySource source, string externalId, Freshness freshness)
+    {
+        if (!entries.TryGetValue(new Key(source.Id, source.Revision, externalId), out var entry))
+            return null;
+        var now = clock.GetUtcNow();
+        if (now - entry.At > AcceptAge(freshness))
+            return null;
+        return entry.Failed && freshness != Freshness.Decision && entry.Good is { } good && now - entry.GoodAt <= Grace
+            ? good : entry.Result;
+    }
+
+    /// <summary>Sources whose owner checks have failed without a success since, with the time of the first failure.</summary>
+    public IReadOnlyDictionary<long, DateTimeOffset> FailingSince()
+    {
+        var now = clock.GetUtcNow();
+        return failing.Where(f => now - f.Value.Last <= FailingWindow).ToDictionary(f => f.Key, f => f.Value.Since);
+    }
 
     private static TimeSpan RefreshAge(Freshness freshness) => freshness switch
     {
@@ -98,13 +122,21 @@ public sealed class OwnerDirectory
         var shared = inflight.GetOrAdd(key, _ => new Lazy<Task<Entry>>(() => LookupAsync(request)));
         try
         {
-            entries[key] = await shared.Value.WaitAsync(ct);
+            var fresh = await shared.Value.WaitAsync(ct);
+            entries.AddOrUpdate(key, fresh, (_, previous) => fresh.Failed ? Carry(previous, fresh) : fresh);
         }
         finally
         {
             if (shared.Value.IsCompleted)
                 inflight.TryRemove(new KeyValuePair<Key, Lazy<Task<Entry>>>(key, shared));
         }
+    }
+
+    // A failure keeps the last successful answer while it is within the grace period.
+    private static Entry Carry(Entry previous, Entry failure)
+    {
+        var (good, at) = previous.Failed ? (previous.Good, previous.GoodAt) : (previous.Result, previous.At);
+        return good is not null && failure.At - at <= Grace ? failure with { Good = good, GoodAt = at } : failure;
     }
 
     // Not bound to any caller's token: a shared lookup must finish for every waiter.
@@ -115,7 +147,7 @@ public sealed class OwnerDirectory
         if (!source.Enabled || !connectors.TryGetValue(source.Kind, out var connector))
             return new Entry(new OwnerLookup(OwnerStatus.Unverified), now, true);
         if (breakers.TryGetValue(source.Id, out var breaker) && breaker.OpenUntil > now)
-            return new Entry(new OwnerLookup(OwnerStatus.Unverified), now, true);
+            return Failed(source.Id, now);
 
         var gate = gates.GetOrAdd(source.Id, _ => new SemaphoreSlim(PerSourceConcurrency));
         await gate.WaitAsync();
@@ -124,6 +156,7 @@ public sealed class OwnerDirectory
             using var timeout = new CancellationTokenSource(LookupTimeout, clock);
             var result = await connector.LookupOwnerAsync(source, request.ExternalId, timeout.Token);
             breakers.TryRemove(source.Id, out _);
+            failing.TryRemove(source.Id, out _);
             return new Entry(result, clock.GetUtcNow(), false);
         }
         catch (Exception error) when (error is DirectoryFailure or OperationCanceledException)
@@ -133,7 +166,7 @@ public sealed class OwnerDirectory
             breakers.AddOrUpdate(source.Id, _ => new Breaker(1, DateTimeOffset.MinValue),
                 (_, current) => current.Failures + 1 >= BreakerThreshold
                     ? new Breaker(0, failed + BreakerOpen) : current with { Failures = current.Failures + 1 });
-            return new Entry(new OwnerLookup(OwnerStatus.Unverified), failed, true);
+            return Failed(source.Id, failed);
         }
         finally
         {
@@ -141,9 +174,16 @@ public sealed class OwnerDirectory
         }
     }
 
+    private Entry Failed(long sourceId, DateTimeOffset at)
+    {
+        failing.AddOrUpdate(sourceId, _ => new Failing(at, at),
+            (_, current) => at - current.Last > FailingWindow ? new Failing(at, at) : current with { Last = at });
+        return new Entry(new OwnerLookup(OwnerStatus.Unverified), at, true);
+    }
+
     private void Prune()
     {
-        var cutoff = clock.GetUtcNow() - TimeSpan.FromHours(1);
+        var cutoff = clock.GetUtcNow() - Grace;
         foreach (var (key, entry) in entries)
             if (entry.At < cutoff)
                 entries.TryRemove(new KeyValuePair<Key, Entry>(key, entry));
@@ -152,6 +192,7 @@ public sealed class OwnerDirectory
     private static Key KeyOf(OwnerRequest request) => new(request.Source.Id, request.Source.Revision, request.ExternalId);
 
     private readonly record struct Key(long SourceId, long Revision, string ExternalId);
-    private sealed record Entry(OwnerLookup Result, DateTimeOffset At, bool Failed);
+    private sealed record Entry(OwnerLookup Result, DateTimeOffset At, bool Failed, OwnerLookup? Good = null, DateTimeOffset GoodAt = default);
+    private sealed record Failing(DateTimeOffset Since, DateTimeOffset Last);
     private sealed record Breaker(int Failures, DateTimeOffset OpenUntil);
 }

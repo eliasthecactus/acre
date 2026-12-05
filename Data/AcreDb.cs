@@ -22,6 +22,7 @@ public sealed class AcreDb(DbContextOptions<AcreDb> options) : IdentityDbContext
     public DbSet<OutboxJob> Outbox => Set<OutboxJob>();
     public DbSet<ReviewPacket> Packets => Set<ReviewPacket>();
     public DbSet<PacketLink> PacketLinks => Set<PacketLink>();
+    public DbSet<MembershipExport> Exports => Set<MembershipExport>();
     public DbSet<Alert> Alerts => Set<Alert>();
     public DbSet<AlertEvent> AlertEvents => Set<AlertEvent>();
     public DbSet<AuditEvent> Audit => Set<AuditEvent>();
@@ -150,6 +151,10 @@ public sealed class AcreDb(DbContextOptions<AcreDb> options) : IdentityDbContext
         trusted.Property(x => x.Thumbprint).HasMaxLength(64);
         trusted.Property(x => x.Subject).HasMaxLength(1024);
         trusted.Property(x => x.Issuer).HasMaxLength(1024);
+        var exports = model.Entity<MembershipExport>();
+        exports.ToTable("Exports");
+        exports.HasIndex(x => x.Day);
+        exports.Property(x => x.Sha256).HasMaxLength(64);
     }
 }
 

@@ -18,6 +18,10 @@ public sealed class AlertService(AcreDb db, TimeProvider time)
     internal static readonly TimeSpan DigestInterval = TimeSpan.FromMinutes(5);
     internal const int DigestLimit = 25;
 
+    /// <summary>After this many digests within a day, further non-urgent digests wait <see cref="DigestBackoff"/>.</summary>
+    internal const int DigestDaily = 12;
+    internal static readonly TimeSpan DigestBackoff = TimeSpan.FromHours(1);
+
     /// <summary>Opens, updates or (with a null message) clears the condition. Call with the write lock held.</summary>
     public async Task SetAsync(string key, Msg? message, string? link, CancellationToken ct)
     {
@@ -59,7 +63,9 @@ public sealed class AlertService(AcreDb db, TimeProvider time)
     /// <summary>
     /// Queues one digest email for every alert opened or changed since the last digest. Reported issues go out
     /// at once; anything else waits at least <see cref="DigestInterval"/> after the previous digest, so a burst
-    /// of related conditions (a source losing coverage for many reviews) produces one message.
+    /// of related conditions (a source losing coverage for many reviews) produces one message. After
+    /// <see cref="DigestDaily"/> digests within 24 hours the wait grows to <see cref="DigestBackoff"/>, so a flapping
+    /// condition cannot trip the mail brake (at most about 36 non-urgent digests a day).
     /// SMTP problems are never mailed: the dashboard stays authoritative when SMTP itself is broken.
     /// Call with the write lock held.
     /// </summary>
@@ -73,8 +79,14 @@ public sealed class AlertService(AcreDb db, TimeProvider time)
         var now = time.GetUtcNow();
         var urgent = pending.Any(a => a.Key.EndsWith(IssueSuffix, StringComparison.Ordinal));
         var previous = await db.Outbox.Where(j => j.Kind == JobKind.Alert).MaxAsync(j => (DateTimeOffset?)j.CreatedAt, ct);
-        if (!urgent && previous is { } last && now - last < DigestInterval)
-            return;
+        if (!urgent && previous is { } last)
+        {
+            var since = now - TimeSpan.FromHours(24);
+            var wait = await db.Outbox.CountAsync(j => j.Kind == JobKind.Alert && j.CreatedAt > since, ct) >= DigestDaily
+                ? DigestBackoff : DigestInterval;
+            if (now - last < wait)
+                return;
+        }
         db.Outbox.Add(new OutboxJob
         {
             Key = $"alerts:{now.UtcTicks}:{pending[^1].Id}:{pending[^1].Revision}", Kind = JobKind.Alert, State = JobState.Pending,

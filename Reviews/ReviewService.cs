@@ -139,11 +139,44 @@ public sealed partial class ReviewService
 
         await ReconcileActiveAsync(ct);
         db.ChangeTracker.Clear();
+        await DirectoryAlertsAsync(ct);
         await PlanMailAsync(ct);
+    }
+
+    /// <summary>How long owner checks of a source must keep failing before the administrators are alerted.</summary>
+    internal static readonly TimeSpan OwnerAlertDelay = TimeSpan.FromMinutes(30);
+    internal const string OwnerChecksAlert = "directory:owner-checks";
+    internal const string StaleDataAlert = "directory:stale-reviews";
+
+    // Set by the last reconcile pass: at least one review waits because directory data is too old.
+    private bool staleSeen;
+
+    /// <summary>
+    /// One alert per condition instead of one per group or review, so a directory outage cannot flood the dashboard
+    /// or the fallback mailbox. The messages carry no counts: a changing number would re-announce the alert.
+    /// </summary>
+    private async Task DirectoryAlertsAsync(CancellationToken ct)
+    {
+        var now = time.GetUtcNow();
+        var failing = ownership.FailingSince().Where(f => now - f.Value >= OwnerAlertDelay).ToArray();
+        await using var tx = await db.WriteAsync(ct);
+        Msg? owners = null;
+        if (failing.Length > 0)
+        {
+            var ids = failing.Select(f => f.Key).ToArray();
+            var names = await db.Sources.AsNoTracking().Where(s => ids.Contains(s.Id)).OrderBy(s => s.Name).Select(s => s.Name).ToArrayAsync(ct);
+            if (names.Length > 0)
+                owners = new Msg("alert.owner-checks", string.Join(", ", names), failing.Min(f => f.Value));
+        }
+        await alerts.SetAsync(OwnerChecksAlert, owners, "/Admin/Reviews?status=blocked", ct);
+        var hours = await db.Settings.AsNoTracking().Select(s => s.SnapshotHours).SingleAsync(ct);
+        await alerts.SetAsync(StaleDataAlert, staleSeen ? new Msg("alert.stale-data", hours) : null, "/Admin/Reviews?status=blocked", ct);
+        await CommitAsync(tx, ct);
     }
 
     private async Task ReconcileActiveAsync(CancellationToken ct)
     {
+        staleSeen = false;
         var active = await db.Reviews.AsNoTracking().Where(r => r.State == ReviewState.Open || r.State == ReviewState.Blocked)
             .OrderBy(r => r.Id).Select(r => new { r.Id, r.GroupId }).ToArrayAsync(ct);
         if (active.Length == 0)
@@ -283,7 +316,10 @@ public sealed partial class ReviewService
             audit.Record(Worker, "review.link-expire", Target(review.Id));
         }
         var (graph, blocker) = await SnapshotCapture.ReadAsync(db, group.Id, now, settings.SnapshotHours, ct);
-        await AlertAsync(review, "coverage", blocker, ct);
+        // Data that is too old means a source stopped synchronizing: one alert covers every review, see DirectoryAlertsAsync.
+        var stale = blocker is not null && blocker.Key.EndsWith("-stale", StringComparison.Ordinal);
+        staleSeen |= stale;
+        await AlertAsync(review, "coverage", stale ? null : blocker, ct);
         if (graph is not null)
         {
             var previous = review.Version == 0 ? null : await db.Snapshots.AsNoTracking()

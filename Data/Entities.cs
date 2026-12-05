@@ -340,3 +340,20 @@ public sealed class TrustedCertificate
     public DateTimeOffset NotAfter { get; set; }
     public DateTimeOffset AddedAt { get; set; }
 }
+
+/// <summary>
+/// A CSV of every group with its effective owner and direct members, gzip-compressed. One is made a day; older ones
+/// are thinned out by <see cref="Acre.Administration.ExportRetention"/>.
+/// </summary>
+public sealed class MembershipExport
+{
+    public long Id { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    /// <summary>The day in the organization's time zone.</summary>
+    public DateOnly Day { get; set; }
+    public bool Manual { get; set; }
+    public int Groups { get; set; }
+    public int Rows { get; set; }
+    public byte[] Content { get; set; } = [];
+    public string Sha256 { get; set; } = "";
+}

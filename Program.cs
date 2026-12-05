@@ -140,6 +140,7 @@ builder.Services.AddScoped<SmtpSettings>();
 builder.Services.AddScoped<OutboxDelivery>();
 builder.Services.AddSingleton<MailPolicy>();
 builder.Services.AddScoped<MailControl>();
+builder.Services.AddScoped<Acre.Administration.MembershipExports>();
 builder.Services.AddDirectories();
 builder.Services.AddScoped<OwnershipMonitor>();
 builder.Services.AddScoped<OrganizationService>();

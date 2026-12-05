@@ -55,6 +55,7 @@ in alerts, and in **Activity**. This page explains the common ones.
 
 | Situation | Explanation |
 | --- | --- |
+| *Owners cannot be checked in ...* | Live owner checks against that source fail (network, firewall, credentials, throttling). Reviews use the last successful check for 24 hours; decisions wait until checks work. Check the source's connection test. |
 | A review stays **Blocked** | The snapshot is incomplete or too old, or the owner could not be verified. The review's page shows the reason; check the source's sync and the owner's account. |
 | The owner says the link does not work | The link expired (deadline plus one day) or a newer mail replaced it. Ask them to use the newest email, or choose *Send the review mail again* on a review's page. |
 | A review went to the fallback mailbox | The group is unowned or the owner is unusable. The review's page shows why. |

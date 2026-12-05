@@ -15,6 +15,28 @@ sensitive: keep the volume and the archives on encrypted, tightly restricted sto
 
 Always back up `postgres/` **and** `keys/` together, from the same moment.
 
+## Membership exports
+
+Independently of the volume backup, Acre saves a CSV of every group with its effective owner and direct members every
+night after 02.00 in the organization's time zone (the time zone of the global schedule). Find them under
+*Settings → Exports*, where **Export now** makes one on demand and every export can be downloaded. Downloads are
+recorded in **Activity**.
+
+| Kept | Exports |
+| --- | --- |
+| Last week | Every export |
+| Last month | One a week |
+| Last six months | One every two weeks |
+| Last two years | One a month |
+
+The file has one row per group and direct member (a group without members gets one row without a member) with these
+columns: group, group source, group ID, folder, owner assignment (direct, inherited from a folder or none), owner,
+owner mail, owner source, member, member type, member mail, member source and member ID. It is UTF-8 with a byte
+order mark and uses the separator of the organization language (`;` for German), so it opens directly in Excel.
+
+The exports are stored compressed in the database, so they are part of every volume backup and of a restore. They
+show what the directory looked like, as Acre last synchronized it; they are not a way to restore the directory.
+
 ## Cold backup
 
 This physical backup takes Acre offline briefly and copies the volume after PostgreSQL has shut down. Do not run

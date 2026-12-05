@@ -66,6 +66,7 @@ public sealed class PacketFlowTests : IAsyncLifetime
         collection.AddScoped<OwnershipMonitor>();
         collection.AddScoped<ReviewService>();
         collection.AddScoped<IOutboxParticipant, ReviewMail>();
+        collection.AddScoped<Acre.Administration.MembershipExports>();
         services = collection.BuildServiceProvider();
     }
 
@@ -186,6 +187,110 @@ public sealed class PacketFlowTests : IAsyncLifetime
         Assert.Equal(6, transport.Sent.Count);
         Assert.Equal(0, await CountAsync(db => db.Reviews.CountAsync(r => r.State == ReviewState.Blocked || r.State == ReviewState.Open)));
     }
+
+    [DatabaseFact]
+    public async Task A_directory_outage_keeps_reviews_going_and_raises_one_alert()
+    {
+        await MigrateAsync();
+        await SeedAsync(groups: 300);
+        directory.Set("owner-a", OwnerStatus.Enabled, "a@example.test");
+        directory.Set("owner-b", OwnerStatus.Enabled, "b@example.test");
+        directory.Set("owner-c", OwnerStatus.Enabled, "c@example.test");
+        await ScheduleAsync();
+        clock.Advance(TimeSpan.FromMinutes(16));
+        await ScheduleAsync();
+        await DeliverAsync();
+        Assert.Equal(4, transport.Sent.Count);
+
+        // A short outage: routing goes on with the last good check, nothing is blocked, and after 30 minutes one alert
+        // names the source instead of one alert per group.
+        directory.Down = true;
+        for (var i = 0; i < 3; i++)
+        {
+            clock.Advance(TimeSpan.FromMinutes(20));
+            await ScheduleAsync();
+        }
+        Assert.Equal(0, await CountAsync(db => db.Reviews.CountAsync(r => r.State == ReviewState.Blocked)));
+        Assert.Equal(0, await OpenAlertsAsync("owner:group:"));
+        Assert.Equal(1, await OpenAlertsAsync(ReviewService.OwnerChecksAlert));
+
+        // Decisions always need a check that just succeeded.
+        var ownerReview = await CountAsync(db => db.Reviews.Where(r => r.RoutedEmail == "a@example.test").OrderBy(r => r.Id)
+            .Select(r => new { r.Id, r.Version }).FirstAsync());
+        await WithReviewsAsync(async reviews => Assert.Equal((0, 1),
+            await reviews.DecideAsAdminAsync([(ownerReview.Id, ownerReview.Version)], ReviewDecision.Approve, null, "admin:test", default)));
+
+        // After the grace period the owners' reviews wait as blocked; they keep their packet and the alert stays single.
+        clock.Advance(TimeSpan.FromHours(25));
+        await ScheduleAsync();
+        clock.Advance(TimeSpan.FromMinutes(31));
+        await ScheduleAsync();
+        Assert.Equal(12, await CountAsync(db => db.Reviews.CountAsync(r => r.State == ReviewState.Blocked && r.PacketId != null)));
+        Assert.Equal(0, await OpenAlertsAsync("owner:group:"));
+        Assert.Equal(1, await OpenAlertsAsync(ReviewService.OwnerChecksAlert));
+
+        // Recovery: everything is open again, the alert clears and nothing is announced twice.
+        directory.Down = false;
+        clock.Advance(TimeSpan.FromMinutes(2));
+        await ScheduleAsync();
+        await DeliverAsync();
+        Assert.Equal(0, await CountAsync(db => db.Reviews.CountAsync(r => r.State == ReviewState.Blocked)));
+        Assert.Equal(0, await OpenAlertsAsync(ReviewService.OwnerChecksAlert));
+        Assert.Equal(4, transport.Sent.Count);
+    }
+
+    [DatabaseFact]
+    public async Task A_flapping_condition_cannot_flood_the_fallback_with_digests()
+    {
+        await MigrateAsync();
+        await SeedAsync(groups: 1);
+        for (var i = 0; i < 100; i++)
+        {
+            await using (var scope = services.CreateAsyncScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AcreDb>();
+                var alerts = scope.ServiceProvider.GetRequiredService<AlertService>();
+                await using var tx = await db.WriteAsync(default);
+                await alerts.SetAsync("test:flapping", new Msg("alert.source-sync", "corp", i), null, default);
+                await db.SaveChangesAsync();
+                await alerts.QueueDigestAsync(default);
+                await db.SaveChangesAsync();
+                await tx.CommitAsync();
+            }
+            clock.Advance(TimeSpan.FromMinutes(6));
+        }
+        // Twelve digests five minutes apart, then one an hour: 20 in ten hours, at most 36 a day.
+        Assert.Equal(20, await CountAsync(db => db.Outbox.CountAsync(j => j.Kind == JobKind.Alert)));
+    }
+
+    [DatabaseFact]
+    public async Task The_daily_export_lists_groups_owners_and_members_once_a_day()
+    {
+        await MigrateAsync();
+        await SeedAsync(groups: 3);
+        await using var scope = services.CreateAsyncScope();
+        var exports = scope.ServiceProvider.GetRequiredService<Acre.Administration.MembershipExports>();
+
+        // Not before 02.00 in the organization's time zone (UTC here), then once a day.
+        clock.SetUtcNow(new DateTimeOffset(2026, 12, 2, 1, 0, 0, TimeSpan.Zero));
+        await exports.RunDueAsync(default);
+        Assert.Equal(0, await CountAsync(db => db.Exports.CountAsync()));
+        clock.SetUtcNow(new DateTimeOffset(2026, 12, 2, 2, 15, 0, TimeSpan.Zero));
+        await exports.RunDueAsync(default);
+        await exports.RunDueAsync(default);
+        var export = await CountAsync(db => db.Exports.SingleAsync());
+        Assert.Equal((3, 3, new DateOnly(2026, 12, 2)), (export.Groups, export.Rows, export.Day));
+
+        var csv = System.Text.Encoding.UTF8.GetString(await Acre.Administration.MembershipExports.ReadAsync(export, default));
+        var lines = csv.TrimStart('\uFEFF').Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(4, lines.Length);
+        Assert.StartsWith("Group,Group source,Group ID,Folder,Owner assignment,Owner,Owner mail", lines[0]);
+        Assert.Equal("Group 0001,corp,group-1,,Direct,Owner A,owner-a@example.test,corp,Member,User,member@example.test,corp,member", lines[1]);
+        Assert.Equal(1, await CountAsync(db => db.Audit.CountAsync(a => a.Action == "export.create")));
+    }
+
+    private Task<int> OpenAlertsAsync(string keyPrefix) =>
+        CountAsync(db => db.Alerts.CountAsync(a => a.Key.StartsWith(keyPrefix) && a.ClearedAt == null));
 
     [DatabaseFact]
     public async Task The_brake_pauses_all_sending_until_resumed()
@@ -399,8 +504,12 @@ public sealed class PacketFlowTests : IAsyncLifetime
         }
         public Task TestAsync(DirectorySource source, CancellationToken ct) => Task.CompletedTask;
         public Task<DirectoryInventory> ReadAsync(DirectorySource source, CancellationToken ct) => throw new NotSupportedException();
+        /// <summary>Simulates an unreachable directory: every owner lookup fails.</summary>
+        public bool Down { get; set; }
         public Task<OwnerLookup> LookupOwnerAsync(DirectorySource source, string externalId, CancellationToken ct)
         {
+            if (Down)
+                throw new DirectoryFailure("dir.test-timeout");
             lock (owners)
                 return Task.FromResult(owners.TryGetValue(externalId, out var found) ? found : new OwnerLookup(OwnerStatus.Missing));
         }

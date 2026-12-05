@@ -11,7 +11,7 @@
 
     ```sh
     docker rm acre
-    ACRE_IMAGE=ghcr.io/eliasthecactus/acre:0.5.1
+    ACRE_IMAGE=ghcr.io/eliasthecactus/acre:0.5.2
     # run the docker run command from the installation
     ```
 
@@ -48,14 +48,14 @@ starting Acre. A physical tar archive is not a cross-major backup format. See th
 Releases are built by `.github/workflows/release.yml` when a version tag is pushed:
 
 ```sh
-git tag -a v0.5.1 -m 'Acre v0.5.1'
-git push origin refs/tags/v0.5.1
+git tag -a v0.5.2 -m 'Acre v0.5.2'
+git push origin refs/tags/v0.5.2
 ```
 
 The workflow publishes the image for Linux amd64 and arm64 and creates a GitHub Release with generated notes and the
-image digest. For `v0.5.1` it pushes these tags to `ghcr.io/<owner>/<repo>`:
+image digest. For `v0.5.2` it pushes these tags to `ghcr.io/<owner>/<repo>`:
 
-- `0.5.1` and `v0.5.1`: the exact release. The application and the OCI version label use the version without `v`.
+- `0.5.2` and `v0.5.2`: the exact release. The application and the OCI version label use the version without `v`.
 - `0.5`: only if it is the newest patch release of 0.5.
 - `latest`: only if it is the newest release overall, so a patch for an older line never moves it back.
 

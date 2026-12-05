@@ -127,7 +127,9 @@ public sealed class OwnershipMonitor(AcreDb db, AlertService alerts)
 
     /// <summary>Opens or clears the per-group owner condition. Unowned and administrator-forced fallback are not owner problems.</summary>
     public Task SetGroupAlertAsync(long groupId, string? reason, CancellationToken ct) =>
-        alerts.SetAsync(Key(groupId), reason is null || reason == OwnerReasons.Unowned || reason == OwnerReasons.Forced || reason == OwnerReasons.Pending
+        // A failing live check is a directory problem, not a group problem: one alert per source covers it (ReviewService).
+        alerts.SetAsync(Key(groupId), reason is null || reason == OwnerReasons.Unowned || reason == OwnerReasons.Forced || reason == OwnerReasons.Pending ||
+            reason == OwnerReasons.Unverified
             ? null : new Msg("alert.group", groupId, reason), $"/Admin/Group/{groupId}", ct);
 
     private static string Key(long groupId) => $"owner:group:{groupId}";

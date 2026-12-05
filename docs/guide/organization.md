@@ -87,8 +87,22 @@ to the fallback mailbox, and an alert is raised, when:
 | The owner's source is disabled or never synchronized | The owner's directory source is disabled / has no successful sync. |
 | No usable `mail` address | No usable directory mail address. |
 
-A temporary outage of the directory is not taken as evidence that an owner was removed: the review waits (blocked)
-instead of being rerouted.
+### When the directory cannot be reached
+
+A timeout, a permission error or throttling is never taken as evidence that an owner was removed: reviews are not
+rerouted to the fallback mailbox.
+
+- **Routing and mail** go on with the last successful check for up to 24 hours. A short outage changes nothing for
+  owners.
+- **Decisions** always need a check that just succeeded. During an outage, owners and administrators see *Acre is
+  updating this group* and the decision is not saved; they can decide again once the directory answers.
+- **After 24 hours** without a successful check, the owner's reviews wait as **blocked**. They keep their packet, so
+  nothing is announced twice when the directory is back.
+- **One alert per source** appears after 30 minutes of failing checks, instead of one alert per group. It clears when
+  checks succeed again.
+
+If a source stops synchronizing for longer than *Maximum snapshot age*, reviews also wait for fresh membership data;
+one alert covers all of them, next to the source's synchronization alert.
 
 ### Unowned groups
 

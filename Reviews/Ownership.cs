@@ -39,6 +39,9 @@ internal sealed class Ownership(AcreDb db, OwnerDirectory owners)
         return people.Select(p => new OwnerRequest(p.Source, p.ExternalId)).ToArray();
     }
 
+    /// <summary>Sources whose live owner checks keep failing, with the time of the first failure.</summary>
+    internal IReadOnlyDictionary<long, DateTimeOffset> FailingSince() => owners.FailingSince();
+
     internal async Task WarmAsync(IReadOnlyCollection<long> groupIds, Freshness freshness, CancellationToken ct, TimeSpan? budget = null) =>
         await owners.WarmAsync(await RequestsAsync(groupIds, ct), freshness, ct, budget);
 
