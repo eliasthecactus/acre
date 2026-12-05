@@ -79,6 +79,11 @@ The full documentation lives at **<https://eliasthecactus.github.io/acre/>**:
   [upgrades](https://eliasthecactus.github.io/acre/operations/upgrades/) and
   [troubleshooting](https://eliasthecactus.github.io/acre/reference/troubleshooting/)
 
+## Roadmap
+
+Next up is administrator sign-in with Active Directory and Microsoft Entra ID accounts. See the
+[roadmap](https://eliasthecactus.github.io/acre/roadmap/).
+
 ## Development
 
 ```sh

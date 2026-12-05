@@ -93,6 +93,7 @@ nav:
       - Languages: reference/languages.md
       - Troubleshooting: reference/troubleshooting.md
   - Development: development.md
+  - Roadmap: roadmap.md
 
 validation:
   omitted_files: warn
