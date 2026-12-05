@@ -649,11 +649,14 @@ namespace Acre.Data.Migrations
                     b.Property<string>("SmtpSecret")
                         .HasColumnType("text");
 
+                    b.Property<int>("SmtpSecurity")
+                        .HasColumnType("integer");
+
                     b.Property<string>("SmtpSender")
                         .HasColumnType("text");
 
-                    b.Property<bool>("SmtpStartTls")
-                        .HasColumnType("boolean");
+                    b.Property<string>("SmtpSenderName")
+                        .HasColumnType("text");
 
                     b.Property<DateTimeOffset?>("SmtpTestedAt")
                         .HasColumnType("timestamp with time zone");
@@ -780,6 +783,50 @@ namespace Acre.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("Certificates", (string)null);
+                });
+
+            modelBuilder.Entity("Acre.Data.TrustedCertificate", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTimeOffset>("AddedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Issuer")
+                        .IsRequired()
+                        .HasMaxLength(1024)
+                        .HasColumnType("character varying(1024)");
+
+                    b.Property<DateTimeOffset>("NotAfter")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("NotBefore")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Pem")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Subject")
+                        .IsRequired()
+                        .HasMaxLength(1024)
+                        .HasColumnType("character varying(1024)");
+
+                    b.Property<string>("Thumbprint")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Thumbprint")
+                        .IsUnique();
+
+                    b.ToTable("TrustedCertificates", (string)null);
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRole", b =>

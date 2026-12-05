@@ -10,13 +10,21 @@ Acre sends review invitations, reminders and alert digests through an SMTP relay
 | Field | Meaning |
 | --- | --- |
 | **SMTP server hostname** | The relay, for example `smtp.example.com`. Use the name on its certificate. |
-| **SMTP port** | Usually `465` for implicit TLS or `587` for STARTTLS. |
-| **Transport security** | *Implicit TLS* or *Mandatory STARTTLS*. Unencrypted SMTP is not supported. |
+| **SMTP port** | Usually `465` for implicit TLS, `587` or `25` for STARTTLS. |
+| **Transport security** | *Implicit TLS*, *Mandatory STARTTLS* or *Unencrypted (internal relay only)*. |
 | **Sender mailbox** | The `From` address, for example `acre@example.com`. |
+| **Sender name** | The name mail programs show as the sender, for example `IT Security`. Empty uses the application name from *Branding*. Changing it does not require a new acceptance test. |
 | **Relay username and password** | Optional. Leave both empty for an unauthenticated relay. Stored encrypted; leave empty to keep the stored values. |
 
-The relay's certificate must be trusted by the container. For an internal CA see
-[Certificates and trust](../operations/certificates.md).
+!!! warning "Unencrypted SMTP"
+    Review invitations contain personal links: whoever has one can record a decision. Unencrypted, anyone on the network
+    path to the relay can read them. Choose *Unencrypted* only for a relay in a trusted network that cannot offer TLS.
+    It works only without relay credentials, so a password never travels in clear text, and switching to it is recorded
+    in **Activity**. Most relays (Exchange, Postfix) offer STARTTLS on port 25: prefer that, with your CA uploaded
+    under *Trusted CAs*.
+
+The relay's certificate must be trusted. For an internal CA, upload its root under *Settings → Trusted CAs* (see
+[Certificates and trust](../operations/certificates.md#enterprise-ca-for-ldaps-and-smtp)).
 
 ## Test emails
 

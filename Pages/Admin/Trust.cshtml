@@ -1,0 +1,83 @@
+@page
+@using Acre.Certificates
+@model Acre.Pages.Admin.TrustModel
+@{
+    ViewData["Title"] = Ui.T("nav.settings");
+    var now = DateTimeOffset.UtcNow;
+}
+@section Subtitle { @Ui.T("settings.intro") }
+<div class="card">
+    <div class="row g-0">
+        <div class="col-12 col-md-3 border-end">
+            <div class="card-body">
+                <partial name="_SettingsNav" model="@("trust")" />
+            </div>
+        </div>
+        <div class="col-12 col-md-9 d-flex flex-column">
+            <div class="card-body">
+                <h2 class="mb-1">@Ui.T("trust.title")</h2>
+                <p class="text-secondary mb-0">@Ui.T("trust.intro")</p>
+            </div>
+            @if (Model.Certificates.Count == 0)
+            {
+                <div class="card-body border-top text-secondary">@Ui.T("trust.empty")</div>
+            }
+            else
+            {
+                <div class="table-responsive border-top">
+                    <table class="table table-vcenter card-table">
+                        <thead>
+                            <tr>
+                                <th>@Ui.T("trust.subject")</th>
+                                <th>@Ui.T("cert.valid-until")</th>
+                                <th>@Ui.T("cert.thumbprint")</th>
+                                <th class="w-1"><span class="visually-hidden">@Ui.T("trust.remove")</span></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var entry in Model.Certificates)
+                            {
+                                var expired = entry.NotAfter <= now;
+                                <tr>
+                                    <td>
+                                        <div class="text-break">@entry.Subject</div>
+                                        <div class="text-secondary small text-break">
+                                            @(entry.Issuer == entry.Subject ? Ui.T("trust.root") : Ui.T("trust.issued-by", entry.Issuer))
+                                        </div>
+                                    </td>
+                                    <td class="text-nowrap">
+                                        @Ui.Time(entry.NotAfter)
+                                        @if (expired)
+                                        {
+                                            <span class="badge bg-red-lt ms-1">@Ui.T("trust.expired")</span>
+                                        }
+                                        else if (entry.NotAfter - now <= TimeSpan.FromDays(30))
+                                        {
+                                            <span class="badge bg-yellow-lt ms-1">@Ui.T("trust.expiring")</span>
+                                        }
+                                    </td>
+                                    <td><code class="cert-thumbprint" title="@entry.Thumbprint">@entry.Thumbprint[..16]…</code></td>
+                                    <td>
+                                        <form method="post" asp-page-handler="Remove" asp-route-id="@entry.Id" data-confirm="@Ui.T("trust.remove-confirm", entry.Subject)">
+                                            <button type="submit" class="btn btn-sm btn-ghost-danger"><icon name="trash" class="me-1" /> @Ui.T("trust.remove")</button>
+                                        </form>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+            <form method="post" asp-page-handler="Upload" enctype="multipart/form-data" class="card-body border-top">
+                <h3 class="mb-1"><icon name="upload" class="me-1 text-secondary" /> @Ui.T("trust.upload")</h3>
+                <p class="text-secondary mb-3">@Ui.T("trust.upload-hint")</p>
+                <label class="form-label required" for="trust-file">@Ui.T("cert.upload-file")</label>
+                <div class="d-flex gap-2">
+                    <input id="trust-file" type="file" name="file" class="form-control" required accept=".pem,.crt,.cer,.der,.p7b,.p7c" />
+                    <button type="submit" class="btn btn-primary text-nowrap"><icon name="upload" class="me-1" /> @Ui.T("trust.upload-submit")</button>
+                </div>
+                <div class="form-hint">@Ui.T("trust.upload-file-hint")</div>
+            </form>
+        </div>
+    </div>
+</div>

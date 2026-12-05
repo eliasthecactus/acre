@@ -1,5 +1,7 @@
 using System.Net.Security;
+using System.Net.Sockets;
 using System.Security.Cryptography;
+using Acre.Certificates;
 using Acre.Data;
 using Acre.Infrastructure;
 using Acre.Localization;
@@ -24,7 +26,7 @@ public sealed class MailFailure(Msg message, bool permanent, bool recipientRejec
     public bool RecipientRejected { get; } = recipientRejected;
 }
 
-public sealed class SmtpTransport(SecretBox secrets) : IMailTransport
+public sealed class SmtpTransport(SecretBox secrets, TrustStore trust) : IMailTransport
 {
     internal static MimeEntity Compose(MailMessageText text)
     {
@@ -53,27 +55,29 @@ public sealed class SmtpTransport(SecretBox secrets) : IMailTransport
             throw new MailFailure(new Msg("mail.not-configured"), true);
         if (!Input.TryMailbox(recipient, out var destination))
             throw new MailFailure(new Msg("mail.recipient-unusable"), true, true);
+        var plaintext = settings.SmtpSecurity == SmtpSecurity.None;
+        if (plaintext && !string.IsNullOrWhiteSpace(settings.SmtpUser))
+            throw new MailFailure(new Msg("err.smtp-plaintext-credentials"), true);
+        var startTls = settings.SmtpSecurity == SmtpSecurity.StartTls;
         using var client = new SmtpClient();
         // A certificate the server presents but that fails validation is a configuration problem; other
         // handshake failures (a reset, a server restart mid-negotiation) are worth retrying.
-        var certificateRejected = false;
-        client.ServerCertificateValidationCallback = (_, _, _, errors) =>
+        Msg? certificateProblem = null;
+        client.ServerCertificateValidationCallback = (_, certificate, chain, errors) =>
         {
-            if (errors == SslPolicyErrors.None)
+            if (trust.Accepts(certificate, chain, errors))
                 return true;
-            certificateRejected = true;
+            certificateProblem = TrustStore.Problem(settings.SmtpHost!, certificate, errors) ?? new Msg("mail.tls-certificate");
             return false;
         };
         using var timer = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timer.CancelAfter(TimeSpan.FromSeconds(20));
         var stop = timer.Token;
-        var message = new MimeMessage { Subject = text.Subject, Body = Compose(text) };
-        message.From.Add(sender);
-        message.To.Add(destination);
+        var message = Build(settings, sender, destination, text);
         try
         {
             await client.ConnectAsync(settings.SmtpHost, settings.SmtpPort,
-                settings.SmtpStartTls ? SecureSocketOptions.StartTls : SecureSocketOptions.SslOnConnect, stop);
+                plaintext ? SecureSocketOptions.None : startTls ? SecureSocketOptions.StartTls : SecureSocketOptions.SslOnConnect, stop);
             if (!string.IsNullOrWhiteSpace(settings.SmtpUser))
                 await client.AuthenticateAsync(secrets.Unprotect(settings.SmtpUser), secrets.Unprotect(settings.SmtpSecret ?? ""), stop);
             await client.SendAsync(message, stop);
@@ -85,11 +89,11 @@ public sealed class SmtpTransport(SecretBox secrets) : IMailTransport
             throw new MailFailure(new Msg("mail.rejected", (int)e.StatusCode), permanent,
                 permanent && e.ErrorCode == SmtpErrorCode.RecipientNotAccepted);
         }
-        catch (SslHandshakeException)
+        catch (SslHandshakeException e)
         {
-            throw certificateRejected
-                ? new MailFailure(new Msg("mail.tls-certificate"), true)
-                : new MailFailure(new Msg("mail.tls-failed"), false);
+            throw certificateProblem is not null
+                ? new MailFailure(certificateProblem, true)
+                : HandshakeFailure(settings, Innermost(e));
         }
         catch (AuthenticationException)
         {
@@ -101,11 +105,69 @@ public sealed class SmtpTransport(SecretBox secrets) : IMailTransport
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            throw new MailFailure(new Msg("mail.timeout"), false);
+            // STARTTLS against a port that expects TLS right away leaves both sides waiting.
+            throw new MailFailure(new Msg(startTls && settings.SmtpPort == 465 ? "mail.timeout-starttls" : "mail.timeout"), false);
         }
-        catch (Exception e) when (e is IOException or System.Net.Sockets.SocketException or SmtpProtocolException or NotSupportedException or ArgumentException)
+        catch (NotSupportedException) when (startTls)
         {
-            throw new MailFailure(new Msg("mail.connection-failed"), false);
+            throw new MailFailure(new Msg("mail.starttls-unsupported", settings.SmtpPort), true);
         }
+        catch (SocketException e)
+        {
+            throw new MailFailure(SocketProblem(settings, e), false);
+        }
+        catch (Exception e) when (e is IOException or SmtpProtocolException or NotSupportedException or ArgumentException)
+        {
+            throw new MailFailure(new Msg("mail.connection-failed-detail", Detail(Innermost(e))), false);
+        }
+    }
+
+    internal static MimeMessage Build(Settings settings, MailboxAddress sender, MailboxAddress destination, MailMessageText text)
+    {
+        var from = new MailboxAddress(string.IsNullOrWhiteSpace(settings.SmtpSenderName) ? settings.BrandName : settings.SmtpSenderName,
+            sender.Address);
+        var message = new MimeMessage { Subject = text.Subject, Body = Compose(text) };
+        message.From.Add(from);
+        message.To.Add(destination);
+        return message;
+    }
+
+    /// <summary>A handshake that failed before any certificate was checked: usually the wrong mode for the port, or old TLS.</summary>
+    internal static MailFailure HandshakeFailure(Settings settings, Exception cause)
+    {
+        var detail = cause.Message;
+        bool Has(string text) => detail.Contains(text, StringComparison.OrdinalIgnoreCase);
+        // OpenSSL's words, and .NET's own when it reads the server's plain-text greeting as a TLS record.
+        if (settings.SmtpSecurity == SmtpSecurity.Implicit && (Has("wrong version number") || Has("packet length too long") || Has("record layer failure")
+            || Has("corrupted frame") || Has("frame size")))
+            return new MailFailure(new Msg("mail.tls-mode", settings.SmtpPort), true);
+        if (Has("unsupported protocol") || Has("protocol version") || Has("no protocols available") || Has("version too low"))
+            return new MailFailure(new Msg("mail.tls-version"), true);
+        if (Has("handshake failure") || Has("no shared cipher") || Has("no cipher"))
+            return new MailFailure(new Msg("mail.tls-cipher"), true);
+        return new MailFailure(new Msg("mail.tls-failed-detail", Detail(cause)), false);
+    }
+
+    private static Msg SocketProblem(Settings settings, SocketException e) => e.SocketErrorCode switch
+    {
+        SocketError.HostNotFound or SocketError.NoData or SocketError.TryAgain => new Msg("mail.dns", settings.SmtpHost!),
+        SocketError.ConnectionRefused => new Msg("mail.refused", settings.SmtpHost!, settings.SmtpPort),
+        SocketError.TimedOut or SocketError.HostUnreachable or SocketError.NetworkUnreachable
+            => new Msg("mail.unreachable", settings.SmtpHost!, settings.SmtpPort),
+        _ => new Msg("mail.connection-failed-detail", Detail(e))
+    };
+
+    private static Exception Innermost(Exception e)
+    {
+        while (e.InnerException is not null)
+            e = e.InnerException;
+        return e;
+    }
+
+    /// <summary>The technical reason, short enough to show and store.</summary>
+    private static string Detail(Exception e)
+    {
+        var text = string.Join(' ', e.Message.Split((char[])['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)).Trim();
+        return text.Length <= 300 ? text : text[..300] + "…";
     }
 }

@@ -41,6 +41,12 @@ html:not([data-bs-theme=dark]) .brand-logo-dark, html[data-bs-theme=dark] .brand
 .app-sidebar .nav-item.active > .nav-link { color: var(--tblr-primary); font-weight: 600; }
 .app-account { padding: .75rem; border-top: 1px solid var(--tblr-border-color); }
 .app-account-button { display: flex; align-items: center; padding: .4rem .5rem; min-inline-size: 0; }
+/* The ghost button's own pressed state is a solid grey that hides the secondary text; use the light tint of the nav instead. */
+.app-account-button:hover, .app-account-button:focus-visible, .app-account-button:active, .app-account-button.show {
+  background-color: var(--tblr-active-bg); border-color: transparent; color: var(--tblr-body-color);
+}
+/* In the sidebar Tabler sizes menu items to their content; the hover and current choice should span the whole menu. */
+.app-sidebar .navbar-collapse .app-account .dropdown-menu .dropdown-item { inline-size: 100%; }
 
 /* Public pages */
 .public-header { border-bottom: 1px solid var(--tblr-border-color); background: var(--tblr-bg-surface); }

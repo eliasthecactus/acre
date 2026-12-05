@@ -8,7 +8,9 @@ in alerts, and in **Activity**. This page explains the common ones.
 | Message | Cause and fix |
 | --- | --- |
 | *Enter the domain controller, search base and bind identity.* | A required field is empty. |
-| *The TLS connection to the domain controller failed.* | The certificate is not trusted, does not match the host name, or the transport security does not match the port (LDAPS 636, StartTLS 389). Add the CA ([Certificates](../operations/certificates.md)) and use the DNS name on the certificate. |
+| *The TLS connection to the domain controller failed.* | The transport security does not match the port (LDAPS 636, StartTLS 389), or the connection was cut. Check with `openssl s_client` from the container ([network tools](#network-tools)). |
+| *The server certificate, issued by ..., is not trusted.* | Upload the root of that CA under *Settings → Trusted CAs* ([Certificates](../operations/certificates.md#enterprise-ca-for-ldaps-and-smtp)). Applies to domain controllers and the SMTP relay. |
+| *The server certificate is not issued for ..., but for ...* | Enter one of the names on the certificate as the host, not an IP address or another alias. |
 | *Acre could not connect to the domain controller.* | DNS or firewall. Test with `openssl s_client -connect dc01:636` from the Docker host. |
 | *The domain controller rejected the bind identity or password.* | Wrong UPN or password, account disabled, locked or expired. |
 | *The search base must be the root of the domain served by this domain controller.* | Use the domain's distinguished name, for example `DC=corp,DC=example,DC=com`, not an OU. |
@@ -35,9 +37,17 @@ in alerts, and in **Activity**. This page explains the common ones.
 | Message | Cause and fix |
 | --- | --- |
 | *SMTP is not configured.* | Save a server and a sender mailbox. |
-| *Acre could not connect to the SMTP server.* | DNS, firewall, or wrong port. |
-| *The SMTP server's TLS certificate was not accepted.* | Add the relay's CA ([Certificates](../operations/certificates.md)) and use the name on its certificate. |
-| *The TLS connection to the SMTP server failed.* | The security mode does not match the port: implicit TLS usually 465, STARTTLS usually 587. |
+| *The name ... cannot be resolved from the container.* | The container uses Docker's DNS, which may differ from the host's. Check with `docker exec acre dig <name>` and fix the DNS of the Docker host or network. |
+| *... refused the connection on port ...* | Nothing listens on that port, or the relay rejects the Docker host. Check with `docker exec acre nc -zv <host> <port>`. |
+| *... is not reachable on port ...* | Firewall or routing from the Docker host. |
+| *The server on port ... did not answer with TLS.* | Implicit TLS was selected for a STARTTLS port. Choose STARTTLS for 587 and 25, implicit TLS for 465. |
+| *The SMTP server on port ... does not offer STARTTLS.* | The relay accepts only unencrypted SMTP on that port. Enable TLS on the relay, use its TLS port, or, for a relay in a trusted network, choose *Unencrypted* ([Email delivery](../guide/email.md)). |
+| *Unencrypted SMTP works only without relay credentials.* | Remove the relay credentials (*Remove the configured relay credentials*) or choose TLS. |
+| *The SMTP server did not respond in time. Port 465 usually expects implicit TLS ...* | STARTTLS was selected for port 465. Choose implicit TLS. |
+| *The SMTP server only offers outdated TLS versions ...* | Enable TLS 1.2 or later on the relay. |
+| *The server certificate, issued by ..., is not trusted.* | Upload the relay's root CA under *Settings → Trusted CAs*. |
+| *The server certificate is not issued for ..., but for ...* | Enter one of the names on the certificate as the SMTP host. |
+| *The TLS connection to the SMTP server failed: ...* | The technical reason follows the colon. Check the relay with `openssl s_client` from the container. |
 | *The SMTP server rejected the relay credentials.* | Wrong username or password, or the relay does not allow this authentication. |
 | *The SMTP server rejected the message (status ...).* | The relay refused the sender or recipient. Check relay permissions and the sender address. |
 
@@ -65,6 +75,23 @@ in alerts, and in **Activity**. This page explains the common ones.
 | *The certificate comes from mounted files and cannot be changed here.* | `tls.crt` and `tls.key` are in the input directory. Replace them and restart, or remove both to manage the certificate in the console. |
 | *The stored HTTPS certificate could not be decrypted ...* | The key ring was not restored with the database. Acre issued a new certificate from a new root; distribute that root, or upload your certificate again. |
 | Acre is unreachable after a certificate change | Switch back with [`--reset-certificate`](../operations/certificates.md#locked-out-by-a-certificate). |
+
+## Network tools
+
+The container includes tools to check connections from where Acre runs, which can differ from the Docker host (DNS,
+routing, proxies):
+
+| Tool | Example |
+| --- | --- |
+| `ping` | `docker exec acre ping -c 3 dc01.corp.example.com` |
+| `dig`, `nslookup` | `docker exec acre dig +short smtp.corp.example.com` |
+| `nc` | `docker exec acre nc -zv smtp.corp.example.com 587` |
+| `openssl s_client` | `docker exec acre openssl s_client -connect smtp.corp.example.com:587 -starttls smtp </dev/null` |
+| `traceroute` | `docker exec acre traceroute smtp.corp.example.com` |
+| `ip`, `ss` | `docker exec acre ip route` |
+
+`openssl s_client` shows the certificate the server presents (`subject=`, `issuer=`). It checks only the container's
+public CAs, so *unable to verify* is expected for an internal CA even after you uploaded it under *Trusted CAs*.
 
 ## Setup and access
 

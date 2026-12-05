@@ -113,6 +113,8 @@ builder.Services.AddRateLimiter(x =>
 });
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<TlsCertificateStore>();
+builder.Services.AddSingleton<TrustStore>();
+builder.Services.AddScoped<TrustService>();
 builder.Services.AddScoped<CertificateService>();
 // Every HTTPS handshake asks the store, so a certificate changed in the console applies without a restart.
 builder.WebHost.ConfigureKestrel(kestrel => kestrel.ConfigureHttpsDefaults(https =>
@@ -165,7 +167,10 @@ if (resetCertificate)
     return;
 }
 await using (var scope = app.Services.CreateAsyncScope())
+{
     await scope.ServiceProvider.GetRequiredService<CertificateService>().InitializeAsync(CancellationToken.None);
+    await scope.ServiceProvider.GetRequiredService<TrustService>().LoadAsync(CancellationToken.None);
+}
 
 app.UseExceptionHandler("/Error");
 app.UseHsts();

@@ -376,6 +376,31 @@ public static class CertificateAuthority
         return (result, rooted || elements.Count > 1);
     }
 
+    /// <summary>Reads public certificates (PEM with one or more blocks, DER or P7B) and refuses anything with a private key.</summary>
+    public static X509Certificate2Collection ReadPublic(byte[] file)
+    {
+        if (file.Length == 0) throw new UserError("err.cert-missing");
+        if (file.Length > MaxFileBytes) throw new UserError("err.cert-size", MaxFileBytes / 1024);
+        var certificates = new X509Certificate2Collection();
+        try
+        {
+            if (AsText(file) is { } text)
+            {
+                if (text.Contains("PRIVATE KEY-----", StringComparison.Ordinal)) throw new UserError("err.trust-private-key");
+                certificates.ImportFromPem(text);
+            }
+            else
+                certificates.AddRange(ReadBinary(file, null));
+        }
+        catch (CryptographicException)
+        {
+            throw new UserError("err.cert-format");
+        }
+        if (certificates.Count == 0) throw new UserError("err.cert-format");
+        if (certificates.Any(c => c.HasPrivateKey)) throw new UserError("err.trust-private-key");
+        return certificates;
+    }
+
     private static X509Certificate2Collection ReadBinary(byte[] file, string? password)
     {
         try { return [X509CertificateLoader.LoadCertificate(file)]; }

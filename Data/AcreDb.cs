@@ -25,6 +25,7 @@ public sealed class AcreDb(DbContextOptions<AcreDb> options) : IdentityDbContext
     public DbSet<AuditEvent> Audit => Set<AuditEvent>();
     public DbSet<BrandAsset> BrandAssets => Set<BrandAsset>();
     public DbSet<TlsCertificate> Certificates => Set<TlsCertificate>();
+    public DbSet<TrustedCertificate> TrustedCertificates => Set<TrustedCertificate>();
 
     // Lock all state transitions against decisions and publication of a newer directory view.
     // Provider inventory reads and SMTP transmission do not need to own this lock.
@@ -124,6 +125,12 @@ public sealed class AcreDb(DbContextOptions<AcreDb> options) : IdentityDbContext
         certificates.HasIndex(x => x.Role).IsUnique();
         certificates.Property(x => x.Subject).HasMaxLength(1024);
         certificates.Property(x => x.Thumbprint).HasMaxLength(64);
+        var trusted = model.Entity<TrustedCertificate>();
+        trusted.ToTable("TrustedCertificates");
+        trusted.HasIndex(x => x.Thumbprint).IsUnique();
+        trusted.Property(x => x.Thumbprint).HasMaxLength(64);
+        trusted.Property(x => x.Subject).HasMaxLength(1024);
+        trusted.Property(x => x.Issuer).HasMaxLength(1024);
     }
 }
 

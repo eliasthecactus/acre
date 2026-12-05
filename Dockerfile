@@ -31,6 +31,9 @@ RUN set -eux; \
     printf '\ncreate_main_cluster = false\n' >> /etc/postgresql-common/createcluster.conf; \
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         "postgresql-${PG_MAJOR}" ca-certificates curl util-linux; \
+    # Network diagnostics for operators (docker exec): ping, dig/nslookup, nc, traceroute, ip/ss, openssl s_client.
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        iputils-ping bind9-dnsutils netcat-openbsd traceroute iproute2 openssl; \
     rm -rf /var/lib/apt/lists/*
 
 WORKDIR /opt/acre

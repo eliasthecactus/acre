@@ -16,7 +16,9 @@ public sealed class SettingsModel(AcreDb db, AdministrationService administratio
     SmtpSettings smtpSettings, Branding branding, CertificateService certificates) : AdminPage
 {
     public static readonly IReadOnlyList<(string Key, string Icon)> Tabs =
-        [("general", "building"), ("schedule", "calendar"), ("email", "mail"), ("branding", "palette"), ("certificate", "certificate")];
+        [("general", "building"), ("schedule", "calendar"), ("email", "mail"), ("branding", "palette"), ("certificate", "certificate"), ("trust", "shield-lock")];
+    /// <summary>Tabs with a page of their own.</summary>
+    public static readonly IReadOnlyDictionary<string, string> TabPages = new Dictionary<string, string> { ["certificate"] = "Certificate", ["trust"] = "Trust" };
 
     private string tab = "general";
 
@@ -35,7 +37,7 @@ public sealed class SettingsModel(AcreDb db, AdministrationService administratio
     public ViewDataDictionary ScheduleViewData => new(ViewData) { TemplateInfo = { HtmlFieldPrefix = nameof(Schedule) } };
 
     public async Task<IActionResult> OnGetAsync(CancellationToken ct) =>
-        Tab == "certificate" ? RedirectToPage("Certificate") : await ShowAsync(ct);
+        TabPages.TryGetValue(Tab, out var own) ? RedirectToPage(own) : await ShowAsync(ct);
 
     public Task<IActionResult> OnPostDefaultsAsync(DefaultsForm defaults, CancellationToken ct) =>
         SaveAsync(async () =>
@@ -56,7 +58,7 @@ public sealed class SettingsModel(AcreDb db, AdministrationService administratio
     }
 
     public Task<IActionResult> OnPostSmtpAsync(MailInput smtp, CancellationToken ct) =>
-        SaveAsync(async () => await smtpSettings.SaveAsync(new SmtpInput(smtp.Host, smtp.Port, smtp.StartTls, smtp.Sender, smtp.User,
+        SaveAsync(async () => await smtpSettings.SaveAsync(new SmtpInput(smtp.Host, smtp.Port, smtp.Security, smtp.Sender, smtp.SenderName, smtp.User,
             smtp.Password, smtp.ClearCredentials), Actor, ct) ? "notice.smtp-saved" : "notice.no-changes", ct);
 
     public Task<IActionResult> OnPostBrandingAsync(BrandForm appearance, CancellationToken ct) =>
@@ -125,7 +127,8 @@ public sealed class SettingsModel(AcreDb db, AdministrationService administratio
             Name = settings.BrandName, Color = settings.BrandColor, Base = settings.BrandBase, Font = settings.BrandFont,
             Radius = settings.BrandRadius, SupportEmail = settings.SupportEmail
         };
-        Smtp = new MailInput { Host = settings.SmtpHost, Port = settings.SmtpPort, StartTls = settings.SmtpStartTls, Sender = settings.SmtpSender };
+        Smtp = new MailInput { Host = settings.SmtpHost, Port = settings.SmtpPort, Security = settings.SmtpSecurity, Sender = settings.SmtpSender,
+            SenderName = settings.SmtpSenderName };
         RelayCredentialsConfigured = settings.SmtpUser is not null && settings.SmtpSecret is not null;
         SmtpTestedAt = settings.SmtpTestedAt;
         SmtpConfigured = settings.SmtpHost is not null && settings.SmtpSender is not null;
@@ -165,8 +168,9 @@ public sealed class SettingsModel(AcreDb db, AdministrationService administratio
     {
         [StringLength(255, ErrorMessage = "val.length"), Display(Name = "field.host")] public string? Host { get; set; }
         [Range(1, 65535, ErrorMessage = "val.range"), Display(Name = "field.port")] public int Port { get; set; }
-        public bool StartTls { get; set; }
+        public SmtpSecurity Security { get; set; }
         [StringLength(320, ErrorMessage = "val.length"), Display(Name = "field.sender")] public string? Sender { get; set; }
+        [StringLength(SmtpSettings.MaxSenderName, ErrorMessage = "val.length"), Display(Name = "field.sender-name")] public string? SenderName { get; set; }
         [StringLength(1024, ErrorMessage = "val.length"), Display(Name = "field.user")] public string? User { get; set; }
         [StringLength(8192, ErrorMessage = "val.length"), Display(Name = "field.password")] public string? Password { get; set; }
         public bool ClearCredentials { get; set; }

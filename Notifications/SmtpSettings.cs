@@ -6,7 +6,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Acre.Notifications;
 
-public sealed record SmtpInput(string? Host, int Port, bool StartTls, string? Sender, string? User, string? Password, bool ClearCredentials);
+public sealed record SmtpInput(string? Host, int Port, SmtpSecurity Security, string? Sender, string? SenderName, string? User, string? Password,
+    bool ClearCredentials);
 
 /// <summary>SMTP transport configuration and its acceptance test to the fallback mailbox.</summary>
 public sealed class SmtpSettings(AcreDb db, AlertService alerts, AuditLog audit, SecretBox secrets, IMailTransport mail,
@@ -17,11 +18,14 @@ public sealed class SmtpSettings(AcreDb db, AlertService alerts, AuditLog audit,
     {
         var host = Optional(input.Host);
         var sender = Optional(input.Sender);
+        var senderName = Optional(input.SenderName);
         var user = Optional(input.User);
         if (host is not null && Uri.CheckHostName(host) == UriHostNameType.Unknown)
             throw new UserError("err.smtp-host");
         if (sender is not null && !Input.IsMailbox(sender))
             throw new UserError("err.smtp-sender");
+        if (senderName is not null && (senderName.Length > MaxSenderName || senderName.Any(char.IsControl)))
+            throw new UserError("err.smtp-sender-name", MaxSenderName);
         if (input.ClearCredentials && (user is not null || !string.IsNullOrEmpty(input.Password)))
             throw new UserError("err.smtp-credentials-both");
 
@@ -31,26 +35,40 @@ public sealed class SmtpSettings(AcreDb db, AlertService alerts, AuditLog audit,
         var hasPassword = !string.IsNullOrEmpty(input.Password) || settings.SmtpSecret is not null;
         if (!input.ClearCredentials && hasUser != hasPassword)
             throw new UserError("err.smtp-credentials-pair");
+        // Credentials never travel unencrypted.
+        if (input.Security == SmtpSecurity.None && !input.ClearCredentials && hasUser)
+            throw new UserError("err.smtp-plaintext-credentials");
+        if (!Enum.IsDefined(input.Security))
+            throw new UserError("err.smtp-security");
 
         var protectedUser = input.ClearCredentials ? null : user is null ? settings.SmtpUser : secrets.Protect(user);
         var protectedPassword = input.ClearCredentials ? null
             : string.IsNullOrEmpty(input.Password) ? settings.SmtpSecret : secrets.Protect(input.Password);
-        var changed = settings.SmtpHost != host || settings.SmtpPort != input.Port || settings.SmtpStartTls != input.StartTls ||
+        var changed = settings.SmtpHost != host || settings.SmtpPort != input.Port || settings.SmtpSecurity != input.Security ||
             settings.SmtpSender != sender || settings.SmtpUser != protectedUser || settings.SmtpSecret != protectedPassword;
+        // The display name does not affect delivery, so changing it keeps the acceptance test.
+        var renamed = settings.SmtpSenderName != senderName;
+        if (renamed)
+            settings.SmtpSenderName = senderName;
         if (changed)
         {
             settings.SmtpHost = host;
             settings.SmtpPort = input.Port;
-            settings.SmtpStartTls = input.StartTls;
+            if (input.Security == SmtpSecurity.None && settings.SmtpSecurity != SmtpSecurity.None)
+                audit.Record(actor, "smtp.plaintext.enable", "organization");
+            settings.SmtpSecurity = input.Security;
             settings.SmtpSender = sender;
             settings.SmtpUser = protectedUser;
             settings.SmtpSecret = protectedPassword;
             await InvalidateTestAsync(settings, ct);
+        }
+        if (changed || renamed)
+        {
             audit.Record(actor, "smtp.settings.update", "organization");
             await db.SaveChangesAsync(ct);
         }
         await tx.CommitAsync(ct);
-        return changed;
+        return changed || renamed;
     }
 
     /// <summary>Sends a test to the fallback mailbox and records whether SMTP accepted it.</summary>
@@ -138,12 +156,14 @@ public sealed class SmtpSettings(AcreDb db, AlertService alerts, AuditLog audit,
         await alerts.SetAsync(AlertService.SmtpTest, null, null, ct);
     }
 
+    public const int MaxSenderName = 80;
+
     public enum TestOutcome { Accepted, Failed, Changed }
 
     public enum SampleKind { Test, Review, Reminder, Digest }
 
     private static string? Optional(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
-    private static (string, string?, int, bool, string?, string?, string?) Signature(Settings s) =>
-        (s.FallbackEmail, s.SmtpHost, s.SmtpPort, s.SmtpStartTls, s.SmtpSender, s.SmtpUser, s.SmtpSecret);
+    private static (string, string?, int, SmtpSecurity, string?, string?, string?) Signature(Settings s) =>
+        (s.FallbackEmail, s.SmtpHost, s.SmtpPort, s.SmtpSecurity, s.SmtpSender, s.SmtpUser, s.SmtpSecret);
 }

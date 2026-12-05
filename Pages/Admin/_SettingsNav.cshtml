@@ -1,10 +1,10 @@
 @model string
-@* The settings navigation, shared by the settings tabs and the certificate page. *@
+@* The settings navigation, shared by the settings tabs and the tabs with a page of their own. *@
 <nav class="list-group list-group-transparent" aria-label="@Ui.T("nav.settings")">
     @foreach (var tab in SettingsModel.Tabs)
     {
         var current = Model == tab.Key;
-        var target = tab.Key == "certificate" ? "Certificate" : "Settings";
+        var target = SettingsModel.TabPages.GetValueOrDefault(tab.Key, "Settings");
         <a asp-page="@target" asp-route-tab="@(target == "Settings" ? tab.Key : null)"
            class="list-group-item list-group-item-action d-flex align-items-center @(current ? "active" : null)"
            aria-current="@(current ? "page" : null)">

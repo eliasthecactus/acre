@@ -10,6 +10,8 @@ public enum ReviewDecision { Approve, Issue }
 public enum JobKind { Invitation, Reminder, Alert }
 public enum JobState { Pending, Accepted, Failed, Cancelled }
 public enum CertificateRole { Root, Server, Request }
+/// <summary>How Acre talks to the SMTP relay. <see cref="None"/> is only allowed without relay credentials.</summary>
+public enum SmtpSecurity { Implicit, StartTls, None }
 /// <summary>Where the active HTTPS certificate comes from. Files mounted into the container are not stored.</summary>
 public enum CertificateSource { Setup, Managed, Uploaded, Signed }
 
@@ -24,8 +26,10 @@ public sealed class Settings
     public int RetentionDays { get; set; } = 365;
     public string? SmtpHost { get; set; }
     public int SmtpPort { get; set; } = 465;
-    public bool SmtpStartTls { get; set; }
+    public SmtpSecurity SmtpSecurity { get; set; }
     public string? SmtpSender { get; set; }
+    /// <summary>The display name in the From header; the application name when empty.</summary>
+    public string? SmtpSenderName { get; set; }
     public string? SmtpUser { get; set; }
     public string? SmtpSecret { get; set; }
     public DateTimeOffset? SmtpTestedAt { get; set; }
@@ -264,4 +268,20 @@ public sealed class TlsCertificate
     public DateTimeOffset? NotBefore { get; set; }
     public DateTimeOffset? NotAfter { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
+}
+
+/// <summary>
+/// A certificate authority the administrator trusts for outgoing connections (LDAPS, SMTP, Microsoft Graph), in addition to
+/// the container's system trust store. Public certificates only.
+/// </summary>
+public sealed class TrustedCertificate
+{
+    public long Id { get; set; }
+    public string Pem { get; set; } = "";
+    public string Subject { get; set; } = "";
+    public string Issuer { get; set; } = "";
+    public string Thumbprint { get; set; } = "";
+    public DateTimeOffset NotBefore { get; set; }
+    public DateTimeOffset NotAfter { get; set; }
+    public DateTimeOffset AddedAt { get; set; }
 }

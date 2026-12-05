@@ -34,6 +34,10 @@
 - The private keys of the HTTPS certificate (Acre's root, the server certificate and a pending signing request) are
   stored in the database, encrypted with the same key ring. Acre's root carries a critical name constraint, so it can
   only vouch for the public host name. Passwords of uploaded PFX files are not stored.
+- Outgoing connections to domain controllers and Microsoft Graph always use TLS. SMTP uses TLS unless an administrator
+  explicitly chooses *Unencrypted* for an internal relay; that mode refuses relay credentials and is audited.
+- Certificate authorities uploaded under *Trusted CAs* are public certificates; uploads with a private key are
+  rejected. They extend, but never replace, the container's public trust store, and never override the host name check.
 - Graph private keys and mounted HTTPS files stay in the read-only input directory on the host and are staged to a
   private tmpfs. They are never stored in the database.
 - The audit log is append-only: the database rejects updates to audit rows.

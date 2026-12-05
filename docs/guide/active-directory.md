@@ -68,8 +68,9 @@ Acre connects only with TLS:
 | LDAPS (implicit TLS) | 636 | 3269 |
 | Mandatory StartTLS | 389 | 3268 |
 
-Open these ports from the Acre host to the domain controller. The certificate must be trusted by the container: add
-your enterprise CA as described in [Certificates and trust](../operations/certificates.md). Test from the Docker host:
+Open these ports from the Acre host to the domain controller. The certificate must be trusted: upload the root of your
+enterprise CA under *Settings → Trusted CAs* (see
+[Certificates and trust](../operations/certificates.md#enterprise-ca-for-ldaps-and-smtp)). Test from the Docker host:
 
 ```bash
 DC=dc01.corp.example.com

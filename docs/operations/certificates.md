@@ -114,29 +114,34 @@ is lost, Acre cannot decrypt the stored certificate: it issues a new one from a 
 
 ## Enterprise CA for LDAPS and SMTP
 
-Acre validates the certificates of domain controllers and SMTP relays against the container's system trust store
-(`/etc/ssl/certs`). Certificate validation cannot be turned off. If your domain controllers or relay use an internal
-CA, build a derivative image that adds it:
+Acre validates the certificates of domain controllers, the SMTP relay and Microsoft Graph against the public
+certificate authorities of the container. Certificate validation cannot be turned off. If your servers use an internal
+CA, upload its root under **Settings → Trusted CAs**:
 
-```sh
-ACRE_TRUST="$HOME/.acre-trust"        # contains only public CA .crt files (PEM, one per file), no private keys
-ACRE_TRUST_IMAGE=acre:local-trust
-docker build --build-arg "BASE_IMAGE=$ACRE_IMAGE" -t "$ACRE_TRUST_IMAGE" -f - "$ACRE_TRUST" <<'DOCKERFILE'
-ARG BASE_IMAGE
-FROM ${BASE_IMAGE}
-COPY *.crt /usr/local/share/ca-certificates/
-RUN update-ca-certificates
-DOCKERFILE
-ACRE_IMAGE=$ACRE_TRUST_IMAGE
-```
+1. Export the root certificate of your CA (for AD CS, for example, `certutil -ca.cert root.cer`, or from the
+   certificate's *Certification Path* tab in Windows).
+2. Choose the file under **Add an authority** and **Upload**. PEM (several certificates in one file are fine), DER and
+   P7B are accepted.
+3. Test the source or send a test email again. Changes apply to the next connection, without a restart.
 
-Then replace the container with the `docker run` command from the installation, using the new image.
+Notes:
 
-- Rebuild the derivative whenever the base image or the CA changes.
-- Deploy a new CA before the issuer switches; remove a retired CA after the overlap period.
-- Use the DNS name on the server's certificate in the source and SMTP settings, not an IP address.
+- Upload intermediates as well if a server does not send them along with its certificate.
+- A self-signed server certificate can be uploaded on its own; then exactly that certificate is trusted.
+- Only public certificates are accepted, never private keys. Every upload and removal is recorded in **Activity**.
+- An uploaded authority never overrides the host name check: use the DNS name on the server's certificate in the source
+  and SMTP settings, not an IP address. The error message names the names on the certificate.
+- Upload a new CA before the issuer switches; remove a retired CA after the overlap period.
 - With the global catalog option, the domain controller's certificate must also be valid on port 3269 (LDAPS) or 3268
   (StartTLS).
+- Uploaded authorities also apply to Microsoft Graph, for example behind a TLS-inspecting proxy.
+
+To see what a server presents, use the [network tools](../reference/troubleshooting.md#network-tools) in the
+container:
+
+```sh
+docker exec acre openssl s_client -connect smtp.corp.example.com:465 -servername smtp.corp.example.com </dev/null
+```
 
 ## Entra ID certificates
 

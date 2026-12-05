@@ -6,6 +6,7 @@ using System.Net.Sockets;
 using System.Runtime.CompilerServices;
 using System.Security.Authentication;
 using System.Security.Cryptography;
+using Acre.Certificates;
 using Acre.Data;
 using Acre.Infrastructure;
 using Acre.Localization;
@@ -14,7 +15,7 @@ using Novell.Directory.Ldap.Controls;
 
 namespace Acre.Directory;
 
-internal sealed class AdDsConnector(SecretBox secrets) : IDirectoryConnector
+internal sealed class AdDsConnector(SecretBox secrets, TrustStore trust) : IDirectoryConnector
 {
     private const int PageSize = 500;
     private const int OperationTimeoutMs = 10_000;
@@ -201,6 +202,14 @@ internal sealed class AdDsConnector(SecretBox secrets) : IDirectoryConnector
 
         var options = new LdapConnectionOptions().ConfigureSslProtocols(SslProtocols.Tls12 | SslProtocols.Tls13);
         if (!source.StartTls) options.UseSsl();
+        Msg? certificateProblem = null;
+        options.ConfigureRemoteCertificateValidationCallback((_, certificate, chain, errors) =>
+        {
+            if (trust.Accepts(certificate, chain, errors))
+                return true;
+            certificateProblem = TrustStore.Problem(source.Host, certificate, errors);
+            return false;
+        });
         var connection = new LdapConnection(options) { ConnectionTimeout = OperationTimeoutMs };
         connection.Constraints = new LdapConstraints { TimeLimit = OperationTimeoutMs, ReferralFollowing = false };
         try
@@ -214,6 +223,7 @@ internal sealed class AdDsConnector(SecretBox secrets) : IDirectoryConnector
         {
             connection.Dispose();
             ct.ThrowIfCancellationRequested();
+            if (certificateProblem is not null) throw new DirectoryFailure(certificateProblem);
             if (e is LdapException ldap) throw Failure(ldap.ResultCode);
             if (e is SocketException or IOException or AuthenticationException or TimeoutException or OperationCanceledException)
                 throw new DirectoryFailure("ad.tls-failed");

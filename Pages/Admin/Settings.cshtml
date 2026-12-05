@@ -133,6 +133,10 @@
                     <input type="hidden" name="tab" value="email" />
                     <div class="card-body">
                         <h3 class="mb-3">@Ui.T("settings.smtp-transport")</h3>
+                        @if (Model.Smtp.Security == Acre.Data.SmtpSecurity.None)
+                        {
+                            <div class="alert alert-warning"><div class="alert-icon"><icon name="alert-triangle" /></div><div>@Ui.T("settings.smtp-plaintext-warning")</div></div>
+                        }
                         <div class="row g-3">
                             <div class="col-md-8">
                                 <label class="form-label" asp-for="Smtp.Host">@Ui.T("settings.smtp-host")</label>
@@ -142,13 +146,23 @@
                                 <label class="form-label required" asp-for="Smtp.Port">@Ui.T("settings.smtp-port")</label>
                                 <input asp-for="Smtp.Port" class="form-control" type="number" min="1" max="65535" required />
                             </div>
-                            <div class="col-md-6">
-                                <label class="form-label" asp-for="Smtp.StartTls">@Ui.T("settings.smtp-security")</label>
-                                <select asp-for="Smtp.StartTls" class="form-select"><option value="false">@Ui.T("settings.smtp-implicit")</option><option value="true">@Ui.T("settings.smtp-starttls")</option></select>
+                            <div class="col-md-4">
+                                <label class="form-label" asp-for="Smtp.Security">@Ui.T("settings.smtp-security")</label>
+                                <select asp-for="Smtp.Security" class="form-select">
+                                    <option value="@Acre.Data.SmtpSecurity.Implicit">@Ui.T("settings.smtp-implicit")</option>
+                                    <option value="@Acre.Data.SmtpSecurity.StartTls">@Ui.T("settings.smtp-starttls")</option>
+                                    <option value="@Acre.Data.SmtpSecurity.None">@Ui.T("settings.smtp-plaintext")</option>
+                                </select>
+                                <div class="form-hint">@Ui.T("settings.smtp-security-hint")</div>
                             </div>
-                            <div class="col-md-6">
+                            <div class="col-md-4">
                                 <label class="form-label" asp-for="Smtp.Sender">@Ui.T("settings.smtp-sender")</label>
                                 <input asp-for="Smtp.Sender" class="form-control" type="email" maxlength="320" placeholder="acre@example.com" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label" asp-for="Smtp.SenderName">@Ui.T("settings.smtp-sender-name")</label>
+                                <input asp-for="Smtp.SenderName" class="form-control" maxlength="80" placeholder="@Ui.Brand.Name" />
+                                <div class="form-hint">@Ui.T("settings.smtp-sender-name-hint")</div>
                             </div>
                             <div class="col-md-6">
                                 <label class="form-label" for="Smtp_User">@Ui.T("settings.smtp-user")</label>

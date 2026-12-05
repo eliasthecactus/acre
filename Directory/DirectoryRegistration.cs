@@ -1,5 +1,6 @@
 using System.Net;
 using Acre.Audit;
+using Acre.Certificates;
 using Acre.Data;
 using Acre.Infrastructure;
 using Acre.Notifications;
@@ -14,12 +15,18 @@ public static class DirectoryRegistration
         {
             client.Timeout = TimeSpan.FromSeconds(20);
             client.MaxResponseContentBufferSize = 16 * 1024 * 1024;
-        }).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+        }).ConfigurePrimaryHttpMessageHandler(sp =>
         {
-            AllowAutoRedirect = false,
-            AutomaticDecompression = DecompressionMethods.All,
-            UseCookies = false,
-            ConnectTimeout = TimeSpan.FromSeconds(10)
+            // Uploaded authorities also cover a TLS-inspecting proxy in front of Microsoft Graph.
+            var trust = sp.GetRequiredService<TrustStore>();
+            return new SocketsHttpHandler
+            {
+                AllowAutoRedirect = false,
+                AutomaticDecompression = DecompressionMethods.All,
+                UseCookies = false,
+                ConnectTimeout = TimeSpan.FromSeconds(10),
+                SslOptions = { RemoteCertificateValidationCallback = (_, certificate, chain, errors) => trust.Accepts(certificate, chain, errors) }
+            };
         }).RemoveAllLoggers();
         services.AddSingleton<GraphThrottle>();
         // Singletons: the connectors cache tokens and domain SIDs, the owner directory caches live lookups.
