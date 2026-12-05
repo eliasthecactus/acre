@@ -43,7 +43,7 @@ internal sealed class MailHtml(MailBrand brand, string language)
         body.Append($"""<p style="margin:0 0 16px;font-size:15px;line-height:24px;color:#182433">{E(value)}</p>""");
 
     public void Small(string value) =>
-        body.Append($"""<p style="margin:0 0 12px;font-size:13px;line-height:20px;color:#5b6573;word-break:break-word">{E(value)}</p>""");
+        body.Append($"""<p style="margin:0 0 12px;font-size:13px;line-height:20px;color:#5b6573;word-break:break-word;white-space:pre-line">{E(value)}</p>""");
 
     public void Facts(IEnumerable<string> facts)
     {

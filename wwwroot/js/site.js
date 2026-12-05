@@ -43,7 +43,8 @@
         allowEmptyOption: true,
         searchField: ["text", "optgroup"],
         copyClassesToDropdown: false,
-        dropdownParent: "body",
+        // Inside a dialog the list stays in the dialog, so it shows above the backdrop and keeps focus there.
+        dropdownParent: select.closest(".modal") ? null : "body",
         render: { no_results: function () { return '<div class="no-results">' + (select.getAttribute("data-empty") || "") + "</div>"; } }
       });
     });
@@ -55,7 +56,8 @@
         searchField: ["text"],
         allowEmptyOption: true,
         preload: "focus",
-        dropdownParent: "body",
+        // Inside a dialog the list stays in the dialog, so it shows above the backdrop and keeps focus there.
+        dropdownParent: select.closest(".modal") ? null : "body",
         load: function (query, done) {
           fetch(url + "?q=" + encodeURIComponent(query), { credentials: "same-origin", headers: { Accept: "application/json" } })
             .then(function (response) { return response.ok ? response.json() : []; })
@@ -63,6 +65,100 @@
         },
         render: { no_results: function () { return '<div class="no-results">' + (select.getAttribute("data-empty") || "") + "</div>"; } }
       });
+    });
+  }
+
+  // Folder tree: a dialog that creates a folder under the node whose "+" was used, preselecting the owner it would inherit.
+  var createModal = document.getElementById("create-folder");
+  var Modal = window.tabler && (window.tabler.Modal || (window.tabler.bootstrap && window.tabler.bootstrap.Modal));
+  if (createModal) {
+    createModal.addEventListener("show.bs.modal", function (event) {
+      var trigger = event.relatedTarget;
+      if (!trigger || !trigger.hasAttribute("data-parent-id")) return;
+      createModal.querySelector("[data-create-parent]").value = trigger.getAttribute("data-parent-id") || "";
+      createModal.querySelector("[data-create-path]").textContent = trigger.getAttribute("data-parent-path") || "";
+      var select = createModal.querySelector("select[name=ownerId]");
+      var owner = trigger.getAttribute("data-owner-id");
+      if (select && select.tomselect) {
+        if (owner) {
+          select.tomselect.addOption({ value: owner, text: trigger.getAttribute("data-owner-label") || owner });
+          select.tomselect.setValue(owner, true);
+        } else {
+          select.tomselect.clear(true);
+        }
+      }
+    });
+    createModal.addEventListener("shown.bs.modal", function () {
+      var name = document.getElementById("create-name");
+      if (name) name.focus();
+    });
+    // Rendered open by the server (a link without script, or a failed attempt): hand it to the dialog script.
+    if (createModal.getAttribute("data-open") === "true" && Modal) {
+      createModal.classList.remove("d-block");
+      createModal.classList.add("fade");
+      document.querySelectorAll("[data-static-backdrop]").forEach(function (backdrop) { backdrop.remove(); });
+      Modal.getOrCreateInstance(createModal).show();
+    }
+  }
+
+  // Folder tree: drag a folder onto another folder or the root to move it there, after a confirmation.
+  var tree = document.querySelector("[data-folder-tree]");
+  var moveForm = document.getElementById("move-folder");
+  if (tree && moveForm) {
+    var dragged = null;
+    var clearTargets = function () {
+      tree.querySelectorAll(".drop-target").forEach(function (link) { link.classList.remove("drop-target"); });
+    };
+    var linkOf = function (node) { return node && node.closest ? node.closest("a.folder-link") : null; };
+    // Not into itself or its own subtree, and not where it already is.
+    var targetOf = function (event) {
+      var link = linkOf(event.target);
+      if (!link || !dragged || link === dragged) return null;
+      var item = dragged.closest("li");
+      if (!item || item.contains(link)) return null;
+      var parentItem = item.parentElement.closest("li");
+      var parentId = parentItem ? parentItem.querySelector("a.folder-link").getAttribute("data-folder-id") : "";
+      return link.getAttribute("data-folder-id") === parentId ? null : link;
+    };
+    tree.addEventListener("dragstart", function (event) {
+      var link = linkOf(event.target);
+      if (!link || link.getAttribute("draggable") !== "true") return;
+      dragged = link;
+      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.setData("text/plain", link.getAttribute("data-folder-path") || "");
+      link.classList.add("dragging");
+    });
+    tree.addEventListener("dragend", function () {
+      if (dragged) dragged.classList.remove("dragging");
+      dragged = null;
+      clearTargets();
+    });
+    tree.addEventListener("dragover", function (event) {
+      var link = targetOf(event);
+      if (!link) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "move";
+      if (!link.classList.contains("drop-target")) {
+        clearTargets();
+        link.classList.add("drop-target");
+      }
+    });
+    tree.addEventListener("dragleave", function (event) {
+      var link = linkOf(event.target);
+      if (link && !link.contains(event.relatedTarget)) link.classList.remove("drop-target");
+    });
+    tree.addEventListener("drop", function (event) {
+      var link = targetOf(event);
+      if (!link) return;
+      event.preventDefault();
+      var source = dragged;
+      clearTargets();
+      var message = (tree.getAttribute("data-move-confirm") || "")
+        .replace("{0}", source.getAttribute("data-folder-path")).replace("{1}", link.getAttribute("data-folder-path"));
+      if (!window.confirm(message)) return;
+      moveForm.elements.moveId.value = source.getAttribute("data-folder-id");
+      moveForm.elements.parentId.value = link.getAttribute("data-folder-id");
+      moveForm.submit();
     });
   }
 

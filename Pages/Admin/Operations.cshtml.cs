@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Linq.Expressions;
 using System.Text;
+using Acre.Administration;
 using Acre.Data;
 using Acre.Localization;
 using Microsoft.AspNetCore.Mvc;
@@ -10,13 +11,13 @@ using Microsoft.EntityFrameworkCore;
 namespace Acre.Pages.Admin;
 
 /// <summary>
-/// The activity history: alerts, synchronization runs, mail jobs and the audit log, each as a table that can be
+/// The activity history: alerts, synchronization runs, membership changes, mail jobs and the audit log, each as a table that can be
 /// searched, filtered by state and date, sorted by column and exported as CSV with the same filters.
 /// </summary>
 public sealed class OperationsModel(AcreDb db, Acre.Notifications.MailControl mail) : AdminPage
 {
     public const int ExportLimit = 100_000;
-    public static readonly IReadOnlyList<string> TabKeys = ["alerts", "sync", "outbox", "audit"];
+    public static readonly IReadOnlyList<string> TabKeys = ["alerts", "sync", "changes", "outbox", "audit"];
 
     [BindProperty(SupportsGet = true)] public string Tab { get; set; } = "alerts";
     [BindProperty(SupportsGet = true)] public string? Q { get; set; }
@@ -25,6 +26,9 @@ public sealed class OperationsModel(AcreDb db, Acre.Notifications.MailControl ma
     [BindProperty(SupportsGet = true)] public string? Code { get; set; }
     [BindProperty(SupportsGet = true)] public long? ReviewId { get; set; }
     [BindProperty(SupportsGet = true)] public long? SourceId { get; set; }
+    /// <summary>Changes of groups now in this folder or below it; 0 for groups in no folder.</summary>
+    [BindProperty(SupportsGet = true)] public long? FolderId { get; set; }
+    [BindProperty(SupportsGet = true)] public long? GroupId { get; set; }
     [BindProperty(SupportsGet = true)] public DateOnly? From { get; set; }
     [BindProperty(SupportsGet = true)] public DateOnly? To { get; set; }
     [BindProperty(SupportsGet = true)] public string? Sort { get; set; }
@@ -35,6 +39,9 @@ public sealed class OperationsModel(AcreDb db, Acre.Notifications.MailControl ma
     public SyncRow[] SyncRuns { get; private set; } = [];
     public DeliveryRow[] Outbox { get; private set; } = [];
     public AuditRow[] Audit { get; private set; } = [];
+    public ChangeRow[] Changes { get; private set; } = [];
+    public Organization? Folders { get; private set; }
+    public string? GroupName { get; private set; }
     public int Total { get; private set; }
     public bool HasNext { get; private set; }
     public (long Id, string Name)[] Sources { get; private set; } = [];
@@ -61,6 +68,7 @@ public sealed class OperationsModel(AcreDb db, Acre.Notifications.MailControl ma
         "alerts" => [("open", "ops.state.open"), ("cleared", "ops.state.cleared")],
         "sync" => [("running", "ops.run.running"), ("complete", "ops.run.complete"), ("incomplete", "ops.run.incomplete")],
         "outbox" => Enum.GetNames<JobState>().Select(n => (n.ToLowerInvariant(), $"enum.JobState.{n}")).ToArray(),
+        "changes" => Enum.GetNames<ChangeKind>().Select(n => (n.ToLowerInvariant(), $"enum.ChangeKind.{n}")).ToArray(),
         _ => Outcomes.Select(o => (o, $"audit.outcome.{o}")).ToArray()
     };
 
@@ -70,13 +78,14 @@ public sealed class OperationsModel(AcreDb db, Acre.Notifications.MailControl ma
         "alerts" => ["opened", "cleared"],
         "sync" => ["started", "completed", "source"],
         "outbox" => ["id", "kind", "state", "attempts", "due", "accepted"],
+        "changes" => ["at", "group", "member", "kind"],
         _ => ["at", "action", "actor", "target", "outcome"]
     };
 
     public string SortKey => Sort is { } sort && SortKeys.Contains(sort) ? sort : SortKeys[0];
     public bool Descending => Sort is null || !SortKeys.Contains(Sort) ? Dir != "asc" : Dir == "desc";
     public bool Filtered => Q is not null || State is not null || Kind is not null || Code is not null || ReviewId is not null ||
-                            SourceId is not null || From is not null || To is not null;
+                            SourceId is not null || FolderId is not null || GroupId is not null || From is not null || To is not null;
 
     public async Task<IActionResult> OnGetAsync(CancellationToken ct)
     {
@@ -88,6 +97,7 @@ public sealed class OperationsModel(AcreDb db, Acre.Notifications.MailControl ma
         {
             case "alerts": Alerts = await ReadPageAsync(AlertQuery(), ct); break;
             case "sync": SyncRuns = await ReadPageAsync(SyncQuery(), ct); break;
+            case "changes": Changes = await ReadPageAsync(ChangeQuery(), ct); break;
             case "outbox":
                 Outbox = await ReadPageAsync(OutboxQuery(), ct);
                 MailState = await mail.ReadAsync(ct);
@@ -102,6 +112,7 @@ public sealed class OperationsModel(AcreDb db, Acre.Notifications.MailControl ma
     {
         if (!Normalize())
             return BadRequest();
+        await LoadChoicesAsync(ct);
         var ui = Ui;
         var f = ui.Formatting;
         string Time(DateTimeOffset? at) => at is { } value ? TimeZoneInfo.ConvertTime(value, f.Zone).ToString("yyyy-MM-dd'T'HH:mm:sszzz", CultureInfo.InvariantCulture) : "";
@@ -121,6 +132,16 @@ public sealed class OperationsModel(AcreDb db, Acre.Notifications.MailControl ma
                 rows = (await SyncQuery().Take(ExportLimit).ToArrayAsync(ct)).Select(r => new[]
                 {
                     r.Source, Time(r.Started), Time(r.Completed), ui.T(r.StateKey), r.Error is null ? "" : ui.Msg(r.Error)
+                });
+                break;
+            case "changes":
+                var folders = Folders!;
+                header = ["ops.col.time", "changes.col.kind", "changes.col.group", "changes.col.group-id", "ops.col.source", "changes.col.folder",
+                    "changes.col.member", "changes.col.member-kind", "changes.col.member-mail", "changes.col.member-id"];
+                rows = (await ChangeQuery().Take(ExportLimit).ToArrayAsync(ct)).Select(c => new[]
+                {
+                    Time(c.At), ui.Enum(c.Kind), c.GroupName, c.GroupExternalId, c.Source, folders.Path(c.FolderId, ui),
+                    c.MemberName, c.MemberKind is { } kind ? ui.Enum(kind) : null, c.MemberAddress, c.MemberExternalId
                 });
                 break;
             case "outbox":
@@ -154,7 +175,8 @@ public sealed class OperationsModel(AcreDb db, Acre.Notifications.MailControl ma
         var query = new Dictionary<string, string?>
         {
             ["tab"] = Tab, ["q"] = Q, ["state"] = State, ["kind"] = Kind, ["code"] = Code,
-            ["reviewId"] = ReviewId?.ToString(CultureInfo.InvariantCulture), ["sourceId"] = SourceId?.ToString(CultureInfo.InvariantCulture),
+            ["reviewId"] = ReviewId?.ToString(CultureInfo.InvariantCulture), ["sourceId"] = SourceId?.ToString(CultureInfo.InvariantCulture), ["folderId"] = FolderId?.ToString(CultureInfo.InvariantCulture),
+            ["groupId"] = GroupId?.ToString(CultureInfo.InvariantCulture),
             ["from"] = From?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), ["to"] = To?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             ["sort"] = Sort, ["dir"] = Dir, ["handler"] = handler, ["size"] = SizeRoute?.ToString(CultureInfo.InvariantCulture)
         };
@@ -170,7 +192,8 @@ public sealed class OperationsModel(AcreDb db, Acre.Notifications.MailControl ma
     public IReadOnlyDictionary<string, string?> PagerQuery => new Dictionary<string, string?>
     {
         ["tab"] = Tab, ["q"] = Q, ["state"] = State, ["kind"] = Kind, ["code"] = Code,
-        ["reviewId"] = ReviewId?.ToString(CultureInfo.InvariantCulture), ["sourceId"] = SourceId?.ToString(CultureInfo.InvariantCulture),
+        ["reviewId"] = ReviewId?.ToString(CultureInfo.InvariantCulture), ["sourceId"] = SourceId?.ToString(CultureInfo.InvariantCulture), ["folderId"] = FolderId?.ToString(CultureInfo.InvariantCulture),
+            ["groupId"] = GroupId?.ToString(CultureInfo.InvariantCulture),
         ["from"] = From?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), ["to"] = To?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
         ["sort"] = Sort, ["dir"] = Dir
     };
@@ -191,7 +214,8 @@ public sealed class OperationsModel(AcreDb db, Acre.Notifications.MailControl ma
         Code = AdminInput.Optional(Code);
         if (Code is { Length: > 100 } || (Code is not null && Tab != "audit"))
             return false;
-        if ((ReviewId is not null && Tab != "outbox") || (SourceId is not null && Tab != "sync"))
+        if ((ReviewId is not null && Tab != "outbox") || (SourceId is not null && Tab is not ("sync" or "changes")) ||
+            ((FolderId is not null || GroupId is not null) && Tab != "changes") || FolderId < 0)
             return false;
         if (Dir is not (null or "asc" or "desc") || (Sort is not null && !SortKeys.Contains(Sort)))
             return false;
@@ -202,9 +226,15 @@ public sealed class OperationsModel(AcreDb db, Acre.Notifications.MailControl ma
 
     private async Task LoadChoicesAsync(CancellationToken ct)
     {
-        if (Tab == "sync")
+        if (Tab is "sync" or "changes")
             Sources = (await db.Sources.AsNoTracking().OrderBy(s => s.Name).Select(s => new { s.Id, s.Name }).ToArrayAsync(ct))
                 .Select(s => (s.Id, s.Name)).ToArray();
+        if (Tab == "changes")
+        {
+            Folders = await Organization.LoadAsync(db, [], ct);
+            if (GroupId is { } group)
+                GroupName = await db.Objects.AsNoTracking().Where(o => o.Id == group).Select(o => o.Name).SingleOrDefaultAsync(ct);
+        }
         if (Tab == "audit")
         {
             Actions = await db.Audit.AsNoTracking().Select(a => a.Action).Distinct().OrderBy(a => a).ToArrayAsync(ct);
@@ -268,6 +298,34 @@ public sealed class OperationsModel(AcreDb db, Acre.Notifications.MailControl ma
             "completed" => Order(rows, r => r.Completed, r => r.Id),
             "source" => Order(rows, r => r.Source, r => r.Id),
             _ => Order(rows, r => r.Started, r => r.Id)
+        };
+    }
+
+    private IQueryable<ChangeRow> ChangeQuery()
+    {
+        var (start, end) = Range();
+        var rows = ChangeHistory.Query(db);
+        if (GroupId is { } group) rows = rows.Where(r => r.GroupId == group);
+        if (SourceId is { } source) rows = rows.Where(r => r.SourceId == source);
+        if (FolderId == 0)
+            rows = rows.Where(r => r.FolderId == null);
+        else if (FolderId is { } folder && Folders is { } tree)
+            rows = ChangeHistory.InFolders(rows, tree.Folders.Where(f => tree.IsDescendantOrSelf(f.Id, folder)).Select(f => f.Id).ToArray());
+        if (State is not null && Enum.TryParse<ChangeKind>(State, ignoreCase: true, out var kind)) rows = rows.Where(r => r.Kind == kind);
+        if (Q is { } q)
+        {
+            var pattern = AdminInput.SearchPattern(q);
+            rows = rows.Where(r => EF.Functions.ILike(r.GroupName, pattern) || EF.Functions.ILike(r.GroupExternalId, pattern)
+                || EF.Functions.ILike(r.MemberName!, pattern) || EF.Functions.ILike(r.MemberAddress!, pattern));
+        }
+        if (start is { } s) rows = rows.Where(r => r.At >= s);
+        if (end is { } e) rows = rows.Where(r => r.At < e);
+        return SortKey switch
+        {
+            "group" => Order(rows, r => r.GroupName, r => r.Id),
+            "member" => Order(rows, r => r.MemberName, r => r.Id),
+            "kind" => Order(rows, r => r.Kind, r => r.Id),
+            _ => Order(rows, r => r.At, r => r.Id)
         };
     }
 

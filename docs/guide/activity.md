@@ -1,11 +1,12 @@
 # Activity and audit
 
-**Activity** contains the complete history of the instance in four tables:
+**Activity** contains the complete history of the instance in five tables:
 
 | Tab | Content |
 | --- | --- |
 | **Alerts** | Every alert that was opened or materially changed, with its open and cleared time and a link to the affected object. |
 | **Directory sync** | Every synchronization run per source: start, end, whether the inventory was complete, and diagnostics. |
+| **Changes** | Every membership change a synchronization saw: member added or removed, group appeared or disappeared, with the group, its folder and the member. |
 | **Mail delivery** | Every invitation, reminder and digest job: state, attempts, next attempt, acceptance time and error. |
 | **Audit** | The append-only audit log: time, action, actor, target and outcome. |
 
@@ -13,16 +14,18 @@
 
 ## Search, filter and sort
 
-- **Search** looks in the message or alert code, the source or diagnostic, the error message, or (audit) the person,
-  action and target.
-- **Filters** depend on the tab: status or outcome, source, job type, audit action, and a **from/to** date range in
-  the instance's time zone. Selections apply immediately.
+- **Search** looks in the message or alert code, the source or diagnostic, the group, member or mail (changes), the
+  error message, or (audit) the person, action and target.
+- **Filters** depend on the tab: status or outcome, source, folder and type of change, job type, audit action, and a
+  **from/to** date range in the instance's time zone. Selections apply immediately.
+- The folder filter on **Changes** includes subfolders and uses the folder a group is in now. *Root (unplaced)* shows
+  groups in no folder.
 - Click an action in the audit table to filter by it.
 - **Sort** by clicking a column header; click again to reverse the order.
 - The footer shows how many entries match and the time zone of the times shown.
 
-Links from other pages open the right tab with a filter, for example a review's delivery history or a source's sync
-runs.
+Links from other pages open the right tab with a filter, for example a review's delivery history, a source's sync
+runs, or the changes of a group or folder.
 
 ## Export
 

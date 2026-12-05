@@ -314,7 +314,8 @@ public sealed class DirectoryService
             }
             else
             {
-                var incomplete = await PublishAsync(source.Id, inventory, now, ct);
+                // The first successful sync is the baseline: everything in it is new, so it records no changes.
+                var incomplete = await PublishAsync(source.Id, inventory, now, source.LastSuccessAt is not null, ct);
                 source.LastSuccessAt = now;
                 run.InventoryComplete = true;
                 var coverage = incomplete == 0 ? null : new Msg("dir.coverage-incomplete", incomplete);
@@ -333,26 +334,47 @@ public sealed class DirectoryService
             signal.RequestReconcile();
     }
 
-    private async Task<int> PublishAsync(long sourceId, DirectoryInventory inventory, DateTimeOffset now, CancellationToken ct)
+    private async Task<int> PublishAsync(long sourceId, DirectoryInventory inventory, DateTimeOffset now, bool record, CancellationToken ct)
     {
         var existing = await db.Objects.Where(o => o.SourceId == sourceId).ToDictionaryAsync(o => o.ExternalId, ct);
+        var changes = new List<MembershipChange>();
+        void Record(long groupId, long? memberId, ChangeKind kind)
+        {
+            if (record)
+                changes.Add(new MembershipChange { SourceId = sourceId, GroupId = groupId, MemberId = memberId, Kind = kind, At = now });
+        }
+
         foreach (var current in existing.Values)
         {
             if (!inventory.Objects.ContainsKey(current.ExternalId) && (current.Foreign || inventory.EnumeratedKinds.Contains(current.Kind)))
             {
+                if (!current.Missing && !current.Foreign && current.Kind == ObjectKind.Group)
+                    Record(current.Id, null, ChangeKind.GroupRemoved);
                 current.Missing = true;
                 current.CoverageComplete = false;
             }
         }
 
         var incomplete = 0;
+        // Groups that appeared in this sync, new or back after being missing; new ones record no members of their own.
+        var appeared = new List<DirectoryObject>();
+        var created = new HashSet<DirectoryObject>();
         foreach (var observed in inventory.Objects.Values)
         {
+            var returned = false;
             if (!existing.TryGetValue(observed.Id, out var current))
             {
                 current = new DirectoryObject { SourceId = sourceId, ExternalId = observed.Id, Name = observed.Id };
                 existing.Add(observed.Id, current);
                 db.Objects.Add(current);
+                created.Add(current);
+            }
+            else
+            {
+                returned = current.Missing;
+                // Known before only as a member of another kind: its first group membership is a baseline too.
+                if (current.Kind != ObjectKind.Group && observed.Kind == ObjectKind.Group)
+                    created.Add(current);
             }
 
             current.Missing = false;
@@ -374,6 +396,8 @@ public sealed class DirectoryService
                 current.CoverageError = null;
                 continue;
             }
+            if (returned || created.Contains(current))
+                appeared.Add(current);
 
             if (!inventory.Groups.TryGetValue(observed.Id, out var group))
             {
@@ -390,6 +414,8 @@ public sealed class DirectoryService
         }
 
         await db.SaveChangesAsync(ct); // Get keys for objects first observed in this inventory.
+        foreach (var group in appeared)
+            Record(group.Id, null, ChangeKind.GroupAdded);
         var byId = existing.Values.ToDictionary(o => o.Id);
         var edges = from edge in db.Edges.AsNoTracking()
                     join directoryGroup in db.Objects on edge.GroupId equals directoryGroup.Id
@@ -399,14 +425,25 @@ public sealed class DirectoryService
         {
             if (!inventory.Groups.TryGetValue(byId[edge.GroupId].ExternalId, out var group)) continue;
             if (!group.Members.Remove(byId[edge.MemberId].ExternalId) && group.Error is null)
+            {
                 db.Edges.Remove(edge);
+                Record(edge.GroupId, edge.MemberId, ChangeKind.MemberRemoved);
+            }
         }
         foreach (var (groupId, group) in inventory.Groups)
         {
-            var groupKey = existing[groupId].Id;
+            var directoryGroup = existing[groupId];
+            // Partly read groups would report members as added that were only missed before.
+            var recordMembers = group.Error is null && !created.Contains(directoryGroup);
             foreach (var memberId in group.Members)
-                db.Edges.Add(new MembershipEdge { GroupId = groupKey, MemberId = existing[memberId].Id });
+            {
+                var member = existing[memberId].Id;
+                db.Edges.Add(new MembershipEdge { GroupId = directoryGroup.Id, MemberId = member });
+                if (recordMembers)
+                    Record(directoryGroup.Id, member, ChangeKind.MemberAdded);
+            }
         }
+        db.Changes.AddRange(changes);
         return incomplete;
     }
 }

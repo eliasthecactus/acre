@@ -289,6 +289,83 @@ public sealed class PacketFlowTests : IAsyncLifetime
         Assert.Equal(1, await CountAsync(db => db.Audit.CountAsync(a => a.Action == "export.create")));
     }
 
+    [DatabaseFact]
+    public async Task Membership_changes_are_recorded_mailed_at_the_mail_times_or_start_a_review()
+    {
+        await MigrateAsync();
+        var seeded = await SeedAsync(groups: 13);
+        var groups = seeded.Groups;
+        directory.Set("owner-a", OwnerStatus.Enabled, "owner-a@example.test");
+        await WithDbAsync(async db =>
+        {
+            // No scheduled review is due, and this morning's summary already went out.
+            var settings = await db.Settings.SingleAsync();
+            settings.ScheduleJson = ScheduleRule.Write(Rule() with { Start = new DateOnly(2027, 1, 1) });
+            settings.ChangeMailSlotAt = new DateTimeOffset(2026, 12, 1, 7, 0, 0, TimeSpan.Zero);
+            var owner = await db.Objects.SingleAsync(o => o.ExternalId == "owner-a");
+            var folder = new Folder { Name = "Shares", OwnerId = owner.Id, ChangePolicy = ChangePolicy.Mail };
+            db.Folders.Add(folder);
+            await db.SaveChangesAsync();
+            var first = await db.GroupSettings.SingleAsync(g => g.GroupId == groups[0]);
+            first.FolderId = folder.Id;
+            first.Description = "Finance share";
+            (await db.GroupSettings.SingleAsync(g => g.GroupId == groups[1])).ChangePolicy = ChangePolicy.Review;
+            // Unowned, so its summary goes to the fallback mailbox.
+            db.GroupSettings.Add(new GroupSetting { GroupId = groups[12], ChangePolicy = ChangePolicy.Mail });
+            var sourceId = owner.SourceId;
+            foreach (var index in new[] { 0, 1, 2, 12 })
+                db.Changes.Add(new MembershipChange { SourceId = sourceId, GroupId = groups[index], MemberId = seeded.Extra, Kind = ChangeKind.MemberAdded, At = Start });
+            await db.SaveChangesAsync();
+        });
+
+        await ScheduleAsync();
+        // Record is handled at once, Review opened a review of group 2, Mail waits for 13.00.
+        var review = await CountAsync(db => db.Reviews.SingleAsync());
+        Assert.Equal((groups[1], Start), (review.GroupId, review.ChangesFrom));
+        Assert.Equal(1, await CountAsync(db => db.Audit.CountAsync(a => a.Action == "review.changes")));
+        Assert.Equal(2, await CountAsync(db => db.Changes.CountAsync(c => c.HandledAt == null)));
+        Assert.Equal(0, await CountAsync(db => db.Outbox.CountAsync(j => j.Kind == JobKind.Changes)));
+        await WithReviewsAsync(async reviews =>
+        {
+            var changes = await reviews.ReviewChangesAsync(review.Id, Start, PortalChange.Limit, default);
+            Assert.Equal(("Extra", ChangeKind.MemberAdded), (changes.Single().MemberName, changes.Single().Kind));
+        });
+
+        clock.SetUtcNow(new DateTimeOffset(2026, 12, 1, 13, 5, 0, TimeSpan.Zero));
+        await ScheduleAsync();
+        await ScheduleAsync();
+        Assert.Equal(0, await CountAsync(db => db.Changes.CountAsync(c => c.HandledAt == null)));
+        var jobs = await CountAsync(db => db.Outbox.Where(j => j.Kind == JobKind.Changes).ToArrayAsync());
+        Assert.Equal(2, jobs.Length);
+        await DeliverAsync();
+        var ownerMail = transport.To("owner-a@example.test").Single(m => m.Message.Subject.Contains("membership changes"));
+        Assert.Contains("Group 0001", ownerMail.Message.Body);
+        Assert.Contains("Finance share", ownerMail.Message.Body);
+        Assert.Contains("Added: Extra <extra@example.test>", ownerMail.Message.Body);
+        Assert.DoesNotContain("Group 0013", ownerMail.Message.Body);
+        var fallbackMail = transport.To(Fallback).Single(m => m.Message.Subject.Contains("membership changes"));
+        Assert.Contains("Group 0013", fallbackMail.Message.Body);
+
+        // Nothing more until the next mail time.
+        await ScheduleAsync();
+        Assert.Equal(2, await CountAsync(db => db.Outbox.CountAsync(j => j.Kind == JobKind.Changes)));
+    }
+
+    [Fact]
+    public void Change_mails_use_the_latest_mail_time_in_the_local_zone()
+    {
+        var zurich = TimeZoneInfo.FindSystemTimeZoneById("Europe/Zurich");
+        // 06.30 UTC is 07.30 in Zurich in winter: the 07.00 slot of the same day.
+        Assert.Equal(new DateTimeOffset(2026, 12, 1, 7, 0, 0, TimeSpan.FromHours(1)),
+            ReviewService.LatestChangeSlot("07:00,13:00", zurich, new DateTimeOffset(2026, 12, 1, 6, 30, 0, TimeSpan.Zero)));
+        // Before the first time of the day, the last slot of yesterday.
+        Assert.Equal(new DateTimeOffset(2026, 11, 30, 13, 0, 0, TimeSpan.FromHours(1)),
+            ReviewService.LatestChangeSlot("13:00,07:00", zurich, new DateTimeOffset(2026, 12, 1, 5, 0, 0, TimeSpan.Zero)));
+        Assert.Null(ChangeMail.Parse("07:00,07:00"));
+        Assert.Null(ChangeMail.Parse("07:00,12:00,18:00"));
+        Assert.Equal("07:00,13:00", ChangeMail.Write(ChangeMail.Parse("13:00, 7:00")!));
+    }
+
     private Task<int> OpenAlertsAsync(string keyPrefix) =>
         CountAsync(db => db.Alerts.CountAsync(a => a.Key.StartsWith(keyPrefix) && a.ClearedAt == null));
 

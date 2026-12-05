@@ -2,12 +2,12 @@
 @model Acre.Pages.Admin.OperationsModel
 @{
     ViewData["Title"] = Ui.T("ops.title");
-    (string Key, string Icon)[] tabs = [("alerts", "bell"), ("sync", "refresh"), ("outbox", "mail"), ("audit", "list-check")];
+    (string Key, string Icon)[] tabs = [("alerts", "bell"), ("sync", "refresh"), ("changes", "history"), ("outbox", "mail"), ("audit", "list-check")];
     var pager = new Pager(Model.P, Model.HasNext, Url.Page("Operations")!, Model.PagerQuery, Model.Size);
     var first = Model.Total == 0 ? 0 : (Model.P - 1) * Model.Size + 1;
     var last = Math.Min(Model.Total, Model.P * Model.Size);
-    var empty = Model.Tab switch { "alerts" => ("bell", "ops.alerts-none"), "sync" => ("refresh", "ops.sync-none"), "outbox" => ("mail", "ops.outbox-none"), _ => ("list-check", "ops.audit-none") };
-    var rows = Model.Tab switch { "alerts" => Model.Alerts.Length, "sync" => Model.SyncRuns.Length, "outbox" => Model.Outbox.Length, _ => Model.Audit.Length };
+    var empty = Model.Tab switch { "alerts" => ("bell", "ops.alerts-none"), "sync" => ("refresh", "ops.sync-none"), "changes" => ("history", "ops.changes-none"), "outbox" => ("mail", "ops.outbox-none"), _ => ("list-check", "ops.audit-none") };
+    var rows = Model.Tab switch { "alerts" => Model.Alerts.Length, "sync" => Model.SyncRuns.Length, "changes" => Model.Changes.Length, "outbox" => Model.Outbox.Length, _ => Model.Audit.Length };
 
     async Task Th(string key, string label, string? css = null)
     {
@@ -94,6 +94,10 @@
         {
             <input type="hidden" name="reviewId" value="@reviewFilter" />
         }
+        @if (Model.GroupId is { } groupFilter)
+        {
+            <input type="hidden" name="groupId" value="@groupFilter" />
+        }
         <div class="row g-2 align-items-end">
             <div class="col-12 col-lg ops-search">
                 <label class="form-label" for="q">@Ui.T("ops.search")</label>
@@ -102,7 +106,7 @@
                     <input id="q" name="q" value="@Model.Q" type="search" class="form-control" maxlength="200" placeholder="@Ui.T($"ops.search.{Model.Tab}")" />
                 </div>
             </div>
-            @if (Model.Tab == "sync" && Model.Sources.Length > 0)
+            @if (Model.Tab is "sync" or "changes" && Model.Sources.Length > 0)
             {
                 <div class="col-6 col-md-3 col-lg-2">
                     <label class="form-label" for="sourceId">@Ui.T("ops.col.source")</label>
@@ -111,6 +115,20 @@
                         @foreach (var (id, name) in Model.Sources)
                         {
                             <option value="@id" selected="@(Model.SourceId == id)">@name</option>
+                        }
+                    </select>
+                </div>
+            }
+            @if (Model.Tab == "changes" && Model.Folders is { } tree && tree.Folders.Count > 0)
+            {
+                <div class="col-6 col-md-3 col-lg-2">
+                    <label class="form-label" for="folderId">@Ui.T("changes.col.folder")</label>
+                    <select id="folderId" name="folderId" class="form-select" data-autosubmit data-searchable data-empty="@Ui.T("common.no-results")">
+                        <option value="">@Ui.T("ops.all")</option>
+                        <option value="0" selected="@(Model.FolderId == 0)">@Ui.T("folders.root-unplaced")</option>
+                        @foreach (var folder in tree.Folders.OrderBy(f => tree.Path(f.Id, Ui), StringComparer.CurrentCultureIgnoreCase))
+                        {
+                            <option value="@folder.Id" selected="@(Model.FolderId == folder.Id)">@tree.Path(folder.Id, Ui)</option>
                         }
                     </select>
                 </div>
@@ -142,7 +160,7 @@
                 </div>
             }
             <div class="col-6 col-md-3 col-lg-2">
-                <label class="form-label" for="state">@Ui.T(Model.Tab == "audit" ? "ops.col.outcome" : "ops.col.state")</label>
+                <label class="form-label" for="state">@Ui.T(Model.Tab == "audit" ? "ops.col.outcome" : Model.Tab == "changes" ? "changes.col.kind" : "ops.col.state")</label>
                 <select id="state" name="state" class="form-select" data-autosubmit>
                     <option value="">@Ui.T("ops.all")</option>
                     @foreach (var (value, label) in Model.States)
@@ -169,6 +187,12 @@
                 </div>
             }
         </div>
+        @if (Model.GroupId is { } groupId)
+        {
+            <div class="mt-3 small">
+                <span class="badge bg-primary-lt">@Ui.T("changes.for-group") <a asp-page="Group" asp-route-id="@groupId">@(Model.GroupName ?? Ui.T("owner.user-id", groupId))</a></span>
+            </div>
+        }
         @if (Model.ReviewId is { } reviewId)
         {
             <div class="mt-3 small">
@@ -286,6 +310,41 @@
                             <td class="text-end">@Ui.Number(job.Attempts)</td>
                             <td class="text-secondary text-nowrap">@(job.State == JobState.Pending ? Ui.Stamp(job.Due) : Ui.T("common.empty"))</td>
                             <td class="text-secondary text-nowrap">@Ui.Stamp(job.Accepted, "common.empty")</td>
+                        </tr>
+                    }
+                    </tbody>
+                }
+                else if (Model.Tab == "changes")
+                {
+                    <thead>
+                    <tr>
+                        @{ await Th("at", "ops.col.time", "text-nowrap"); await Th("kind", "changes.col.kind"); await Th("group", "changes.col.group"); await Th("member", "changes.col.member"); }
+                    </tr>
+                    </thead>
+                    <tbody>
+                    @foreach (var change in Model.Changes)
+                    {
+                        <tr>
+                            <td class="text-secondary text-nowrap">@Ui.Stamp(change.At)</td>
+                            <td class="text-nowrap"><partial name="_ChangeBadge" model="change" /></td>
+                            <td>
+                                <a class="fw-medium" asp-page="Group" asp-route-id="@change.GroupId">@change.GroupName</a>
+                                <div class="text-secondary small">
+                                    <icon name="@(change.SourceKind == DirectoryKind.Entra ? "cloud" : "server")" class="icon-sm" /> @change.Source
+                                    · <icon name="folder" class="icon-sm" /> @Model.Folders!.Path(change.FolderId, Ui)
+                                </div>
+                            </td>
+                            <td>
+                                @if (change.MemberId is not null)
+                                {
+                                    <div>@change.MemberName</div>
+                                    <div class="text-secondary small">@(change.MemberKind is { } memberKind ? Ui.Enum(memberKind) : null)@(change.MemberAddress is { } address ? " · " + address : null)</div>
+                                }
+                                else
+                                {
+                                    <span class="text-secondary">@Ui.T("common.none")</span>
+                                }
+                            </td>
                         </tr>
                     }
                     </tbody>

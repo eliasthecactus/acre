@@ -1,0 +1,46 @@
+@model Acre.Pages.Admin.ChangeList
+<div class="card @Model.Css">
+    <div class="card-header">
+        <div>
+            <h2 class="card-title">@Ui.T("changes.title")</h2>
+            <div class="card-subtitle">@Ui.T("changes.recent-hint")</div>
+        </div>
+    </div>
+    @if (Model.Rows.Length == 0)
+    {
+        <div class="card-body text-secondary">@Ui.T("changes.none")</div>
+    }
+    else
+    {
+        <div class="list-group list-group-flush">
+            @foreach (var change in Model.Rows)
+            {
+                <div class="list-group-item">
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+                        <partial name="_ChangeBadge" model="change" />
+                        <span class="text-secondary small text-nowrap">@Ui.Stamp(change.At)</span>
+                    </div>
+                    <div class="small mt-1 text-truncate">
+                        @if (Model.ShowGroup)
+                        {
+                            <a asp-page="Group" asp-route-id="@change.GroupId">@change.GroupName</a>
+                            @if (change.MemberName is { } name)
+                            {
+                                <span class="text-secondary"> · @name</span>
+                            }
+                        }
+                        else
+                        {
+                            @(change.MemberName ?? change.GroupName)
+                            @if (change.MemberAddress is { } address)
+                            {
+                                <span class="text-secondary"> · @address</span>
+                            }
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+    }
+    <div class="card-footer"><a href="@Model.MoreLink">@Ui.T("changes.all") <icon name="chevron-right" /></a></div>
+</div>

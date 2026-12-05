@@ -243,7 +243,12 @@ public sealed class Organization
     internal long[] WithInheritedOwner() => Folders.Where(f => Owner(null, f.Id).UserId is not null).Select(f => f.Id).ToArray();
 }
 
-public sealed record OwnerPicker(long? SelectedId, OwnerChoice? Selected, IReadOnlyList<OwnerChoice> Choices);
+/// <summary>A searchable owner select. Without <paramref name="AllowNone"/> an owner can be replaced but not removed.</summary>
+public sealed record OwnerPicker(long? SelectedId, OwnerChoice? Selected, IReadOnlyList<OwnerChoice> Choices, bool AllowNone = true,
+    string Id = "ownerId", string Label = "owner.explicit");
+
+/// <summary>The latest changes as a short list, with a link to the full history under Activity.</summary>
+public sealed record ChangeList(Acre.Administration.ChangeRow[] Rows, bool ShowGroup, string MoreLink, string Css = "");
 
 public sealed record SourceInfo
 {

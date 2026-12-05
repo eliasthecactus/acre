@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Acre.Audit;
 using Acre.Data;
 using Acre.Localization;
@@ -46,6 +47,20 @@ public sealed class OutboxDelivery(AcreDb db, IEnumerable<IOutboxParticipant> pa
         }
     }
 
+    /// <summary>The changes a summary lists, by group, as the directory names them now.</summary>
+    private async Task<IReadOnlyList<ChangeMailGroup>> ChangeGroupsAsync(long[] ids, CancellationToken ct)
+    {
+        var rows = await Acre.Administration.ChangeHistory.Query(db).Where(r => ids.Contains(r.Id)).ToArrayAsync(ct);
+        var groupIds = rows.Select(r => r.GroupId).Distinct().ToArray();
+        var descriptions = await db.GroupSettings.AsNoTracking().Where(g => groupIds.Contains(g.GroupId) && g.Description != null)
+            .ToDictionaryAsync(g => g.GroupId, g => g.Description, ct);
+        return rows.GroupBy(r => r.GroupId)
+            .Select(g => new ChangeMailGroup(g.First().GroupName, g.First().Source, descriptions.GetValueOrDefault(g.Key),
+                g.OrderBy(r => r.At).ThenBy(r => r.Id).Select(r => new ChangeMailLine(r.Kind,
+                    r.MemberId is null ? "" : r.MemberAddress is { } address ? $"{r.MemberName} <{address}>" : r.MemberName ?? r.MemberExternalId ?? "?")).ToArray()))
+            .OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
+    }
+
     private IOutboxParticipant? Participant(JobKind kind) => participants.FirstOrDefault(p => p.Handles(kind));
 
     private async Task<Delivery?> PrepareAsync(long id, CancellationToken ct)
@@ -72,6 +87,20 @@ public sealed class OutboxDelivery(AcreDb db, IEnumerable<IOutboxParticipant> pa
             }
             to = settings.FallbackEmail;
             message = templates.Digest(open, settings.BaseUrl, SiteDefaults.For(settings), await MailBrand.LoadAsync(db, settings, ct));
+        }
+        else if (job.Kind == JobKind.Changes)
+        {
+            var payload = job.Payload is null ? null : JsonSerializer.Deserialize<ChangeMailPayload>(job.Payload);
+            var groups = payload is null ? [] : await ChangeGroupsAsync(payload.Ids, ct);
+            if (payload is null || groups.Count == 0)
+            {
+                Cancel(job);
+                await CommitAsync(tx, ct);
+                return null;
+            }
+            to = payload.To;
+            message = templates.Changes(groups, payload.Fallback, payload.Total, settings.BaseUrl, SiteDefaults.For(settings),
+                await MailBrand.LoadAsync(db, settings, ct));
         }
         else if (Participant(job.Kind) is { } participant)
         {

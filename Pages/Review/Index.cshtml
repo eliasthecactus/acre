@@ -85,6 +85,14 @@
                             <td>
                                 <a class="fw-medium" asp-page="/Review/Group" asp-route-id="@item.ReviewId">@item.GroupName</a>
                                 <div class="text-secondary small">@item.SourceName</div>
+                                @if (item.Description is { } description)
+                                {
+                                    <div class="small text-secondary text-pre portal-description mt-1">@description</div>
+                                }
+                                @if (item.ChangesFrom is not null)
+                                {
+                                    <div class="small text-azure"><icon name="history" class="icon-sm" /> @Ui.T("portal.changes-badge")</div>
+                                }
                                 @if (!item.Decidable)
                                 {
                                     <div class="text-warning small">@Ui.T("portal.updating")</div>

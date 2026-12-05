@@ -83,6 +83,13 @@ html:not([data-bs-theme=dark]) .brand-logo-dark, html[data-bs-theme=dark] .brand
 .folder-tree a.folder-link { display: flex; align-items: center; gap: .4rem; padding: .3rem .5rem; border-radius: var(--tblr-border-radius); color: var(--tblr-body-color); }
 .folder-tree a.folder-link:hover { background: var(--tblr-bg-surface-secondary); text-decoration: none; }
 .folder-tree a.folder-link[aria-current=page] { background: var(--tblr-primary-lt); color: var(--tblr-primary); font-weight: 600; }
+.folder-tree .folder-node { display: flex; align-items: center; gap: .15rem; }
+.folder-tree .folder-node .folder-link { flex: 1 1 auto; min-width: 0; }
+.folder-tree .folder-add { opacity: 0; flex: none; }
+.folder-tree .folder-node:hover .folder-add, .folder-tree .folder-add:focus-visible { opacity: 1; }
+@media (hover: none) { .folder-tree .folder-add { opacity: 1; } }
+.folder-tree a.folder-link.dragging { opacity: .5; }
+.folder-tree a.folder-link.drop-target { background: var(--tblr-primary-lt); outline: 2px dashed var(--tblr-primary); outline-offset: -2px; }
 .decision-choice .form-selectgroup-label { padding: 1rem; text-align: start; }
 .preserve { white-space: pre-wrap; }
 .ts-dropdown { z-index: 1060; }
@@ -147,3 +154,4 @@ html:not([data-bs-theme=dark]) .brand-logo-dark, html[data-bs-theme=dark] .brand
 .cert-thumbprint { word-break: break-all; font-size: .75rem; }
 .cert-steps { padding-inline-start: 1.25rem; }
 .cert-steps li { margin-block-end: .5rem; }
+.portal-description { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; max-width: 40rem; }

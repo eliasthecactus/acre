@@ -1,8 +1,15 @@
 @model Acre.Pages.Admin.OwnerPicker
-<label class="form-label" for="ownerId">@Ui.T("owner.explicit")</label>
-<select name="ownerId" id="ownerId" class="form-select" data-people="/Admin/api/people" data-empty="@Ui.T("owner.no-match")"
+<label class="form-label@(Model.AllowNone ? null : " required")" for="@Model.Id">@Ui.T(Model.Label)</label>
+<select name="ownerId" id="@Model.Id" class="form-select" data-people="/Admin/api/people" data-empty="@Ui.T("owner.no-match")"
         placeholder="@Ui.T("owner.search-placeholder")">
-    <option value="" selected="@(Model.SelectedId is null ? "selected" : null)">@Ui.T("owner.none-inherit")</option>
+    @if (Model.AllowNone)
+    {
+        <option value="" selected="@(Model.SelectedId is null ? "selected" : null)">@Ui.T("owner.none-inherit")</option>
+    }
+    else if (Model.SelectedId is null)
+    {
+        <option value="" selected="selected">@Ui.T("owner.choose")</option>
+    }
     @if (Model.SelectedId is { } current)
     {
         <option value="@current" selected="selected">@(Model.Selected?.Label(Ui) ?? Ui.T("owner.user-missing", current))</option>

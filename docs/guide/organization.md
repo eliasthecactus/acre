@@ -13,7 +13,10 @@ A group's page shows:
 - **Membership**: the direct members as of the last synchronization.
 - **Effective owner** and where it comes from (explicit or inherited from a folder).
 - **Platform placement**: the folder the group belongs to.
-- **Review schedule**: global, overridden or paused. See [Review schedules](schedules.md).
+- **Review schedule**: global, from a folder, the group's own or paused. See [Review schedules](schedules.md).
+- **Description for the owner**: an optional text of up to 2,000 characters, for example what the group grants.
+  When set, the owner sees it in the review portal and in change summaries; when empty, nothing is shown.
+- **When members change**: what Acre does with membership changes of this group (see below).
 - The active review, if any, and a button to **start a manual review**.
 
 ### Change several groups at once
@@ -34,14 +37,65 @@ Up to 500 groups can be changed at once: choose how many rows a page shows (25, 
 **Folders** is a tree that exists only in Acre. Use it to organize groups across sources, for example by department,
 application or location, and to assign owners to many groups at once. Folders never change the directory.
 
-- Create root folders and child folders; move a folder by choosing another parent.
+All folders sit under one **root**. The root stands for the fallback mailbox: groups directly in it are *not assigned
+yet*, and their reviews go to the fallback mailbox until they move into a folder or get an owner of their own.
+
+- **Create a folder in place**: hover a node in the tree (the root included) and use **+**, or use **Create folder**
+  at the top. Every new folder needs an owner; the owner it would inherit is preselected.
+- **Move a folder** by dragging it onto another folder or onto the root and confirming, or choose *Located in* on the
+  folder's page. A folder cannot move into its own subfolders.
+- A folder's owner can be **replaced, but not removed**. Folders created before Acre 0.6.0 without an owner are marked
+  with a warning in the tree and on their page until you assign one.
 - Place a group in a folder on the group's page under *Platform placement*, or several at once from the group list
   (see above).
-- Groups that are not placed anywhere are listed under *Root (unplaced)*.
 - **Delete folder** at the bottom of a folder's page removes it. Its groups and subfolders move to its parent folder,
   or to the root for a top-level folder. The folder's own owner assignment is removed: groups without an owner of
   their own then inherit from the new parent. The confirmation shows how many groups and subfolders move, and the
   deletion is recorded in **Activity**.
+
+### Folder overview
+
+Clicking a folder or the root opens its overview:
+
+- the effective owner and where it comes from (the folder itself, an ancestor, or the fallback mailbox),
+- subfolders, groups (directly in the folder and in the whole subtree) and distinct members,
+- running and overdue reviews, open issues and the last completed review,
+- what needs attention: an owner who cannot receive reviews, folders without an owner, unowned groups and groups that
+  were read incompletely.
+
+The root shows the groups that are not assigned yet, with a link to select and move them from the group list.
+
+A folder's overview also lists **exceptions**: groups in the folder or its subfolders whose own owner differs from the
+owner they would inherit. Select some and use **Remove assignment** so they follow their folder again. Groups whose own
+owner is the same person they would inherit anyway are not exceptions; the overview counts them and removes those
+assignments in one step on request.
+
+### Change history
+
+Every directory synchronization records what changed: members added to or removed from a group, and groups that
+appeared or disappeared. The first successful synchronization of a source is the starting point and records nothing,
+and a group that was read incompletely records no member changes in that run. The history is kept for two years,
+independent of the general retention period.
+
+The latest changes appear on each group's page and on the folder overview (for the folder and its subfolders, or for
+all groups on the root). **All changes** opens the *Changes* tab under **Activity** with the matching filter, where you
+can search, filter by source, folder, type and date, and export the result as CSV.
+
+### When members change
+
+What Acre does with the changes a synchronization finds is set under **Settings → Schedule → Membership changes**
+for the whole installation, and can be overridden on a folder's overview (for its subfolders and groups) and on a
+group's page. A group follows its own setting, then the nearest folder that has one, then the installation's.
+
+| Setting | What happens |
+| --- | --- |
+| **Record only** (default) | The changes appear in the change history. Nothing is sent. |
+| **Mail to the owner** | At the mail times, the group's effective owner gets one summary of the changes in all their groups, with each group's description. Groups without an owner who can receive mail go to the fallback mailbox. |
+| **Start a review** | A review of the group starts, unless one is already running (it then follows the changes through its snapshot) or the group's schedule is paused. The owner sees which changes started it and approves or reports an issue. |
+
+Summaries go out at most twice a day, at local times you choose (07.00 and 13.00 by default, in the time zone of the
+global schedule). One summary lists at most 200 changes and says how many more there are. Each summary is recorded
+under **Activity**.
 
 ## Owners
 
@@ -72,7 +126,8 @@ Filter by name, mail or source, or show only owners with problems. The page also
 An owner's page lists every group they own with its folder, whether the assignment is direct or inherited (and from
 which folder), and the active review. Under **Hand over responsibilities** you move all their direct group
 assignments and folder assignments to another person in one step, for example when someone leaves the company.
-Groups that inherit through those folders follow automatically. **Remove all assignments** clears them instead.
+Groups that inherit through those folders follow automatically. **Remove all assignments** clears their group
+assignments instead; it is refused while they still own folders, because folder owners can only be handed over.
 
 ### Live owner checks
 

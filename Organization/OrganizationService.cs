@@ -16,42 +16,66 @@ public sealed class OrganizationService(AcreDb db, AuditLog audit, OwnershipMoni
     /// <summary>The most groups one bulk change may touch.</summary>
     public const int MaxBulk = 500;
 
-    public async Task<long> SaveFolderAsync(long? id, string? name, long? parentId, string actor, CancellationToken ct)
+    /// <summary>Creates a folder under <paramref name="parentId"/> (null: the root). Every new folder needs an owner.</summary>
+    public async Task<long> CreateFolderAsync(string? name, long? parentId, long? ownerId, string actor, CancellationToken ct)
+    {
+        name = FolderName(name);
+        if (ownerId is not { } owner)
+            throw new UserError("err.folder-owner-required");
+        await using var tx = await db.WriteAsync(ct);
+        if (parentId is { } parent && !await db.Folders.AnyAsync(f => f.Id == parent, ct))
+            throw new UserError("err.folder-parent");
+        if (!await IsEligibleOwnerAsync(owner, ct))
+            throw new UserError("err.owner-ineligible");
+        var folder = new Folder { Name = name, ParentId = parentId, OwnerId = owner };
+        db.Folders.Add(folder);
+        await db.SaveChangesAsync(ct);
+        audit.Record(actor, "folder.create", $"folder:{folder.Id}");
+        audit.Record(actor, "folder.owner.assign", $"folder:{folder.Id}");
+        // A new folder holds no groups yet, so nothing needs rerouting.
+        await CommitAsync(tx, false, ct);
+        return folder.Id;
+    }
+
+    /// <summary>Renames a folder.</summary>
+    public async Task<bool> RenameFolderAsync(long id, string? name, string actor, CancellationToken ct)
+    {
+        name = FolderName(name);
+        await using var tx = await db.WriteAsync(ct);
+        var folder = await db.Folders.FindAsync([id], ct) ?? throw new UserError("err.folder-missing");
+        if (folder.Name == name)
+            return false;
+        folder.Name = name;
+        audit.Record(actor, "folder.rename", $"folder:{folder.Id}");
+        await CommitAsync(tx, false, ct);
+        return true;
+    }
+
+    /// <summary>Moves a folder under another one (null: the root). Groups below it that inherit an owner are rerouted.</summary>
+    public async Task<bool> MoveFolderAsync(long id, long? parentId, string actor, CancellationToken ct)
+    {
+        await using var tx = await db.WriteAsync(ct);
+        var folders = await db.Folders.ToDictionaryAsync(f => f.Id, ct);
+        if (!folders.TryGetValue(id, out var folder))
+            throw new UserError("err.folder-missing");
+        if (parentId is { } parent && (!folders.ContainsKey(parent) || IsDescendantOrSelf(folders, parent, folder.Id)))
+            throw new UserError("err.folder-parent");
+        if (folder.ParentId == parentId)
+            return false;
+        folder.ParentId = parentId;
+        audit.Record(actor, "folder.move", $"folder:{folder.Id}");
+        await CommitAsync(tx, true, ct);
+        return true;
+    }
+
+    private static string FolderName(string? name)
     {
         name = string.IsNullOrWhiteSpace(name) ? null : name.Trim();
         if (name is null)
             throw new UserError("err.folder-name");
         if (name.Length > 200)
             throw new UserError("err.folder-name-length");
-        await using var tx = await db.WriteAsync(ct);
-        var folders = await db.Folders.ToDictionaryAsync(f => f.Id, ct);
-        Folder? folder = null;
-        if (id is { } key && !folders.TryGetValue(key, out folder))
-            throw new UserError("err.folder-missing");
-        if (parentId is { } parent && (!folders.ContainsKey(parent) || (folder is not null && IsDescendantOrSelf(folders, parent, folder.Id))))
-            throw new UserError("err.folder-parent");
-
-        if (folder is null)
-        {
-            folder = new Folder { Name = name, ParentId = parentId };
-            db.Folders.Add(folder);
-            await db.SaveChangesAsync(ct);
-            audit.Record(actor, "folder.create", $"folder:{folder.Id}");
-        }
-        else
-        {
-            if (folder.Name != name)
-                audit.Record(actor, "folder.rename", $"folder:{folder.Id}");
-            if (folder.ParentId != parentId)
-                audit.Record(actor, "folder.move", $"folder:{folder.Id}");
-            var moved = folder.ParentId != parentId;
-            folder.Name = name;
-            folder.ParentId = parentId;
-            await CommitAsync(tx, moved, ct);
-            return folder.Id;
-        }
-        await CommitAsync(tx, parentId is not null, ct);
-        return folder.Id;
+        return name;
     }
 
     /// <summary>
@@ -161,6 +185,9 @@ public sealed class OrganizationService(AcreDb db, AuditLog audit, OwnershipMoni
             throw new UserError("err.owner-ineligible");
         var groups = await db.GroupSettings.Where(g => g.OwnerId == fromId).ToListAsync(ct);
         var folders = await db.Folders.Where(f => f.OwnerId == fromId).ToListAsync(ct);
+        // Folder owners can be replaced, not removed.
+        if (toId is null && folders.Count > 0)
+            throw new UserError("err.folder-owner-reassign", folders.Count);
         foreach (var group in groups)
         {
             group.OwnerId = toId;
@@ -182,7 +209,10 @@ public sealed class OrganizationService(AcreDb db, AuditLog audit, OwnershipMoni
         var folder = await db.Folders.FindAsync([folderId], ct) ?? throw new UserError("err.folder-missing");
         if (folder.OwnerId == ownerId)
             return false;
-        if (ownerId is { } user && !await IsEligibleOwnerAsync(user, ct))
+        // An owner can be replaced, not removed: every folder that has one keeps one.
+        if (ownerId is null)
+            throw new UserError("err.folder-owner-required");
+        if (!await IsEligibleOwnerAsync(ownerId.Value, ct))
             throw new UserError("err.owner-ineligible");
         folder.OwnerId = ownerId;
         audit.Record(actor, ownerId is null ? "folder.owner.clear" : "folder.owner.assign", $"folder:{folderId}");
@@ -230,6 +260,82 @@ public sealed class OrganizationService(AcreDb db, AuditLog audit, OwnershipMoni
             setting.PauseReason = pauseReason;
             return Task.FromResult(true);
         }, ct);
+
+    public Task<bool> SetGroupChangePolicyAsync(long groupId, ChangePolicy? policy, string actor, CancellationToken ct) =>
+        policy is { } value && !Enum.IsDefined(value) ? throw new UserError("err.change-policy") : UpdateGroupAsync(groupId, setting =>
+        {
+            if (setting.ChangePolicy == policy)
+                return Task.FromResult(false);
+            setting.ChangePolicy = policy;
+            audit.Record(actor, "group.changes.policy", $"group:{groupId}");
+            return Task.FromResult(true);
+        }, ct);
+
+    /// <summary>Sets or clears the description owners see when they review the group.</summary>
+    public Task<bool> SetGroupDescriptionAsync(long groupId, string? description, string actor, CancellationToken ct)
+    {
+        description = string.IsNullOrWhiteSpace(description) ? null : description.Trim().ReplaceLineEndings("\n");
+        if (description?.Length > GroupDescription.MaxLength)
+            throw new UserError("err.description-length", GroupDescription.MaxLength);
+        return UpdateGroupAsync(groupId, setting =>
+        {
+            if (setting.Description == description)
+                return Task.FromResult(false);
+            setting.Description = description;
+            audit.Record(actor, description is null ? "group.description.clear" : "group.description.change", $"group:{groupId}");
+            return Task.FromResult(true);
+        }, ct);
+    }
+
+    /// <summary>Sets the schedule the folder's groups inherit, or clears it so they inherit from further up.</summary>
+    public async Task<bool> SetFolderScheduleAsync(long folderId, ScheduleRule? rule, string actor, CancellationToken ct)
+    {
+        if (rule is not null && Schedule.Validate(rule) is { } error)
+            throw new UserError(error);
+        await using var tx = await db.WriteAsync(ct);
+        var folder = await db.Folders.FindAsync([folderId], ct) ?? throw new UserError("err.folder-missing");
+        var json = rule is null ? null : ScheduleRule.Write(rule);
+        // jsonb stores the rule normalized, so compare rules, not text.
+        if (folder.ScheduleJson is null ? rule is null : rule is not null && ScheduleRule.Read(folder.ScheduleJson) == rule)
+            return false;
+        folder.ScheduleJson = json;
+        audit.Record(actor, json is null ? "folder.schedule.clear" : "folder.schedule.change", $"folder:{folderId}");
+        await CommitAsync(tx, true, ct);
+        return true;
+    }
+
+    public async Task<bool> SetFolderChangePolicyAsync(long folderId, ChangePolicy? policy, string actor, CancellationToken ct)
+    {
+        if (policy is { } value && !Enum.IsDefined(value))
+            throw new UserError("err.change-policy");
+        await using var tx = await db.WriteAsync(ct);
+        var folder = await db.Folders.FindAsync([folderId], ct) ?? throw new UserError("err.folder-missing");
+        if (folder.ChangePolicy == policy)
+            return false;
+        folder.ChangePolicy = policy;
+        audit.Record(actor, "folder.changes.policy", $"folder:{folderId}");
+        await CommitAsync(tx, false, ct);
+        return true;
+    }
+
+    /// <summary>The installation-wide change policy and the local times at which change summaries are mailed.</summary>
+    public async Task<bool> SetGlobalChangesAsync(ChangePolicy policy, string? times, string actor, CancellationToken ct)
+    {
+        if (!Enum.IsDefined(policy))
+            throw new UserError("err.change-policy");
+        var parsed = ChangeMail.Parse(times) ?? throw new UserError("err.change-times");
+        var value = ChangeMail.Write(parsed);
+        await using var tx = await db.WriteAsync(ct);
+        var settings = await db.Settings.SingleAsync(ct);
+        if (settings.ChangePolicy == policy && settings.ChangeMailTimes == value)
+            return false;
+        settings.ChangePolicy = policy;
+        settings.ChangeMailTimes = value;
+        audit.Record(actor, "changes.global.update", "organization");
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return true;
+    }
 
     public async Task<bool> SetGlobalScheduleAsync(ScheduleRule rule, string actor, CancellationToken ct)
     {

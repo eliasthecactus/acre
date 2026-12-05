@@ -28,6 +28,8 @@ public sealed class SettingsModel(AcreDb db, AdministrationService administratio
     public BrandForm Appearance { get; private set; } = null!;
     public DefaultsForm Defaults { get; private set; } = null!;
     public ScheduleInput Schedule { get; private set; } = null!;
+    public ChangePolicy ChangePolicy { get; private set; }
+    public TimeOnly?[] ChangeTimes { get; private set; } = [null, null];
     public MailInput Smtp { get; private set; } = null!;
     public bool RelayCredentialsConfigured { get; private set; }
     public DateTimeOffset? SmtpTestedAt { get; private set; }
@@ -57,6 +59,13 @@ public sealed class SettingsModel(AcreDb db, AdministrationService administratio
         if (!schedule.TryRule(out var rule, out var error))
             Error(error!);
         return SaveAsync(async () => await organization.SetGlobalScheduleAsync(rule!, Actor, ct) ? "notice.schedule-saved" : "notice.no-changes", ct);
+    }
+
+    public Task<IActionResult> OnPostChangesAsync(ChangePolicy changePolicy, TimeOnly? changeTime1, TimeOnly? changeTime2, CancellationToken ct)
+    {
+        var times = new[] { changeTime1, changeTime2 }.OfType<TimeOnly>().ToArray();
+        return SaveAsync(async () => await organization.SetGlobalChangesAsync(changePolicy, ChangeMail.Write(times), Actor, ct)
+            ? "notice.changes-saved" : "notice.no-changes", ct);
     }
 
     public Task<IActionResult> OnPostSmtpAsync(MailInput smtp, CancellationToken ct) =>
@@ -127,6 +136,9 @@ public sealed class SettingsModel(AcreDb db, AdministrationService administratio
             RetentionDays = settings.RetentionDays, Language = settings.Language
         };
         Schedule = ScheduleInput.From(ScheduleRule.Read(settings.ScheduleJson));
+        ChangePolicy = settings.ChangePolicy;
+        var changeTimes = ChangeMail.Parse(settings.ChangeMailTimes) ?? ChangeMail.Parse(ChangeMail.DefaultTimes)!;
+        ChangeTimes = [changeTimes[0], changeTimes.Length > 1 ? changeTimes[1] : null];
         Appearance = new BrandForm
         {
             Name = settings.BrandName, Color = settings.BrandColor, Base = settings.BrandBase, Font = settings.BrandFont,

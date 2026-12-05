@@ -19,10 +19,17 @@ reminder after 5 days.
 
 ## Overrides and pauses
 
+A group follows the first schedule it finds: its own, then the schedule of its folder or the nearest parent folder
+that has one, then the global schedule. The *Review schedule* card on a group's or folder's page says which one
+applies.
+
+On a folder's overview, **Use an own schedule for this folder** sets a schedule for every group in the folder and its
+subfolders, unless a subfolder or the group has its own.
+
 On a group's page, under *Review schedule*:
 
-- **Override the global schedule** gives the group its own rule with the same fields, for example quarterly reviews
-  for a low-risk group (*Every N days*, 91).
+- **Use an own schedule for this group** gives the group its own rule with the same fields, for example quarterly
+  reviews for a low-risk group (*Every N days*, 91).
 - **Pause scheduled reviews of this group** stops new scheduled occurrences. A reason is required and shown on the
   group. Manual reviews remain possible.
 

@@ -24,6 +24,8 @@ public sealed class ReviewModel(AcreDb db, ReviewService reviews) : AdminPage
     public SnapshotVersion[] Versions { get; private set; } = [];
     public Delivery[] Mail { get; private set; } = [];
     public ReviewPacket? Packet { get; private set; }
+    public string? Description { get; private set; }
+    public PortalChange[] Changes { get; private set; } = [];
     public bool Actionable => Review.State is ReviewState.Open or ReviewState.Blocked;
     /// <summary>Reviews routed to the fallback mailbox are decided here by an administrator.</summary>
     public bool AdminDecides => Review.State == ReviewState.Open;
@@ -106,6 +108,9 @@ public sealed class ReviewModel(AcreDb db, ReviewService reviews) : AdminPage
         GroupName = detail.Group;
         SourceName = detail.Source;
         Decision = await db.Decisions.AsNoTracking().SingleOrDefaultAsync(d => d.ReviewId == id, ct);
+        Description = await db.GroupSettings.AsNoTracking().Where(g => g.GroupId == Review.GroupId).Select(g => g.Description).SingleOrDefaultAsync(ct);
+        if (Review.ChangesFrom is { } changesFrom)
+            Changes = await reviews.ReviewChangesAsync(id, changesFrom, PortalChange.Limit, ct);
         Versions = await db.Snapshots.AsNoTracking().Where(s => s.ReviewId == id).OrderByDescending(s => s.Version)
             .Select(s => new SnapshotVersion(s.Version, s.CapturedAt)).ToArrayAsync(ct);
         var version = Version ?? Decision?.Version ?? Review.Version;

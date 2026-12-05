@@ -53,7 +53,7 @@ public sealed partial class ReviewService
             throw new UserError("err.group-unavailable");
         if (await ActiveAsync(groupId, ct) is not null)
             throw new UserError("err.review-active");
-        var rule = Rule(group.Setting, settings);
+        var rule = await RuleAsync(group.Setting, settings, ct);
         if (Schedule.Validate(rule) is { } error)
             throw new UserError(error);
         var review = await StartCoreAsync(group, settings, rule, null, actor, Freshness.Interactive, ct);
@@ -106,7 +106,7 @@ public sealed partial class ReviewService
                 throw new UserError("err.group-unavailable");
             if (await ActiveAsync(review.GroupId, ct) is not null)
                 throw new UserError("err.review-active");
-            var rule = Rule(group.Setting, settings);
+            var rule = await RuleAsync(group.Setting, settings, ct);
             if (Schedule.Validate(rule) is { } error)
                 throw new UserError(error);
             await StartCoreAsync(group, settings, rule, null, actor, Freshness.Interactive, ct);
@@ -137,6 +137,8 @@ public sealed partial class ReviewService
             }
         }
 
+        await HandleChangesAsync(ct);
+        db.ChangeTracker.Clear();
         await ReconcileActiveAsync(ct);
         db.ChangeTracker.Clear();
         await DirectoryAlertsAsync(ct);
@@ -206,7 +208,7 @@ public sealed partial class ReviewService
     private async Task<IReadOnlyCollection<long>> DueGroupsAsync(Settings settings, CancellationToken ct)
     {
         var now = time.GetUtcNow();
-        var global = ScheduleRule.Read(settings.ScheduleJson);
+        var folders = await db.Folders.AsNoTracking().ToDictionaryAsync(f => f.Id, ct);
         var candidates = await (from obj in db.Objects.AsNoTracking()
                                 join source in db.Sources.AsNoTracking() on obj.SourceId equals source.Id
                                 join config in db.GroupSettings.AsNoTracking() on obj.Id equals config.GroupId into configs
@@ -215,15 +217,16 @@ public sealed partial class ReviewService
                                     (config == null || config.PauseReason == null)
                                 orderby obj.Id
                                 select new { obj.Id, Rule = config == null ? null : config.ScheduleJson,
+                                    FolderId = config == null ? null : config.FolderId,
                                     Last = config == null ? null : config.LastScheduledAt }).ToArrayAsync(ct);
         var latest = new Dictionary<string, DateTimeOffset?>(StringComparer.Ordinal);
         var due = new List<long>();
         foreach (var candidate in candidates)
         {
-            var json = candidate.Rule ?? settings.ScheduleJson;
+            var json = candidate.Rule ?? FolderInheritance.Schedule(folders, candidate.FolderId).Json ?? settings.ScheduleJson;
             if (!latest.TryGetValue(json, out var occurrence))
             {
-                var rule = candidate.Rule is null ? global : ScheduleRule.Read(candidate.Rule);
+                var rule = ScheduleRule.Read(json);
                 occurrence = Schedule.Validate(rule, out var zone) is null ? Schedule.Latest(rule, zone, now) : null;
                 latest.Add(json, occurrence);
             }
@@ -255,7 +258,7 @@ public sealed partial class ReviewService
     {
         if (!group.Available || group.Setting?.PauseReason is not null)
             return false;
-        var rule = Rule(group.Setting, settings);
+        var rule = await RuleAsync(group.Setting, settings, ct);
         if (Schedule.Validate(rule, out var zone) is not null)
             return false;
         var now = time.GetUtcNow();
@@ -285,17 +288,18 @@ public sealed partial class ReviewService
     }
 
     private async Task<Review> StartCoreAsync(GroupContext group, Settings settings, ScheduleRule rule,
-        DateTimeOffset? occurrence, string actor, Freshness freshness, CancellationToken ct)
+        DateTimeOffset? occurrence, string actor, Freshness freshness, CancellationToken ct, DateTimeOffset? changesFrom = null)
     {
         var review = new Review
         {
             GroupId = group.Id, OccurrenceAt = occurrence, OpenedAt = time.GetUtcNow(), State = ReviewState.Blocked,
-            ReminderDays = rule.ReminderDays, ResponseDays = rule.ResponseDays
+            ReminderDays = rule.ReminderDays, ResponseDays = rule.ResponseDays, ChangesFrom = changesFrom
         };
         db.Reviews.Add(review);
         await db.SaveChangesAsync(ct);
         var opened = await ReconcileAsync(review, group, settings, freshness, ct);
-        audit.Record(actor, occurrence is null ? "review.start" : "review.schedule", Target(review.Id), opened ? "opened" : "blocked");
+        audit.Record(actor, changesFrom is not null ? "review.changes" : occurrence is null ? "review.start" : "review.schedule",
+            Target(review.Id), opened ? "opened" : "blocked");
         return review;
     }
 
@@ -462,7 +466,13 @@ public sealed partial class ReviewService
             await db.GroupSettings.FindAsync([groupId], ct));
     }
 
-    private static ScheduleRule Rule(GroupSetting? setting, Settings settings) => ScheduleRule.Read(setting?.ScheduleJson ?? settings.ScheduleJson);
+    private async Task<ScheduleRule> RuleAsync(GroupSetting? setting, Settings settings, CancellationToken ct)
+    {
+        if (setting?.ScheduleJson is { } own)
+            return ScheduleRule.Read(own);
+        var folders = await db.Folders.AsNoTracking().ToDictionaryAsync(f => f.Id, ct);
+        return ScheduleRule.Read(FolderInheritance.ScheduleJson(folders, setting, settings));
+    }
 
     private async Task CommitAsync(IDbContextTransaction tx, CancellationToken ct)
     {

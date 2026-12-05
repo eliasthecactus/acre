@@ -29,6 +29,27 @@
 }
 <div class="row g-4">
     <div class="col-lg-8">
+        @if (item.Description is { } description)
+        {
+            <div class="card mb-4">
+                <div class="card-body">
+                    <h2 class="card-title"><icon name="info-circle" class="me-1" /> @Ui.T("portal.description")</h2>
+                    <p class="text-pre mb-0">@description</p>
+                </div>
+            </div>
+        }
+        @if (item.ChangesFrom is not null)
+        {
+            <div class="card mb-4">
+                <div class="card-header">
+                    <div>
+                        <h2 class="card-title"><icon name="history" class="me-1" /> @Ui.T("portal.changes")</h2>
+                        <div class="card-subtitle">@Ui.T("portal.changes-hint")</div>
+                    </div>
+                </div>
+                <partial name="_ReviewChanges" model="group.Changes" />
+            </div>
+        }
         <div class="card">
             <div class="card-header">
                 <ul class="nav nav-tabs card-header-tabs" role="tablist">

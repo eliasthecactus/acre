@@ -1,0 +1,25 @@
+@model Acre.Reviews.PortalChange[]
+@if (Model.Length == 0)
+{
+    <div class="card-body text-secondary">@Ui.T("portal.changes-none")</div>
+}
+else
+{
+    <div class="list-group list-group-flush">
+        @foreach (var change in Model)
+        {
+            var added = change.Kind == ChangeKind.MemberAdded;
+            <div class="list-group-item d-flex align-items-center gap-2">
+                <span class="badge @(added ? "bg-green-lt" : "bg-red-lt")">@Ui.Enum(change.Kind)</span>
+                <span class="flex-fill text-truncate">
+                    @(change.MemberName ?? Ui.T("changes.member-unknown"))
+                    @if (change.MemberAddress is { } address)
+                    {
+                        <span class="text-secondary small">· @address</span>
+                    }
+                </span>
+                <span class="text-secondary small text-nowrap">@Ui.Time(change.At)</span>
+            </div>
+        }
+    </div>
+}

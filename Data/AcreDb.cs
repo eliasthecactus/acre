@@ -13,6 +13,7 @@ public sealed class AcreDb(DbContextOptions<AcreDb> options) : IdentityDbContext
     public DbSet<SyncRun> SyncRuns => Set<SyncRun>();
     public DbSet<DirectoryObject> Objects => Set<DirectoryObject>();
     public DbSet<MembershipEdge> Edges => Set<MembershipEdge>();
+    public DbSet<MembershipChange> Changes => Set<MembershipChange>();
     public DbSet<Folder> Folders => Set<Folder>();
     public DbSet<GroupSetting> GroupSettings => Set<GroupSetting>();
     public DbSet<Review> Reviews => Set<Review>();
@@ -63,6 +64,7 @@ public sealed class AcreDb(DbContextOptions<AcreDb> options) : IdentityDbContext
         settings.Property(x => x.BrandFont).HasMaxLength(16);
         settings.Property(x => x.BrandRadius).HasMaxLength(16);
         settings.Property(x => x.SupportEmail).HasMaxLength(320);
+        settings.Property(x => x.ChangeMailTimes).HasMaxLength(32).HasDefaultValue(ChangeMail.DefaultTimes);
         model.Entity<BrandAsset>().HasKey(x => x.Kind);
         model.Entity<BrandAsset>().Property(x => x.Kind).HasMaxLength(16);
         model.Entity<BrandAsset>().Property(x => x.ContentType).HasMaxLength(64);
@@ -83,7 +85,17 @@ public sealed class AcreDb(DbContextOptions<AcreDb> options) : IdentityDbContext
         edges.HasOne<DirectoryObject>().WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Restrict);
         edges.HasOne<DirectoryObject>().WithMany().HasForeignKey(x => x.MemberId).OnDelete(DeleteBehavior.Restrict);
 
+        var changes = model.Entity<MembershipChange>();
+        changes.ToTable("Changes");
+        changes.HasIndex(x => new { x.GroupId, x.At });
+        changes.HasIndex(x => x.At);
+        changes.HasIndex(x => x.HandledAt).HasFilter("\"HandledAt\" IS NULL").HasDatabaseName("IX_Changes_Unhandled");
+        changes.HasOne<DirectoryObject>().WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Restrict);
+        changes.HasOne<DirectoryObject>().WithMany().HasForeignKey(x => x.MemberId).OnDelete(DeleteBehavior.Restrict);
+        changes.HasOne<DirectorySource>().WithMany().HasForeignKey(x => x.SourceId).OnDelete(DeleteBehavior.Restrict);
+
         var folders = model.Entity<Folder>();
+        folders.Property(x => x.ScheduleJson).HasColumnType("jsonb");
         folders.HasOne<Folder>().WithMany().HasForeignKey(x => x.ParentId).OnDelete(DeleteBehavior.Restrict);
         folders.HasOne<DirectoryObject>().WithMany().HasForeignKey(x => x.OwnerId).OnDelete(DeleteBehavior.Restrict);
         var groups = model.Entity<GroupSetting>();
@@ -92,6 +104,7 @@ public sealed class AcreDb(DbContextOptions<AcreDb> options) : IdentityDbContext
         groups.HasOne<DirectoryObject>().WithMany().HasForeignKey(x => x.OwnerId).OnDelete(DeleteBehavior.Restrict);
         groups.HasOne<Folder>().WithMany().HasForeignKey(x => x.FolderId).OnDelete(DeleteBehavior.Restrict);
         groups.Property(x => x.ScheduleJson).HasColumnType("jsonb");
+        groups.Property(x => x.Description).HasMaxLength(GroupDescription.MaxLength);
 
         var reviews = model.Entity<Review>();
         reviews.HasOne<DirectoryObject>().WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Restrict);

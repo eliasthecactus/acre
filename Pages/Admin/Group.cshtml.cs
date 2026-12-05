@@ -18,11 +18,25 @@ public sealed class GroupModel(AcreDb db, OrganizationService organization, Revi
     public long? FolderId { get; private set; }
     public ScheduleInput Schedule { get; private set; } = null!;
     public Acre.Data.Review? ActiveReview { get; private set; }
+    public Acre.Administration.ChangeRow[] Changes { get; private set; } = [];
+    /// <summary>The folder whose schedule the group follows without its own, or null for the installation's.</summary>
+    public Folder? ScheduleFolder { get; private set; }
+    /// <summary>The change policy the group would inherit, and the folder it comes from (null: installation-wide).</summary>
+    public ChangePolicy InheritedPolicy { get; private set; }
+    public Folder? PolicyFolder { get; private set; }
+
+    public const int RecentChanges = 10;
 
     public Task<IActionResult> OnGetAsync(long id, CancellationToken ct) => ShowAsync(id, ct);
 
     public Task<IActionResult> OnPostOwnerAsync(long id, long? ownerId, CancellationToken ct) =>
         SaveAsync(id, () => organization.SetGroupOwnerAsync(id, ownerId, Actor, ct), ct);
+
+    public Task<IActionResult> OnPostDescriptionAsync(long id, string? description, CancellationToken ct) =>
+        SaveAsync(id, () => organization.SetGroupDescriptionAsync(id, description, Actor, ct), ct);
+
+    public Task<IActionResult> OnPostChangesAsync(long id, ChangePolicy? changePolicy, CancellationToken ct) =>
+        SaveAsync(id, () => organization.SetGroupChangePolicyAsync(id, changePolicy, Actor, ct), ct);
 
     public Task<IActionResult> OnPostPlacementAsync(long id, long? folderId, CancellationToken ct) =>
         SaveAsync(id, () => organization.MoveGroupAsync(id, folderId, Actor, ct), ct);
@@ -88,11 +102,19 @@ public sealed class GroupModel(AcreDb db, OrganizationService organization, Revi
         Organization = await Organization.LoadAsync(db, [ownerId], ct);
         Owner = Organization.Owner(ownerId, FolderId);
         Picker = new OwnerPicker(ownerId, ownerId is null ? null : Owner.User, await Organization.PickAsync(db, OwnerQuery, ct));
-        var global = await db.Settings.AsNoTracking().Select(s => s.ScheduleJson).SingleAsync(ct);
+        var settings = await db.Settings.AsNoTracking().SingleAsync(ct);
+        var folders = Organization.Folders.ToDictionary(f => f.Id);
+        var (inheritedSchedule, scheduleFolder) = FolderInheritance.Schedule(folders, FolderId);
+        ScheduleFolder = Organization.Folder(scheduleFolder);
         var schedule = row.Setting?.ScheduleJson;
-        Schedule = ScheduleInput.From(ScheduleRule.Read(schedule ?? global), schedule is not null, row.Setting?.PauseReason);
+        Schedule = ScheduleInput.From(ScheduleRule.Read(schedule ?? inheritedSchedule ?? settings.ScheduleJson), schedule is not null, row.Setting?.PauseReason);
+        var (inheritedPolicy, policyFolder) = FolderInheritance.Policy(folders, FolderId);
+        InheritedPolicy = inheritedPolicy ?? settings.ChangePolicy;
+        PolicyFolder = Organization.Folder(policyFolder);
         ActiveReview = await db.Reviews.AsNoTracking().SingleOrDefaultAsync(r => r.GroupId == id &&
             (r.State == ReviewState.Open || r.State == ReviewState.Blocked), ct);
+        Changes = await Acre.Administration.ChangeHistory.Newest(Acre.Administration.ChangeHistory.Query(db).Where(c => c.GroupId == id))
+            .Take(RecentChanges).ToArrayAsync(ct);
         return Page();
     }
 }

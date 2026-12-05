@@ -1,0 +1,292 @@
+using Acre.Audit;
+using Acre.Data;
+using Acre.Directory;
+using Acre.Infrastructure;
+using Acre.Localization;
+using Acre.Notifications;
+using Acre.Organization;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
+using Testcontainers.PostgreSql;
+using Xunit;
+
+namespace Acre.Tests;
+
+/// <summary>Folder rules (an owner on create, replace but never remove, no cycles) and the change history of directory syncs.</summary>
+public sealed class OrganizationTests : IAsyncLifetime
+{
+    private static readonly DateTimeOffset Start = new(2026, 12, 1, 10, 0, 0, TimeSpan.Zero);
+    private const string Actor = "admin:test";
+    private readonly PostgreSqlContainer postgres = new PostgreSqlBuilder("postgres:17-alpine").Build();
+    private readonly FakeTimeProvider clock = new(Start);
+    private readonly InventoryDirectory directory = new();
+    private ServiceProvider services = null!;
+
+    public async Task InitializeAsync()
+    {
+        await postgres.StartAsync();
+        var collection = new ServiceCollection();
+        collection.AddLogging();
+        collection.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
+        collection.AddDbContext<AcreDb>(o => o.UseNpgsql(postgres.GetConnectionString()));
+        collection.AddSingleton<TimeProvider>(clock);
+        collection.AddDataProtection().UseEphemeralDataProtectionProvider();
+        collection.AddSingleton<SecretBox>();
+        collection.AddSingleton<Text>();
+        collection.AddSingleton<MailTemplates>();
+        collection.AddSingleton<MailPolicy>();
+        collection.AddSingleton<WorkerSignal>();
+        collection.AddScoped<AuditLog>();
+        collection.AddScoped<AlertService>();
+        collection.AddScoped<OwnershipMonitor>();
+        collection.AddScoped<OrganizationService>();
+        collection.AddScoped(sp => new DirectoryService(sp.GetRequiredService<AcreDb>(), sp.GetRequiredService<AlertService>(),
+            sp.GetRequiredService<AuditLog>(), sp.GetRequiredService<SecretBox>(), sp.GetRequiredService<WorkerSignal>(), clock, [directory]));
+        services = collection.BuildServiceProvider();
+        await using var scope = services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<AcreDb>().Database.MigrateAsync();
+    }
+
+    public async Task DisposeAsync()
+    {
+        await services.DisposeAsync();
+        await postgres.DisposeAsync();
+    }
+
+    [DatabaseFact]
+    public async Task Folders_need_an_owner_that_can_be_replaced_but_not_removed()
+    {
+        var (alice, bob) = await SeedPeopleAsync();
+        await using var scope = services.CreateAsyncScope();
+        var organization = scope.ServiceProvider.GetRequiredService<OrganizationService>();
+
+        var missing = await Assert.ThrowsAsync<UserError>(() => organization.CreateFolderAsync("IT", null, null, Actor, default));
+        Assert.Equal("err.folder-owner-required", missing.Text.Key);
+        var it = await organization.CreateFolderAsync(" IT ", null, alice, Actor, default);
+        var apps = await organization.CreateFolderAsync("Apps", it, alice, Actor, default);
+        var db = scope.ServiceProvider.GetRequiredService<AcreDb>();
+        Assert.Equal("IT", (await db.Folders.AsNoTracking().SingleAsync(f => f.Id == it)).Name);
+
+        var cleared = await Assert.ThrowsAsync<UserError>(() => organization.SetFolderOwnerAsync(it, null, Actor, default));
+        Assert.Equal("err.folder-owner-required", cleared.Text.Key);
+        Assert.True(await organization.SetFolderOwnerAsync(it, bob, Actor, default));
+
+        // Handing over is allowed, clearing every assignment of a folder owner is not.
+        var reassign = await Assert.ThrowsAsync<UserError>(() => organization.ReassignOwnerAsync(alice, null, Actor, default));
+        Assert.Equal("err.folder-owner-reassign", reassign.Text.Key);
+        Assert.Equal((0, 1), await organization.ReassignOwnerAsync(alice, bob, Actor, default));
+
+        // A folder cannot move into its own subtree; moving to the root and back works.
+        var cycle = await Assert.ThrowsAsync<UserError>(() => organization.MoveFolderAsync(it, apps, Actor, default));
+        Assert.Equal("err.folder-parent", cycle.Text.Key);
+        Assert.True(await organization.MoveFolderAsync(apps, null, Actor, default));
+        Assert.False(await organization.MoveFolderAsync(apps, null, Actor, default));
+        Assert.True(await organization.MoveFolderAsync(it, apps, Actor, default));
+        Assert.True(await organization.RenameFolderAsync(it, "Informatik", Actor, default));
+        Assert.False(await organization.RenameFolderAsync(it, "Informatik ", Actor, default));
+    }
+
+    [DatabaseFact]
+    public async Task Syncs_record_membership_changes_after_the_baseline()
+    {
+        var source = await SeedSourceAsync();
+
+        // The first sync is the baseline.
+        directory.Next = Inventory(("g1", ["u1"]), ("g2", ["u1", "u2"]), ("g3", ["u2"]));
+        await SyncAsync(source);
+        Assert.Equal(0, await CountAsync(db => db.Changes.CountAsync()));
+        Assert.Equal(4, await CountAsync(db => db.Edges.CountAsync()));
+
+        // g1 gains u2, g2 loses u2, g3 is read incompletely, g4 is new with a member.
+        clock.Advance(TimeSpan.FromHours(1));
+        var second = Inventory(("g1", ["u1", "u2"]), ("g2", ["u1"]), ("g3", []), ("g4", ["u1"]));
+        second.Groups["g3"].Incomplete("dir.test-timeout");
+        directory.Next = second;
+        await SyncAsync(source);
+        var changes = await ChangesAsync();
+        Assert.Equal(
+            new[] { ("g1", "u2", ChangeKind.MemberAdded), ("g2", "u2", ChangeKind.MemberRemoved), ("g4", (string?)null, ChangeKind.GroupAdded) },
+            changes.Select(c => (c.Group, c.Member, c.Kind)).Order().ToArray());
+        Assert.All(changes, c => Assert.Equal(Start.AddHours(1), c.At));
+
+        // g1 disappears and comes back later; g4 loses its member.
+        clock.Advance(TimeSpan.FromHours(1));
+        directory.Next = Inventory(("g2", ["u1"]), ("g3", ["u2"]), ("g4", []));
+        await SyncAsync(source);
+        clock.Advance(TimeSpan.FromHours(1));
+        directory.Next = Inventory(("g1", ["u1", "u2"]), ("g2", ["u1"]), ("g3", ["u2"]), ("g4", []));
+        await SyncAsync(source);
+        var later = (await ChangesAsync()).Where(c => c.At > Start.AddHours(1)).Select(c => (c.Group, c.Member, c.Kind)).Order().ToArray();
+        Assert.Equal(
+            new[] { ("g1", (string?)null, ChangeKind.GroupAdded), ("g1", null, ChangeKind.GroupRemoved), ("g4", "u1", ChangeKind.MemberRemoved) },
+            later);
+
+        // The history query resolves names and filters by the folder a group is in now.
+        await WithDbAsync(async db =>
+        {
+            var folder = new Folder { Name = "Apps" };
+            db.Folders.Add(folder);
+            await db.SaveChangesAsync();
+            var g4 = await db.Objects.SingleAsync(o => o.ExternalId == "g4");
+            db.GroupSettings.Add(new GroupSetting { GroupId = g4.Id, FolderId = folder.Id });
+            await db.SaveChangesAsync();
+            var all = await Acre.Administration.ChangeHistory.Newest(Acre.Administration.ChangeHistory.Query(db)).ToArrayAsync();
+            Assert.Equal(6, all.Length);
+            Assert.Equal(ChangeKind.GroupAdded, all[0].Kind);
+            var removed = all.Single(c => c.Kind == ChangeKind.MemberRemoved && c.GroupName == "G4");
+            Assert.Equal(("U1", "u1@example.test", ObjectKind.User, "corp"), (removed.MemberName, removed.MemberAddress, removed.MemberKind, removed.Source));
+            var inFolder = await Acre.Administration.ChangeHistory.InFolders(Acre.Administration.ChangeHistory.Query(db), [folder.Id]).ToArrayAsync();
+            Assert.Equal(new[] { ChangeKind.MemberRemoved, ChangeKind.GroupAdded }, inFolder.Select(c => c.Kind).Order().ToArray());
+            Assert.All(inFolder, c => Assert.Equal(folder.Id, c.FolderId));
+        });
+    }
+
+    private static DirectoryInventory Inventory(params (string Group, string[] Members)[] groups)
+    {
+        var inventory = new DirectoryInventory();
+        inventory.EnumeratedKinds.Add(ObjectKind.User);
+        inventory.EnumeratedKinds.Add(ObjectKind.Group);
+        foreach (var user in new[] { "u1", "u2" })
+            inventory.Observe(new ObservedObject(user, ObjectKind.User, user.ToUpperInvariant(), $"{user}@example.test", true, true));
+        foreach (var (group, members) in groups)
+        {
+            inventory.Observe(new ObservedObject(group, ObjectKind.Group, group.ToUpperInvariant(), HasMetadata: true));
+            var membership = new GroupMembership();
+            membership.Members.UnionWith(members);
+            inventory.Groups[group] = membership;
+        }
+        return inventory;
+    }
+
+    [DatabaseFact]
+    public async Task Groups_inherit_schedule_and_change_policy_from_the_nearest_folder_and_keep_a_description()
+    {
+        var (alice, _) = await SeedPeopleAsync();
+        long groupId = 0;
+        await WithDbAsync(async db =>
+        {
+            var source = await db.Sources.FirstAsync();
+            var group = new DirectoryObject { SourceId = source.Id, ExternalId = "g", Kind = ObjectKind.Group, Name = "Group" };
+            db.Objects.Add(group);
+            await db.SaveChangesAsync();
+            groupId = group.Id;
+        });
+        await using var scope = services.CreateAsyncScope();
+        var organization = scope.ServiceProvider.GetRequiredService<OrganizationService>();
+        var db = scope.ServiceProvider.GetRequiredService<AcreDb>();
+        var it = await organization.CreateFolderAsync("IT", null, alice, Actor, default);
+        var apps = await organization.CreateFolderAsync("Apps", it, alice, Actor, default);
+        Assert.True(await organization.MoveGroupAsync(groupId, apps, Actor, default));
+
+        var monthly = new ScheduleRule(Recurrence.Monthly, new DateOnly(2026, 1, 1), new TimeOnly(8, 0), "UTC", 1, 1, 14, 7);
+        Assert.True(await organization.SetFolderScheduleAsync(it, monthly, Actor, default));
+        Assert.True(await organization.SetFolderChangePolicyAsync(it, ChangePolicy.Mail, Actor, default));
+        Assert.False(await organization.SetFolderChangePolicyAsync(it, ChangePolicy.Mail, Actor, default));
+
+        async Task<(string? Schedule, long? From, ChangePolicy Policy)> EffectiveAsync()
+        {
+            db.ChangeTracker.Clear();
+            var folders = await db.Folders.AsNoTracking().ToDictionaryAsync(f => f.Id);
+            var setting = await db.GroupSettings.AsNoTracking().SingleAsync(g => g.GroupId == groupId);
+            var (schedule, from) = FolderInheritance.Schedule(folders, setting.FolderId);
+            return (schedule, from, FolderInheritance.ChangePolicy(folders, setting.ChangePolicy, setting.FolderId, ChangePolicy.Record));
+        }
+        // Apps sets nothing, so the group follows IT.
+        var inherited = await EffectiveAsync();
+        Assert.Equal((monthly, it, ChangePolicy.Mail), (ScheduleRule.Read(inherited.Schedule!), inherited.From, inherited.Policy));
+        Assert.False(await organization.SetFolderScheduleAsync(it, monthly, Actor, default));
+        // The nearer folder wins, and the group's own policy wins over every folder.
+        Assert.True(await organization.SetFolderChangePolicyAsync(apps, ChangePolicy.Record, Actor, default));
+        Assert.Equal(ChangePolicy.Record, (await EffectiveAsync()).Policy);
+        Assert.True(await organization.SetGroupChangePolicyAsync(groupId, ChangePolicy.Review, Actor, default));
+        Assert.Equal(ChangePolicy.Review, (await EffectiveAsync()).Policy);
+        Assert.True(await organization.SetFolderScheduleAsync(it, null, Actor, default));
+        Assert.Equal((null, null), ((await EffectiveAsync()).Schedule, (await EffectiveAsync()).From));
+        await Assert.ThrowsAsync<UserError>(() => organization.SetGroupChangePolicyAsync(groupId, (ChangePolicy)42, Actor, default));
+
+        // The description is trimmed, bounded and removed when empty.
+        Assert.True(await organization.SetGroupDescriptionAsync(groupId, "  Shared drive S:\r\nFinance  ", Actor, default));
+        Assert.Equal("Shared drive S:\nFinance", await db.GroupSettings.AsNoTracking().Where(g => g.GroupId == groupId).Select(g => g.Description).SingleAsync());
+        var tooLong = await Assert.ThrowsAsync<UserError>(() => organization.SetGroupDescriptionAsync(groupId, new string('x', GroupDescription.MaxLength + 1), Actor, default));
+        Assert.Equal("err.description-length", tooLong.Text.Key);
+        Assert.True(await organization.SetGroupDescriptionAsync(groupId, "   ", Actor, default));
+        Assert.Null(await db.GroupSettings.AsNoTracking().Where(g => g.GroupId == groupId).Select(g => g.Description).SingleAsync());
+        Assert.Equal(2, await db.Audit.CountAsync(a => a.Action.StartsWith("group.description.")));
+    }
+
+    private async Task<long> SeedSourceAsync()
+    {
+        long id = 0;
+        await WithDbAsync(async db =>
+        {
+            var source = new DirectorySource { Kind = DirectoryKind.AdDs, Name = "corp", Host = "dc.test", Enabled = true, ConnectionTestedAt = Start };
+            db.Sources.Add(source);
+            await db.SaveChangesAsync();
+            id = source.Id;
+        });
+        return id;
+    }
+
+    private async Task<(long Alice, long Bob)> SeedPeopleAsync()
+    {
+        (long, long) ids = default;
+        await WithDbAsync(async db =>
+        {
+            var source = new DirectorySource { Kind = DirectoryKind.AdDs, Name = "corp", Host = "dc.test", Enabled = true, LastSuccessAt = Start };
+            db.Sources.Add(source);
+            await db.SaveChangesAsync();
+            DirectoryObject User(string id) => new()
+            {
+                SourceId = source.Id, ExternalId = id, Kind = ObjectKind.User, Name = id, Address = $"{id}@example.test", Enabled = true
+            };
+            var alice = User("alice");
+            var bob = User("bob");
+            db.Objects.AddRange(alice, bob);
+            await db.SaveChangesAsync();
+            ids = (alice.Id, bob.Id);
+        });
+        return ids;
+    }
+
+    private async Task SyncAsync(long sourceId)
+    {
+        await WithDbAsync(db => db.Sources.Where(s => s.Id == sourceId).ExecuteUpdateAsync(u => u.SetProperty(s => s.SyncRequestedAt, clock.GetUtcNow())));
+        await using var scope = services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<DirectoryService>().RunDueAsync(default);
+    }
+
+    private async Task<(string Group, string? Member, ChangeKind Kind, DateTimeOffset At)[]> ChangesAsync()
+    {
+        await using var scope = services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AcreDb>();
+        var names = await db.Objects.AsNoTracking().ToDictionaryAsync(o => o.Id, o => o.ExternalId);
+        var changes = await db.Changes.AsNoTracking().ToArrayAsync();
+        return changes.Select(c => (names[c.GroupId], c.MemberId is { } m ? names[m] : null, c.Kind, c.At)).ToArray();
+    }
+
+    private async Task WithDbAsync(Func<AcreDb, Task> act)
+    {
+        await using var scope = services.CreateAsyncScope();
+        await act(scope.ServiceProvider.GetRequiredService<AcreDb>());
+    }
+
+    private async Task<T> CountAsync<T>(Func<AcreDb, Task<T>> read)
+    {
+        await using var scope = services.CreateAsyncScope();
+        return await read(scope.ServiceProvider.GetRequiredService<AcreDb>());
+    }
+
+    /// <summary>A directory that returns the next prepared inventory.</summary>
+    private sealed class InventoryDirectory : IDirectoryConnector
+    {
+        public DirectoryInventory Next { get; set; } = new();
+        public DirectoryKind Kind => DirectoryKind.AdDs;
+        public Task TestAsync(DirectorySource source, CancellationToken ct) => Task.CompletedTask;
+        public Task<DirectoryInventory> ReadAsync(DirectorySource source, CancellationToken ct) => Task.FromResult(Next);
+        public Task<OwnerLookup> LookupOwnerAsync(DirectorySource source, string externalId, CancellationToken ct) =>
+            Task.FromResult(new OwnerLookup(OwnerStatus.Enabled, $"{externalId}@example.test"));
+    }
+}

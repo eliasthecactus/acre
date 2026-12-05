@@ -22,6 +22,17 @@ public sealed record PacketMailContent(PacketMailKind Kind, bool Fallback, int C
 }
 
 /// <summary>A participant's decision about a pending job, made with the write lock held.</summary>
+/// <summary>One group in a change summary, with its member changes since the last summary.</summary>
+public sealed record ChangeMailGroup(string Name, string Source, string? Description, IReadOnlyList<ChangeMailLine> Lines);
+public sealed record ChangeMailLine(ChangeKind Kind, string Member);
+
+/// <summary>What a change summary job lists; the change ids are read again when the mail is sent.</summary>
+public sealed record ChangeMailPayload(string To, bool Fallback, long[] Ids, int Total)
+{
+    /// <summary>The changes listed in one mail; a mail for more names only how many were left out.</summary>
+    public const int ListLimit = 200;
+}
+
 public abstract record Preparation
 {
     public sealed record Send(string To, string Language, PacketMailContent Content, string? Payload = null) : Preparation;
@@ -183,6 +194,57 @@ public sealed class MailTemplates(Text text)
             ? text.Format(f, "mail.digest.subject-one", text.Render(f, alerts[0].Message), brand.Name)
             : text.Format(f, "mail.digest.subject", alerts.Count, brand.Name);
         subject = Truncate(subject);
+        return new MailMessageText(subject, string.Join('\n', lines), html.Render(subject, null, Support(f, brand)), brand.Logo);
+    }
+
+    /// <summary>The summary of membership changes for one owner, or for the fallback mailbox when groups have no usable owner.</summary>
+    public MailMessageText Changes(IReadOnlyList<ChangeMailGroup> groups, bool fallback, int total, string baseUrl, Formatting f, MailBrand? brand = null)
+    {
+        brand ??= MailBrand.Default;
+        var subject = Truncate(text.Format(f, fallback ? "mail.changes.fallback-subject" : "mail.changes.subject", groups.Count, brand.Name));
+        var intro = text.Format(f, fallback ? "mail.changes.fallback-intro" : "mail.changes.intro", groups.Count, total);
+        var lines = new List<string> { intro, "" };
+        var html = new MailHtml(brand, f.Language);
+        html.Heading(subject);
+        html.Paragraph(intro);
+        var listed = 0;
+        foreach (var group in groups)
+        {
+            var title = text.Format(f, "mail.packet.group", group.Name, group.Source);
+            lines.Add(title);
+            html.Paragraph(title);
+            if (group.Description is { } description)
+            {
+                foreach (var line in description.Split('\n'))
+                    lines.Add("  " + line);
+                html.Small(description);
+            }
+            var entries = group.Lines.Select(l => text.Format(f, "mail.changes." + l.Kind, l.Member)).ToList();
+            listed += entries.Count;
+            lines.AddRange(entries.Select(e => "- " + e));
+            lines.Add("");
+            html.Facts(entries);
+        }
+        if (total > listed)
+        {
+            var more = text.Format(f, "mail.changes.more", total - listed);
+            lines.Add(more);
+            lines.Add("");
+            html.Small(more);
+        }
+        if (fallback)
+        {
+            var url = baseUrl + "/Admin/Operations?tab=changes";
+            lines.Add(text.Format(f, "mail.changes.history"));
+            lines.Add(url);
+            html.Button(text.Format(f, "mail.changes.button"), url);
+        }
+        else
+        {
+            var hint = text.Format(f, "mail.changes.hint");
+            lines.Add(hint);
+            html.Paragraph(hint);
+        }
         return new MailMessageText(subject, string.Join('\n', lines), html.Render(subject, null, Support(f, brand)), brand.Logo);
     }
 

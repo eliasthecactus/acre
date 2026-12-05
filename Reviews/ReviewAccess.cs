@@ -17,7 +17,8 @@ internal enum PortalStatus { Invalid, Fallback, Ready, Done }
 
 /// <summary>One group in the owner portal, with what changed since its last approved review.</summary>
 internal sealed record PortalItem(long ReviewId, int Version, string GroupName, string SourceName, ReviewState State,
-    int Direct, int Effective, int? Added, int? Removed, SnapshotMember[] Preview, DateTimeOffset? Deadline)
+    int Direct, int Effective, int? Added, int? Removed, SnapshotMember[] Preview, DateTimeOffset? Deadline,
+    string? Description = null, DateTimeOffset? ChangesFrom = null)
 {
     public const int PreviewSize = 15;
     public bool Decidable => State == ReviewState.Open;
@@ -29,7 +30,13 @@ internal sealed record PortalView(PortalStatus Status, PortalItem[] Items, DateT
     public int Decided => Items.Count(i => i.State is ReviewState.Approved or ReviewState.IssueReported);
 }
 
-internal sealed record PortalGroup(PortalItem Item, SnapshotData Snapshot, DateTimeOffset CapturedAt);
+internal sealed record PortalGroup(PortalItem Item, SnapshotData Snapshot, DateTimeOffset CapturedAt, PortalChange[] Changes);
+
+/// <summary>A membership change that started a change review, as the owner sees it.</summary>
+public sealed record PortalChange(DateTimeOffset At, ChangeKind Kind, string? MemberName, string? MemberAddress, ObjectKind? MemberKind)
+{
+    public const int Limit = 200;
+}
 
 public sealed partial class ReviewService
 {
@@ -105,7 +112,25 @@ public sealed partial class ReviewService
             return null;
         var snapshot = await db.Snapshots.AsNoTracking().Where(s => s.ReviewId == reviewId && s.Version == item.Version)
             .Select(s => new { s.DataJson, s.CapturedAt }).SingleOrDefaultAsync(ct);
-        return snapshot is null ? null : new PortalGroup(item, SnapshotData.Read(snapshot.DataJson), snapshot.CapturedAt);
+        if (snapshot is null)
+            return null;
+        var changes = item.ChangesFrom is { } from ? await ReviewChangesAsync(reviewId, from, PortalChange.Limit, ct) : [];
+        return new PortalGroup(item, SnapshotData.Read(snapshot.DataJson), snapshot.CapturedAt, changes);
+    }
+
+    /// <summary>The member changes of a change review's group since the first change that started it.</summary>
+    internal async Task<PortalChange[]> ReviewChangesAsync(long reviewId, DateTimeOffset since, int limit, CancellationToken ct)
+    {
+        var groupId = await db.Reviews.AsNoTracking().Where(r => r.Id == reviewId).Select(r => r.GroupId).SingleAsync(ct);
+        return await (from change in db.Changes.AsNoTracking()
+                      join member in db.Objects.AsNoTracking() on change.MemberId equals (long?)member.Id into members
+                      from member in members.DefaultIfEmpty()
+                      where change.GroupId == groupId && change.At >= since &&
+                          (change.Kind == ChangeKind.MemberAdded || change.Kind == ChangeKind.MemberRemoved)
+                      orderby change.At descending, change.Id descending
+                      select new PortalChange(change.At, change.Kind, member == null ? null : member.Name,
+                          member == null ? null : member.Address, member == null ? null : (ObjectKind?)member.Kind))
+            .Take(limit).ToArrayAsync(ct);
     }
 
     /// <summary>
@@ -156,9 +181,12 @@ public sealed partial class ReviewService
     {
         var rows = await (from review in db.Reviews.AsNoTracking()
                           join snapshot in db.Snapshots.AsNoTracking() on new { ReviewId = review.Id, review.Version } equals new { snapshot.ReviewId, snapshot.Version }
+                          join config in db.GroupSettings.AsNoTracking() on review.GroupId equals config.GroupId into configs
+                          from config in configs.DefaultIfEmpty()
                           where review.PacketId == packetId && (reviewId == null || review.Id == reviewId) && review.State != ReviewState.Expired &&
                               review.State != ReviewState.Cancelled
-                          select new { review.Id, review.GroupId, review.Version, review.State, review.Deadline, snapshot.DataJson })
+                          select new { review.Id, review.GroupId, review.Version, review.State, review.Deadline, snapshot.DataJson,
+                              Description = config == null ? null : config.Description, review.ChangesFrom })
             .ToArrayAsync(ct);
         var groups = rows.Select(r => r.GroupId).Distinct().ToArray();
         // The members each group had when it was last approved, for the change counts.
@@ -181,7 +209,7 @@ public sealed partial class ReviewService
                     removed = before.Count(id => !now.Contains(id));
                 }
                 return new PortalItem(r.Id, r.Version, data.GroupName, data.SourceName, r.State, data.Direct.Length, data.Effective.Length,
-                    added, removed, preview ? data.Direct.Take(PortalItem.PreviewSize).ToArray() : [], r.Deadline);
+                    added, removed, preview ? data.Direct.Take(PortalItem.PreviewSize).ToArray() : [], r.Deadline, r.Description, r.ChangesFrom);
             })
             .OrderBy(i => i.State is ReviewState.Open or ReviewState.Blocked ? 0 : 1)
             .ThenBy(i => i.GroupName, StringComparer.CurrentCultureIgnoreCase).ThenBy(i => i.ReviewId).ToArray();

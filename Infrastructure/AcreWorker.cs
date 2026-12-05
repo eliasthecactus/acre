@@ -125,6 +125,9 @@ public sealed class AcreWorker(IServiceScopeFactory scopes, WorkerPulse pulse, W
             await db.Audit.Where(a => a.At < cutoff).ExecuteDeleteAsync(ct);
             await db.SyncRuns.Where(r => r.CompletedAt < cutoff).ExecuteDeleteAsync(ct);
         }
+        // The change history has its own, fixed retention.
+        var changesCutoff = time.GetUtcNow().AddYears(-2);
+        await db.Changes.Where(c => c.At < changesCutoff).ExecuteDeleteAsync(ct);
         await tx.CommitAsync(ct);
     }
 }

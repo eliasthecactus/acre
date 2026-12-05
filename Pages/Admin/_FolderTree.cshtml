@@ -4,12 +4,25 @@
     <ul>
         @foreach (var child in Model.Children[Model.ParentId])
         {
+            var path = Model.Organization.Path(child.Id, Ui);
+            var inherited = Model.Organization.Owner(null, child.Id);
             <li>
-                <a class="folder-link" asp-page="Folders" asp-route-id="@child.Id" aria-current="@(child.Id == Model.SelectedId ? "page" : null)">
-                    <icon name="folder" class="icon-sm" />
-                    <span class="flex-fill text-truncate">@child.Name</span>
-                    <span class="badge bg-secondary-lt" title="@Ui.T("folders.direct-groups", Model.Counts.GetValueOrDefault(child.Id))">@Ui.Number(Model.Counts.GetValueOrDefault(child.Id))</span>
-                </a>
+                <div class="folder-node">
+                    <a class="folder-link" asp-page="Folders" asp-route-id="@child.Id" aria-current="@(child.Id == Model.SelectedId ? "page" : null)"
+                       draggable="true" data-folder-id="@child.Id" data-folder-path="@path">
+                        <icon name="folder" class="icon-sm" />
+                        <span class="flex-fill text-truncate">@child.Name</span>
+                        @if (child.OwnerId is null)
+                        {
+                            <span class="text-warning" title="@Ui.T("folders.no-owner")"><icon name="alert-triangle" class="icon-sm" /></span>
+                        }
+                        <span class="badge bg-secondary-lt" title="@Ui.T("folders.direct-groups", Model.Counts.GetValueOrDefault(child.Id))">@Ui.Number(Model.Counts.GetValueOrDefault(child.Id))</span>
+                    </a>
+                    <a class="folder-add btn btn-ghost-secondary btn-icon btn-sm" asp-page="Folders" asp-all-route-data="@Model.Route(child.Id)"
+                       data-bs-toggle="modal" data-bs-target="#create-folder" data-parent-id="@child.Id" data-parent-path="@path"
+                       data-owner-id="@inherited.UserId" data-owner-label="@inherited.User?.Label(Ui)"
+                       title="@Ui.T("folders.add-in", path)" aria-label="@Ui.T("folders.add-in", path)"><icon name="plus" class="icon-sm" /></a>
+                </div>
                 <partial name="_FolderTree" model="@(Model with { ParentId = child.Id })" />
             </li>
         }

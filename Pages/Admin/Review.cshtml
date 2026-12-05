@@ -23,7 +23,7 @@
             <div class="card-body">
                 <div class="datagrid datagrid-1">
                     <div class="datagrid-item"><div class="datagrid-title">@Ui.T("review.opened")</div><div class="datagrid-content">@Ui.Time(review.OpenedAt)</div></div>
-                    <div class="datagrid-item"><div class="datagrid-title">@Ui.T("review.occurrence")</div><div class="datagrid-content">@Ui.Time(review.OccurrenceAt, "review.manual")</div></div>
+                    <div class="datagrid-item"><div class="datagrid-title">@Ui.T(review.ChangesFrom is null ? "review.occurrence" : "review.trigger")</div><div class="datagrid-content">@(review.ChangesFrom is { } changesFrom ? Ui.T("review.by-changes", Ui.Time(changesFrom)) : Ui.Time(review.OccurrenceAt, "review.manual"))</div></div>
                     <div class="datagrid-item"><div class="datagrid-title">@Ui.T("review.deadline")</div><div class="datagrid-content">@Ui.Time(review.Deadline, "review.not-started")</div></div>
                     <div class="datagrid-item">
                         <div class="datagrid-title">@Ui.T("review.routed-to")</div>
@@ -60,6 +60,13 @@
                     }
                 </div>
             </div>
+            @if (Model.Description is { } description)
+            {
+                <div class="card-body border-top">
+                    <div class="datagrid-title">@Ui.T("group.description")</div>
+                    <div class="text-pre">@description</div>
+                </div>
+            }
             @if (Model.Actionable)
             {
                 <div class="card-footer">
@@ -179,6 +186,18 @@
                         </form>
                     }
                 </div>
+            </div>
+        }
+        @if (review.ChangesFrom is not null)
+        {
+            <div class="card mb-3">
+                <div class="card-header">
+                    <div>
+                        <h2 class="card-title"><icon name="history" class="me-1" /> @Ui.T("portal.changes")</h2>
+                        <div class="card-subtitle">@Ui.T("review.changes-hint")</div>
+                    </div>
+                </div>
+                <partial name="_ReviewChanges" model="Model.Changes" />
             </div>
         }
         <div class="card">

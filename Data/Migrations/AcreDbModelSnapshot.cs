@@ -335,6 +335,9 @@ namespace Acre.Data.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
 
+                    b.Property<int?>("ChangePolicy")
+                        .HasColumnType("integer");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasColumnType("text");
@@ -344,6 +347,9 @@ namespace Acre.Data.Migrations
 
                     b.Property<long?>("ParentId")
                         .HasColumnType("bigint");
+
+                    b.Property<string>("ScheduleJson")
+                        .HasColumnType("jsonb");
 
                     b.HasKey("Id");
 
@@ -358,6 +364,13 @@ namespace Acre.Data.Migrations
                 {
                     b.Property<long>("GroupId")
                         .HasColumnType("bigint");
+
+                    b.Property<int?>("ChangePolicy")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
 
                     b.Property<long?>("FolderId")
                         .HasColumnType("bigint");
@@ -427,6 +440,49 @@ namespace Acre.Data.Migrations
                     b.HasIndex("ReviewId", "Version");
 
                     b.ToTable("Invitations");
+                });
+
+            modelBuilder.Entity("Acre.Data.MembershipChange", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("GroupId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset?>("HandledAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("integer");
+
+                    b.Property<long?>("MemberId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("SourceId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("At");
+
+                    b.HasIndex("HandledAt")
+                        .HasDatabaseName("IX_Changes_Unhandled")
+                        .HasFilter("\"HandledAt\" IS NULL");
+
+                    b.HasIndex("MemberId");
+
+                    b.HasIndex("SourceId");
+
+                    b.HasIndex("GroupId", "At");
+
+                    b.ToTable("Changes", (string)null);
                 });
 
             modelBuilder.Entity("Acre.Data.MembershipEdge", b =>
@@ -603,6 +659,9 @@ namespace Acre.Data.Migrations
                     b.Property<DateTimeOffset?>("AnnouncedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTimeOffset?>("ChangesFrom")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("CloseReason")
                         .HasColumnType("text");
 
@@ -766,6 +825,19 @@ namespace Acre.Data.Migrations
                         .HasColumnType("character varying(16)");
 
                     b.Property<int>("BrandVersion")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("ChangeMailSlotAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ChangeMailTimes")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasDefaultValue("07:00,13:00");
+
+                    b.Property<int>("ChangePolicy")
                         .HasColumnType("integer");
 
                     b.Property<string>("FallbackEmail")
@@ -1239,6 +1311,26 @@ namespace Acre.Data.Migrations
                         .WithMany()
                         .HasForeignKey("ReviewId", "Version")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Acre.Data.MembershipChange", b =>
+                {
+                    b.HasOne("Acre.Data.DirectoryObject", null)
+                        .WithMany()
+                        .HasForeignKey("GroupId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Acre.Data.DirectoryObject", null)
+                        .WithMany()
+                        .HasForeignKey("MemberId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Acre.Data.DirectorySource", null)
+                        .WithMany()
+                        .HasForeignKey("SourceId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 

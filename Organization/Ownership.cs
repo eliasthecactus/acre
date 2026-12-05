@@ -44,6 +44,38 @@ public static class EffectiveOwner
 }
 
 /// <summary>
+/// Settings that groups inherit from their folders: the nearest folder up the tree that sets one wins, then the
+/// installation-wide value. A group's own value always comes first.
+/// </summary>
+public static class FolderInheritance
+{
+    public static (string? Json, long? FromFolder) Schedule(IReadOnlyDictionary<long, Folder> folders, long? folderId) =>
+        Nearest(folders, folderId, f => f.ScheduleJson is not null) is { } folder ? (folder.ScheduleJson, folder.Id) : (null, null);
+
+    public static (ChangePolicy? Policy, long? FromFolder) Policy(IReadOnlyDictionary<long, Folder> folders, long? folderId) =>
+        Nearest(folders, folderId, f => f.ChangePolicy is not null) is { } folder ? (folder.ChangePolicy, folder.Id) : (null, null);
+
+    /// <summary>The schedule a group follows: its own, its nearest folder's, or the installation's.</summary>
+    public static string ScheduleJson(IReadOnlyDictionary<long, Folder> folders, GroupSetting? setting, Settings settings) =>
+        setting?.ScheduleJson ?? Schedule(folders, setting?.FolderId).Json ?? settings.ScheduleJson;
+
+    public static ChangePolicy ChangePolicy(IReadOnlyDictionary<long, Folder> folders, ChangePolicy? own, long? folderId, ChangePolicy global) =>
+        own ?? Policy(folders, folderId).Policy ?? global;
+
+    private static Folder? Nearest(IReadOnlyDictionary<long, Folder> folders, long? folderId, Func<Folder, bool> has)
+    {
+        // Bounded like EffectiveOwner: the tree rejects cycles, restored data might not.
+        for (var remaining = folders.Count; remaining > 0 && folderId is { } id && folders.TryGetValue(id, out var folder); --remaining)
+        {
+            if (has(folder))
+                return folder;
+            folderId = folder.ParentId;
+        }
+        return null;
+    }
+}
+
+/// <summary>
 /// Keeps ownership alerts current from cached directory data: a batched summary of unowned groups and one
 /// condition per group whose assigned owner is unusable. Active reviews are verified live by the Reviews module.
 /// </summary>

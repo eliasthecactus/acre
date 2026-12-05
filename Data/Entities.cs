@@ -8,7 +8,9 @@ public enum Recurrence { Weekly, Monthly, EveryNDays }
 public enum ReviewState { Blocked, Open, Approved, IssueReported, Expired, Cancelled }
 public enum ReviewDecision { Approve, Issue }
 /// <summary>Mail jobs. <see cref="Invitation"/>, <see cref="Update"/> and <see cref="Reminder"/> belong to a review packet (older releases tied them to one review).</summary>
-public enum JobKind { Invitation, Reminder, Alert, Update }
+public enum JobKind { Invitation, Reminder, Alert, Update, Changes }
+/// <summary>What happens when a synchronization sees a group's direct membership change.</summary>
+public enum ChangePolicy { Record, Mail, Review }
 public enum JobState { Pending, Accepted, Failed, Cancelled }
 public enum CertificateRole { Root, Server, Request }
 /// <summary>How Acre talks to the SMTP relay. <see cref="None"/> is only allowed without relay credentials.</summary>
@@ -51,6 +53,43 @@ public sealed class Settings
     public int MailDailyLimit { get; set; } = MailLimits.DefaultDaily;
     /// <summary>The brake counts only mail accepted after the last resume.</summary>
     public DateTimeOffset? MailResumedAt { get; set; }
+    /// <summary>What membership changes do unless a folder or group says otherwise.</summary>
+    public ChangePolicy ChangePolicy { get; set; }
+    /// <summary>Local times (HH:mm, comma separated, at most two) at which change summaries are mailed.</summary>
+    public string ChangeMailTimes { get; set; } = ChangeMail.DefaultTimes;
+    /// <summary>The last mail time whose change summaries were queued.</summary>
+    public DateTimeOffset? ChangeMailSlotAt { get; set; }
+}
+
+public static class GroupDescription
+{
+    public const int MaxLength = 2000;
+}
+
+public static class ChangeMail
+{
+    public const string DefaultTimes = "07:00,13:00";
+    public const int MaxTimes = 2;
+
+    /// <summary>Parses "HH:mm,HH:mm"; null when the value is not one or two distinct valid times.</summary>
+    public static TimeOnly[]? Parse(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return null;
+        var times = new List<TimeOnly>();
+        foreach (var part in value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (!TimeOnly.TryParseExact(part, ["HH:mm", "H:mm"], System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.None, out var time))
+                return null;
+            times.Add(time);
+        }
+        var distinct = times.Distinct().Order().ToArray();
+        return distinct.Length is >= 1 and <= MaxTimes && distinct.Length == times.Count ? distinct : null;
+    }
+
+    public static string Write(IEnumerable<TimeOnly> times) =>
+        string.Join(',', times.Order().Select(t => t.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture)));
 }
 
 public static class MailLimits
@@ -131,6 +170,25 @@ public sealed class DirectoryObject
     public string? CoverageError { get; set; }
 }
 
+/// <summary>What a directory sync changed. Kept for two years.</summary>
+public enum ChangeKind { MemberAdded, MemberRemoved, GroupAdded, GroupRemoved }
+
+/// <summary>
+/// One change seen by a directory sync: a direct member added to or removed from a group, or a group that appeared or
+/// disappeared. The first sync of a source is the baseline and records nothing; incomplete groups record nothing.
+/// </summary>
+public sealed class MembershipChange
+{
+    public long Id { get; set; }
+    public long SourceId { get; set; }
+    public long GroupId { get; set; }
+    public long? MemberId { get; set; }
+    public ChangeKind Kind { get; set; }
+    public DateTimeOffset At { get; set; }
+    /// <summary>When the change policy acted on it (recorded only, mailed or a review opened).</summary>
+    public DateTimeOffset? HandledAt { get; set; }
+}
+
 public sealed class MembershipEdge
 {
     public long GroupId { get; set; }
@@ -143,6 +201,9 @@ public sealed class Folder
     public string Name { get; set; } = "";
     public long? ParentId { get; set; }
     public long? OwnerId { get; set; }
+    /// <summary>A schedule for the groups below, unless a closer folder or the group has its own.</summary>
+    public string? ScheduleJson { get; set; }
+    public ChangePolicy? ChangePolicy { get; set; }
 }
 
 public sealed class GroupSetting
@@ -153,6 +214,9 @@ public sealed class GroupSetting
     public string? ScheduleJson { get; set; }
     public string? PauseReason { get; set; }
     public DateTimeOffset? LastScheduledAt { get; set; }
+    public ChangePolicy? ChangePolicy { get; set; }
+    /// <summary>What the group is for, shown to its owner when reviewing.</summary>
+    public string? Description { get; set; }
 }
 
 public sealed class Review
@@ -182,6 +246,8 @@ public sealed class Review
     public long? PacketId { get; set; }
     /// <summary>When a mail to the current recipient that names this review was accepted by SMTP.</summary>
     public DateTimeOffset? AnnouncedAt { get; set; }
+    /// <summary>Set when membership changes opened the review: the time of the first of them.</summary>
+    public DateTimeOffset? ChangesFrom { get; set; }
 }
 
 /// <summary>

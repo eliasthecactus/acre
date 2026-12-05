@@ -74,6 +74,36 @@
                         <button type="submit" class="btn btn-primary">@Ui.T("settings.save-schedule")</button>
                     </div>
                 </form>
+                <form method="post" asp-page-handler="Changes" class="border-top">
+                    <input type="hidden" name="tab" value="schedule" />
+                    <div class="card-body">
+                        <h2 class="mb-1">@Ui.T("settings.changes")</h2>
+                        <p class="text-secondary mb-4">@Ui.T("settings.changes-hint")</p>
+                        <div class="row g-3">
+                            <div class="col-md-6 col-xl-6">
+                                <label class="form-label" for="changePolicy">@Ui.T("changes.policy")</label>
+                                <select id="changePolicy" name="changePolicy" class="form-select">
+                                    @foreach (var policy in Enum.GetValues<ChangePolicy>())
+                                    {
+                                        <option value="@policy" selected="@(Model.ChangePolicy == policy)">@Ui.Enum(policy)</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="col-md-3 col-xl-3">
+                                <label class="form-label text-nowrap" for="changeTime1">@Ui.T("settings.change-time-1")</label>
+                                <input id="changeTime1" name="changeTime1" type="time" class="form-control" required value="@Model.ChangeTimes[0]?.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture)" />
+                            </div>
+                            <div class="col-md-3 col-xl-3">
+                                <label class="form-label text-nowrap" for="changeTime2">@Ui.T("settings.change-time-2")</label>
+                                <input id="changeTime2" name="changeTime2" type="time" class="form-control" value="@Model.ChangeTimes[1]?.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture)" />
+                            </div>
+                            <div class="col-12 form-hint">@Ui.T("changes.policy-explain") @Ui.T("settings.change-times-hint")</div>
+                        </div>
+                    </div>
+                    <div class="card-footer bg-transparent text-end">
+                        <button type="submit" class="btn btn-primary">@Ui.T("settings.save-changes")</button>
+                    </div>
+                </form>
             }
             else if (Model.Tab == "email")
             {

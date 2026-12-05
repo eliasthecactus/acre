@@ -3,81 +3,100 @@
 @{
     ViewData["Title"] = Ui.T("folders.title");
     var selected = Model.Selected;
+    var insights = Model.Insights;
+    var rootName = Ui.T("folders.root");
+    var title = selected is null ? rootName : Model.Organization.Path(selected.Id, Ui);
+    var here = selected?.Id;
+    var hereOwner = selected is null ? null : Model.Organization.Owner(null, selected.Id);
+    var createOpen = Model.Create is not null;
+    var createParent = Model.NewFolder.ParentId;
+    var createPath = Model.Organization.Path(createParent, Ui);
+    var closeUrl = Url.Page("Folders", new { id = here });
+    // Route values for links and forms back to this page; an explicit empty id would break URL generation.
+    Dictionary<string, string> Here(long? create = null)
+    {
+        var values = new Dictionary<string, string>();
+        if (here is { } id) values["id"] = id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (create is { } parent) values["create"] = parent.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return values;
+    }
+    var owner = Model.Owner;
+    (string Icon, string Tone, string Value, string Label, string? Hint)[] stats =
+    [
+        ("folders", "secondary", Ui.Number(selected is null ? insights.AllFolders : insights.Subfolders), "folders.stat.folders",
+            selected is null || insights.AllFolders == insights.Subfolders ? null : Ui.T("folders.stat.folders-all", insights.AllFolders)),
+        ("users-group", "primary", Ui.Number(insights.SubtreeGroups), "folders.stat.groups",
+            selected is null ? Ui.T("folders.stat.unplaced", Model.Tree.Counts.GetValueOrDefault(0)) : Ui.T("folders.stat.groups-direct", insights.DirectGroups)),
+        ("users", "secondary", Ui.Number(insights.Members), "folders.stat.members", null),
+        ("clipboard-check", "azure", Ui.Number(insights.OpenReviews), "folders.stat.open", null),
+        ("hourglass", insights.OverdueReviews > 0 ? "red" : "secondary", Ui.Number(insights.OverdueReviews), "folders.stat.overdue", null),
+        ("flag", insights.Issues > 0 ? "yellow" : "secondary", Ui.Number(insights.Issues), "folders.stat.issues", null),
+    ];
+    var ownerProblem = selected is not null && owner.UserId is not null && (owner.User is null || owner.User.Problem is not null);
+    var problems = ownerProblem || (selected is not null && selected.OwnerId is null) || insights.Unowned > 0
+        || insights.FoldersWithoutOwner.Any(f => f.Id != here) || insights.Incomplete > 0;
 }
 @section Subtitle { @Ui.T("folders.intro") }
 @section Actions {
-    @if (selected is not null)
-    {
-        <a class="btn" asp-page="Folders" asp-route-id="" asp-route-under="@selected.Id"><icon name="folder-plus" class="me-1" /> @Ui.T("folders.create-child")</a>
-    }
-    <a class="btn btn-primary" asp-page="Folders" asp-route-id=""><icon name="plus" class="me-1" /> @Ui.T("folders.create-root")</a>
+    <a class="btn" asp-page="Groups" asp-route-folderId="@(here ?? 0)"><icon name="users-group" class="me-1" /> @Ui.T("folders.show-groups")</a>
+    <a class="btn btn-primary" asp-page="Folders" asp-all-route-data="@Here(here ?? 0)"
+       data-bs-toggle="modal" data-bs-target="#create-folder" data-parent-id="@here" data-parent-path="@title"
+       data-owner-id="@hereOwner?.UserId" data-owner-label="@hereOwner?.User?.Label(Ui)">
+        <icon name="folder-plus" class="me-1" /> @(selected is null ? Ui.T("folders.create-top") : Ui.T("folders.create-child"))
+    </a>
 }
 <div class="row row-cards">
     <div class="col-lg-5 col-xl-4">
         <div class="card">
             <div class="card-header"><h2 class="card-title">@Ui.T("folders.tree")</h2></div>
-            <div class="card-body folder-tree">
-                <a class="folder-link" asp-page="Groups" asp-route-folderId="0">
-                    <icon name="binary-tree" class="icon-sm" />
-                    <span class="flex-fill">@Ui.T("folders.root")</span>
-                    <span class="badge bg-secondary-lt" title="@Ui.T("folders.unplaced", Model.Tree.Counts.GetValueOrDefault(0))">@Ui.Number(Model.Tree.Counts.GetValueOrDefault(0))</span>
-                </a>
+            <div class="card-body">
+            <div class="folder-tree" data-folder-tree data-move-confirm="@Ui.T("folders.move-confirm", "{0}", "{1}")">
+                <div class="folder-node">
+                    <a class="folder-link" asp-page="Folders" asp-route-id="" aria-current="@(selected is null ? "page" : null)"
+                       data-folder-id="" data-folder-path="@rootName">
+                        <icon name="binary-tree" class="icon-sm" />
+                        <span class="flex-fill">@rootName</span>
+                        <span class="badge bg-secondary-lt" title="@Ui.T("folders.unplaced", Model.Tree.Counts.GetValueOrDefault(0))">@Ui.Number(Model.Tree.Counts.GetValueOrDefault(0))</span>
+                    </a>
+                    <a class="folder-add btn btn-ghost-secondary btn-icon btn-sm" asp-page="Folders" asp-all-route-data="@Here(0)"
+                       data-bs-toggle="modal" data-bs-target="#create-folder" data-parent-id="" data-parent-path="@rootName" data-owner-id="" data-owner-label=""
+                       title="@Ui.T("folders.add-in", rootName)" aria-label="@Ui.T("folders.add-in", rootName)"><icon name="plus" class="icon-sm" /></a>
+                </div>
                 <partial name="_FolderTree" model="Model.Tree" />
                 @if (Model.Organization.Folders.Count == 0)
                 {
                     <p class="text-secondary small mt-3 mb-0">@Ui.T("folders.empty")</p>
                 }
+                else
+                {
+                    <p class="text-secondary small mt-3 mb-0">@Ui.T("folders.drag-hint")</p>
+                }
             </div>
+            </div>
+            <form id="move-folder" method="post" asp-page="Folders" asp-page-handler="Move" asp-all-route-data="@Here()" hidden>
+                <input type="hidden" name="moveId" value="" />
+                <input type="hidden" name="parentId" value="" />
+            </form>
         </div>
     </div>
     <div class="col-lg-7 col-xl-8">
-        <form method="post" asp-page-handler="Save" class="card mb-3">
-            <div class="card-header">
-                <h2 class="card-title">@(selected is null ? Ui.T("folders.create") : Ui.T("folders.edit", Model.Organization.Path(selected.Id, Ui)))</h2>
-                @if (selected is not null)
-                {
-                    <div class="card-actions"><a asp-page="Groups" asp-route-folderId="@selected.Id">@Ui.T("folders.show-groups") <icon name="chevron-right" /></a></div>
-                }
-            </div>
+        <div class="card mb-3">
             <div class="card-body">
-                <div class="row g-3">
-                    <div class="col-md-6">
-                        <label class="form-label required" asp-for="Input.Name">@Ui.T("field.name")</label>
-                        <input asp-for="Input.Name" class="form-control" maxlength="200" required />
-                    </div>
-                    <div class="col-md-6">
-                        <label class="form-label" asp-for="Input.ParentId">@Ui.T("folders.parent")</label>
-                        <select asp-for="Input.ParentId" class="form-select" data-searchable data-empty="@Ui.T("common.no-results")">
-                            <option value="">@Ui.T("folders.root")</option>
-                            @foreach (var folder in Model.ValidParents)
-                            {
-                                <option value="@folder.Id">@Model.Organization.Path(folder.Id, Ui)</option>
-                            }
-                        </select>
-                    </div>
-                </div>
-            </div>
-            <div class="card-footer text-end">
-                <button type="submit" class="btn btn-primary">@Ui.T("folders.save")</button>
-            </div>
-        </form>
-        @if (selected is not null && Model.Owner is { } owner)
-        {
-            <div class="card">
-                <div class="card-header">
-                    <div>
-                        <h2 class="card-title">@Ui.T("folders.ownership")</h2>
-                        <div class="card-subtitle">@Ui.T("folders.inheritance")</div>
-                    </div>
-                </div>
-                <div class="card-body">
-                    <div class="d-flex align-items-center gap-3 mb-3 p-3 rounded bg-secondary-lt">
-                        <span class="avatar"><icon name="user" /></span>
-                        <div>
-                            <div class="fw-medium">
+                <div class="d-flex align-items-center gap-3">
+                    <span class="avatar avatar-lg bg-primary-lt"><icon name="@(selected is null ? "binary-tree" : "folder")" /></span>
+                    <div class="flex-fill">
+                        <h2 class="mb-1">@title</h2>
+                        @if (selected is null)
+                        {
+                            <div class="text-secondary">@Ui.T("folders.root-owner", string.IsNullOrEmpty(Model.FallbackEmail) ? Ui.T("common.none") : Model.FallbackEmail)</div>
+                            <div class="text-secondary small">@Ui.T("folders.root-intro")</div>
+                        }
+                        else
+                        {
+                            <div class="text-secondary">
                                 @if (owner.UserId is { } ownerId)
                                 {
-                                    <a class="text-reset" asp-page="Owner" asp-route-id="@ownerId">@Ui.T("folders.effective-owner", owner.Name(Ui))</a>
+                                    <a class="text-reset fw-medium" asp-page="Owner" asp-route-id="@ownerId">@Ui.T("folders.effective-owner", owner.Name(Ui))</a>
                                 }
                                 else
                                 {
@@ -85,32 +104,287 @@
                                 }
                             </div>
                             <div class="text-secondary small">
-                                @owner.Status(Ui)
-                                @if (owner.FromFolder is { } inherited)
+                                @if (selected.OwnerId is not null)
                                 {
-                                    <span> · @Ui.T("owner.inherited-from") <a asp-page="Folders" asp-route-id="@inherited.Id">@Model.Organization.Path(inherited.Id, Ui)</a></span>
+                                    <span>@Ui.T("folders.owner-own")</span>
+                                }
+                                else if (owner.FromFolder is { } inherited)
+                                {
+                                    <span>@Ui.T("owner.inherited-from") <a asp-page="Folders" asp-route-id="@inherited.Id">@Model.Organization.Path(inherited.Id, Ui)</a></span>
+                                }
+                                else
+                                {
+                                    <span>@Ui.T("folders.owner-fallback")</span>
                                 }
                             </div>
+                        }
+                    </div>
+                </div>
+                <div class="text-secondary small mt-3">
+                    @if (insights.LastClosed is { } last)
+                    {
+                        @Ui.T("folders.last-review", Ui.Time(last))
+                    }
+                    else
+                    {
+                        @Ui.T("folders.no-review")
+                    }
+                </div>
+            </div>
+        </div>
+        <div class="row row-cards mb-3">
+            @foreach (var stat in stats)
+            {
+                <div class="col-6 col-md-4">
+                    <div class="card card-sm h-100">
+                        <div class="card-body">
+                            <span class="avatar stat-icon bg-@(stat.Tone)-lt mb-2"><icon name="@stat.Icon" /></span>
+                            <div class="h2 mb-0">@stat.Value</div>
+                            <div class="text-secondary">@Ui.T(stat.Label)</div>
+                            @if (stat.Hint is not null)
+                            {
+                                <div class="text-secondary small">@stat.Hint</div>
+                            }
                         </div>
                     </div>
+                </div>
+            }
+        </div>
+        @if (problems)
+        {
+            <div class="card mb-3">
+                <div class="card-header"><h2 class="card-title">@Ui.T("folders.problems")</h2></div>
+                <div class="list-group list-group-flush">
+                    @if (ownerProblem)
+                    {
+                        <div class="list-group-item d-flex gap-2"><span class="text-danger"><icon name="alert-circle" /></span>
+                            <div>@Ui.T("folders.problem.owner", owner.Name(Ui), owner.User?.Problem is { } problem ? Ui.T(problem) : Ui.T("owner.problem.missing"))</div></div>
+                    }
+                    @if (selected is not null && selected.OwnerId is null)
+                    {
+                        <div class="list-group-item d-flex gap-2"><span class="text-warning"><icon name="alert-triangle" /></span>
+                            <div>@Ui.T("folders.problem.no-owner")</div></div>
+                    }
+                    @foreach (var folder in insights.FoldersWithoutOwner.Where(f => f.Id != here).Take(10))
+                    {
+                        <div class="list-group-item d-flex gap-2"><span class="text-warning"><icon name="alert-triangle" /></span>
+                            <div>@Ui.T("folders.problem.sub-no-owner") <a asp-page="Folders" asp-route-id="@folder.Id">@Model.Organization.Path(folder.Id, Ui)</a></div></div>
+                    }
+                    @if (insights.Unowned > 0)
+                    {
+                        <div class="list-group-item d-flex gap-2"><span class="text-warning"><icon name="user-question" /></span>
+                            <div>@Ui.T("folders.problem.unowned", insights.Unowned) <a asp-page="Groups" asp-route-unowned="true">@Ui.T("folders.problem.unowned-link")</a></div></div>
+                    }
+                    @if (insights.Incomplete > 0)
+                    {
+                        <div class="list-group-item d-flex gap-2"><span class="text-warning"><icon name="alert-triangle" /></span>
+                            <div>@Ui.T("folders.problem.incomplete", insights.Incomplete)</div></div>
+                    }
+                </div>
+            </div>
+        }
+        @if (selected is null)
+        {
+            <partial name="_ChangeList" model='new Acre.Pages.Admin.ChangeList(Model.Changes, true, Url.Page("Operations", new { tab = "changes" })!, "mb-3")' />
+            <div class="card mb-3">
+                <div class="card-header">
+                    <div>
+                        <h2 class="card-title">@Ui.T("folders.unplaced-title")</h2>
+                        <div class="card-subtitle">@Ui.T("folders.unplaced-hint")</div>
+                    </div>
+                    @if (insights.Unplaced.Length > 0)
+                    {
+                        <div class="card-actions"><a class="btn btn-sm" asp-page="Groups" asp-route-folderId="0"><icon name="folder" class="me-1" /> @Ui.T("folders.unplaced-move")</a></div>
+                    }
+                </div>
+                @if (insights.Unplaced.Length == 0)
+                {
+                    <div class="card-body text-secondary">@Ui.T("folders.unplaced-none")</div>
+                }
+                else
+                {
+                    <div class="list-group list-group-flush">
+                        @foreach (var group in insights.Unplaced)
+                        {
+                            <a class="list-group-item list-group-item-action d-flex align-items-center gap-2" asp-page="Group" asp-route-id="@group.Id">
+                                <icon name="@(group.Kind == DirectoryKind.Entra ? "cloud" : "server")" class="icon-sm text-secondary" />
+                                <span class="flex-fill text-truncate">@group.Name</span>
+                                <span class="text-secondary small">@group.Source</span>
+                            </a>
+                        }
+                    </div>
+                    @if (Model.Tree.Counts.GetValueOrDefault(0) > insights.Unplaced.Length)
+                    {
+                        <div class="card-footer text-secondary small">@Ui.T("folders.unplaced-more", insights.Unplaced.Length, Model.Tree.Counts.GetValueOrDefault(0))</div>
+                    }
+                }
+            </div>
+        }
+        else
+        {
+            <div class="card mb-3">
+                <div class="card-header">
+                    <div>
+                        <h2 class="card-title">@Ui.T("folders.ownership")</h2>
+                        <div class="card-subtitle">@Ui.T("folders.inheritance")</div>
+                    </div>
+                </div>
+                <div class="card-body">
                     <partial name="_OwnerSearch" model="Model.OwnerQuery" />
-                    <form method="post" asp-page-handler="Owner">
+                    <form method="post" asp-page-handler="Owner" asp-route-id="@selected.Id">
                         <partial name="_OwnerPicker" model="Model.Picker" />
+                        <div class="form-hint">@Ui.T("folders.owner-replace-only")</div>
                         <div class="mt-3"><button type="submit" class="btn btn-primary">@Ui.T("owner.save")</button></div>
                     </form>
                 </div>
             </div>
-        }
-        @if (selected is not null)
-        {
+            <form method="post" asp-page-handler="Inherit" asp-route-id="@selected.Id" class="card mb-3" id="exceptions">
+                <div class="card-header">
+                    <div>
+                        <h2 class="card-title">@Ui.T("folders.exceptions") <span class="badge bg-secondary-lt ms-1">@Ui.Number(insights.Exceptions.Length)</span></h2>
+                        <div class="card-subtitle">@Ui.T("folders.exceptions-hint")</div>
+                    </div>
+                </div>
+                @if (insights.Exceptions.Length == 0)
+                {
+                    <div class="card-body text-secondary">@Ui.T("folders.exceptions-none")</div>
+                }
+                else
+                {
+                    <div class="table-responsive">
+                        <table class="table table-vcenter card-table">
+                            <thead>
+                                <tr>
+                                    <th scope="col" class="w-1"><input type="checkbox" class="form-check-input m-0 align-middle" data-check-all="ids" aria-label="@Ui.T("groups.select-all")" /></th>
+                                    <th scope="col">@Ui.T("groups.col.group")</th>
+                                    <th scope="col">@Ui.T("folders.col.explicit")</th>
+                                    <th scope="col">@Ui.T("folders.col.inherited")</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var row in insights.Exceptions.Take(Acre.Pages.Admin.FoldersModel.TableLimit))
+                                {
+                                    <tr>
+                                        <td><input type="checkbox" class="form-check-input m-0 align-middle" name="ids" value="@row.GroupId" aria-label="@Ui.T("groups.select", row.Group.Name)" /></td>
+                                        <td>
+                                            <a class="fw-medium" asp-page="Group" asp-route-id="@row.GroupId">@row.Group.Name</a>
+                                            <div class="text-secondary small"><icon name="folder" class="icon-sm" /> @Model.Organization.Path(row.FolderId, Ui)</div>
+                                        </td>
+                                        <td>
+                                            <a class="text-reset" asp-page="Owner" asp-route-id="@row.Explicit.UserId">@(row.Explicit.User?.Name ?? row.Explicit.Name(Ui))</a>
+                                            @if (row.Explicit.User?.Problem is { } explicitProblem)
+                                            {
+                                                <div class="text-danger small">@Ui.T(explicitProblem)</div>
+                                            }
+                                        </td>
+                                        <td class="text-secondary">
+                                            @(row.Inherited.UserId is null ? Ui.T("folders.inherits-nobody") : row.Inherited.User?.Name ?? row.Inherited.Name(Ui))
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    @if (insights.Exceptions.Length > Acre.Pages.Admin.FoldersModel.TableLimit)
+                    {
+                        <div class="card-body border-top text-secondary small">@Ui.T("folders.exceptions-more", Acre.Pages.Admin.FoldersModel.TableLimit, insights.Exceptions.Length)</div>
+                    }
+                }
+                @if (insights.Exceptions.Length > 0 || insights.Redundant > 0)
+                {
+                    <div class="card-footer d-flex flex-wrap align-items-center gap-2">
+                        @if (insights.Exceptions.Length > 0)
+                        {
+                            <button type="submit" class="btn btn-outline-primary" data-confirm="@Ui.T("folders.inherit-confirm")">
+                                @Ui.T("folders.inherit-submit") <span class="ms-1" data-check-count="ids" data-template="@Ui.T("groups.selected", "{0}")"></span>
+                            </button>
+                        }
+                        @if (insights.Redundant > 0)
+                        {
+                            <div class="ms-auto d-flex flex-wrap align-items-center justify-content-end gap-2">
+                                <span class="text-secondary small">@Ui.T("folders.redundant", insights.Redundant)</span>
+                                <button type="submit" name="redundant" value="true" class="btn btn-sm btn-outline-secondary"
+                                        data-confirm="@Ui.T("folders.redundant-confirm", insights.Redundant)">@Ui.T("folders.redundant-submit")</button>
+                            </div>
+                        }
+                    </div>
+                }
+            </form>
+            <partial name="_ChangeList" model='new Acre.Pages.Admin.ChangeList(Model.Changes, true, Url.Page("Operations", new { tab = "changes", folderId = selected.Id })!, "mb-3")' />
+            <form method="post" asp-page-handler="Changes" asp-route-id="@selected.Id" class="card mb-3">
+                <div class="card-header">
+                    <div>
+                        <h2 class="card-title">@Ui.T("changes.policy")</h2>
+                        <div class="card-subtitle">@Ui.T("folders.policy-hint")</div>
+                    </div>
+                </div>
+                <div class="card-body row g-2 align-items-end">
+                    <div class="col">
+                        <label class="form-label visually-hidden" for="changePolicy">@Ui.T("changes.policy")</label>
+                        <select id="changePolicy" name="changePolicy" class="form-select">
+                            <option value="" selected="@(selected.ChangePolicy is null)">@Ui.T("changes.inherit", Ui.Enum(Model.InheritedPolicy), Model.PolicyFolder is { } policyFolder ? Model.Organization.Path(policyFolder.Id, Ui) : Ui.T("changes.global"))</option>
+                            @foreach (var policy in Enum.GetValues<ChangePolicy>())
+                            {
+                                <option value="@policy" selected="@(selected.ChangePolicy == policy)">@Ui.Enum(policy)</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-auto"><button type="submit" class="btn btn-primary">@Ui.T("changes.policy-save")</button></div>
+                    <div class="col-12 form-hint">@Ui.T("changes.policy-explain")</div>
+                </div>
+            </form>
+            <form method="post" asp-page-handler="Schedule" asp-route-id="@selected.Id" class="card mb-3">
+                <div class="card-header">
+                    <div>
+                        <h2 class="card-title">@Ui.T("group.schedule")</h2>
+                        <div class="card-subtitle">
+                            @(selected.ScheduleJson is not null ? Ui.T("folders.schedule.own") : Model.ScheduleFolder is { } scheduleFolder ? Ui.T("group.schedule.folder", Model.Organization.Path(scheduleFolder.Id, Ui)) : Ui.T("group.schedule.global"))
+                        </div>
+                    </div>
+                </div>
+                <div class="card-body">
+                    <label class="form-check form-switch mb-3">
+                        <input asp-for="Schedule.Override" class="form-check-input" />
+                        <span class="form-check-label">@Ui.T("folders.schedule.override")</span>
+                    </label>
+                    <partial name="_ScheduleFields" for="Schedule" />
+                    <div class="form-hint mt-3">@Ui.T("folders.schedule.hint")</div>
+                </div>
+                <div class="card-footer d-flex">
+                    <button type="submit" class="btn btn-primary ms-auto">@Ui.T("group.schedule.save")</button>
+                </div>
+            </form>
+            <form method="post" asp-page-handler="Save" asp-route-id="@selected.Id" class="card mb-3">
+                <div class="card-header"><h2 class="card-title">@Ui.T("folders.edit", selected.Name)</h2></div>
+                <div class="card-body">
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label required" for="Input_Name">@Ui.T("field.name")</label>
+                            <input id="Input_Name" name="Input.Name" value="@Model.Input.Name" class="form-control" maxlength="200" required />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="Input_ParentId">@Ui.T("folders.move-to")</label>
+                            <select id="Input_ParentId" name="Input.ParentId" class="form-select" data-searchable data-empty="@Ui.T("common.no-results")">
+                                <option value="" selected="@(Model.Input.ParentId is null ? "selected" : null)">@rootName</option>
+                                @foreach (var folder in Model.ValidParents)
+                                {
+                                    <option value="@folder.Id" selected="@(folder.Id == Model.Input.ParentId ? "selected" : null)">@Model.Organization.Path(folder.Id, Ui)</option>
+                                }
+                            </select>
+                        </div>
+                    </div>
+                </div>
+                <div class="card-footer text-end">
+                    <button type="submit" class="btn btn-primary">@Ui.T("folders.save")</button>
+                </div>
+            </form>
             var target = Model.Organization.Path(selected.ParentId, Ui);
-            var subfolders = Model.Organization.Folders.Count(f => f.ParentId == selected.Id);
-            <form method="post" asp-page-handler="Delete" asp-route-id="@selected.Id" class="card mt-3"
-                  data-confirm="@Ui.T("folders.delete-confirm", selected.Name, Model.PlacedGroups, subfolders, target)">
+            <form method="post" asp-page-handler="Delete" asp-route-id="@selected.Id" class="card"
+                  data-confirm="@Ui.T("folders.delete-confirm", selected.Name, Model.PlacedGroups, insights.Subfolders, target)">
                 <div class="card-body d-flex flex-wrap align-items-center gap-3">
                     <div class="flex-fill">
                         <h3 class="card-title mb-1">@Ui.T("folders.delete")</h3>
-                        <div class="text-secondary">@Ui.T("folders.delete-hint", Model.PlacedGroups, subfolders, target)</div>
+                        <div class="text-secondary">@Ui.T("folders.delete-hint", Model.PlacedGroups, insights.Subfolders, target)</div>
                     </div>
                     <button type="submit" class="btn btn-outline-danger"><icon name="trash" class="me-1" /> @Ui.T("folders.delete-submit")</button>
                 </div>
@@ -118,3 +392,36 @@
         }
     </div>
 </div>
+<div class="modal @(createOpen ? "d-block" : "fade")" id="create-folder" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="create-folder-title"
+     aria-hidden="@(createOpen ? null : "true")" data-open="@(createOpen ? "true" : "false")">
+    <div class="modal-dialog modal-dialog-centered">
+        <form class="modal-content" method="post" asp-page="Folders" asp-page-handler="Create" asp-all-route-data="@Here()">
+            <div class="modal-header">
+                <h2 class="modal-title" id="create-folder-title">@Ui.T("folders.create")</h2>
+                <a class="btn-close" href="@closeUrl" data-bs-dismiss="modal" aria-label="@Ui.T("common.close")"></a>
+            </div>
+            <div class="modal-body">
+                @if (createOpen)
+                {
+                    <partial name="_Errors" />
+                }
+                <p class="text-secondary">@Ui.T("folders.create-in") <strong data-create-path>@createPath</strong></p>
+                <input type="hidden" name="NewFolder.ParentId" value="@createParent" data-create-parent />
+                <div class="mb-3">
+                    <label class="form-label required" for="create-name">@Ui.T("field.name")</label>
+                    <input id="create-name" name="NewFolder.Name" value="@Model.NewFolder.Name" class="form-control" maxlength="200" required autocomplete="off" />
+                </div>
+                <partial name="_OwnerPicker" model="Model.CreatePicker" />
+                <div class="form-hint">@Ui.T("folders.create-owner-hint")</div>
+            </div>
+            <div class="modal-footer">
+                <a class="btn" href="@closeUrl" data-bs-dismiss="modal">@Ui.T("common.cancel")</a>
+                <button type="submit" class="btn btn-primary"><icon name="folder-plus" class="me-1" /> @Ui.T("folders.create-submit")</button>
+            </div>
+        </form>
+    </div>
+</div>
+@if (createOpen)
+{
+    <div class="modal-backdrop show" data-static-backdrop></div>
+}
