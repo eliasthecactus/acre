@@ -23,49 +23,90 @@ public sealed class ReviewsModel(AcreDb db, ReviewService reviewService) : Admin
 
     public Task<IActionResult> OnGetAsync(CancellationToken ct) => ShowAsync(ct);
 
-    /// <summary>Approves the selected fallback reviews, each at the snapshot version shown.</summary>
-    public async Task<IActionResult> OnPostApproveAsync(string[] items, CancellationToken ct)
+    /// <summary>Approves, reports an issue for or cancels the selected reviews. Decisions apply to the snapshot version shown.</summary>
+    public async Task<IActionResult> OnPostBulkAsync(string[] items, string? choice, string? comment, CancellationToken ct)
     {
         try
         {
-            var (recorded, skipped) = await reviewService.DecideAsAdminAsync(Acre.Pages.Review.ReviewSession.Parse(items), ReviewDecision.Approve, null, Actor, ct);
-            if (skipped > 0)
-                Warn("notice.bulk-approved-skipped", recorded, skipped);
+            var selected = Acre.Pages.Review.ReviewSession.Parse(items);
+            if (choice == "cancel")
+            {
+                if (selected.Length > ReviewService.MaxDecisions)
+                    throw new UserError("err.bulk-many", ReviewService.MaxDecisions);
+                var (cancelled, skipped) = await reviewService.CancelAsAdminAsync(selected.Select(i => i.ReviewId).ToArray(), Actor, ct);
+                Cancelled(cancelled, skipped);
+            }
             else
-                Tell("notice.bulk-approved", recorded);
+            {
+                var decision = choice switch
+                {
+                    "approve" => ReviewDecision.Approve,
+                    "issue" => ReviewDecision.Issue,
+                    _ => throw new UserError("review.err.choice")
+                };
+                var (recorded, skipped) = await reviewService.DecideAsAdminAsync(selected, decision, comment, Actor, ct);
+                var key = decision == ReviewDecision.Approve ? "notice.bulk-approved" : "notice.bulk-issue";
+                if (skipped > 0)
+                    Warn(key + "-skipped", recorded, skipped);
+                else
+                    Tell(key, recorded);
+            }
         }
         catch (UserError error)
         {
-            Error(error);
-            return await ShowAsync(ct);
+            // The list is shown again after a redirect, so the selection's filters and paging stay as they were.
+            Warn(error.Text);
         }
-        return RedirectToPage(new { status = Status, groupId = GroupId, packetId = PacketId, size = SizeRoute });
+        return Back();
     }
 
-    private async Task<IActionResult> ShowAsync(CancellationToken ct)
+    /// <summary>Cancels every active review of the current view, on all pages.</summary>
+    public async Task<IActionResult> OnPostCancelAllAsync(CancellationToken ct)
     {
-        if (!ModelState.IsValid || (Status is not null && !Filters.Contains(Status)))
+        if (Filtered() is not { } reviews || !Cancellable.Contains(Status))
             return BadRequest();
+        var ids = await reviews.Where(r => r.State == ReviewState.Blocked || r.State == ReviewState.Open)
+            .Select(r => r.Id).ToArrayAsync(ct);
+        try
+        {
+            var (cancelled, skipped) = await reviewService.CancelAsAdminAsync(ids, Actor, ct);
+            Cancelled(cancelled, skipped);
+        }
+        catch (UserError error)
+        {
+            // The list is shown again after a redirect, so the selection's filters and paging stay as they were.
+            Warn(error.Text);
+        }
+        return Back();
+    }
 
-        P = AdminInput.Page(P);
+    private void Cancelled(int cancelled, int skipped)
+    {
+        if (skipped > 0)
+            Warn("notice.reviews-cancelled-skipped", cancelled, skipped);
+        else
+            Tell("notice.reviews-cancelled", cancelled);
+    }
+
+    private RedirectToPageResult Back() => RedirectToPage(new { status = Status, groupId = GroupId, packetId = PacketId, size = SizeRoute });
+
+    /// <summary>The filters that show only active reviews, so their rows can be selected and cancelled.</summary>
+    public static readonly string[] Cancellable = ["active", "fallback", "blocked", "overdue"];
+
+    /// <summary>Active reviews in the current view, on all pages.</summary>
+    public int ActiveTotal { get; private set; }
+
+    private IQueryable<Acre.Data.Review>? Filtered()
+    {
+        if (Status is not null && !Filters.Contains(Status))
+            return null;
         Status ??= GroupId is null ? "active" : "all";
         var reviews = db.Reviews.AsNoTracking();
         if (GroupId is { } groupId)
-        {
-            Group = await db.Objects.AsNoTracking().Where(g => g.Id == groupId && g.Kind == ObjectKind.Group)
-                .Select(g => new GroupName(g.Id, g.Name)).SingleOrDefaultAsync(ct);
-            if (Group is null)
-                return NotFound();
             reviews = reviews.Where(r => r.GroupId == groupId);
-        }
         if (PacketId is { } packetId)
-        {
-            Packet = await db.Packets.AsNoTracking().SingleOrDefaultAsync(p => p.Id == packetId, ct);
-            if (Packet is null)
-                return NotFound();
             reviews = reviews.Where(r => r.PacketId == packetId);
-        }
-        reviews = Status switch
+        return Status switch
         {
             "active" => reviews.Where(r => r.State == ReviewState.Blocked || r.State == ReviewState.Open),
             "fallback" => reviews.Where(r => (r.State == ReviewState.Blocked || r.State == ReviewState.Open) && r.RoutedOwnerId == null && r.RoutedEmail != null),
@@ -74,6 +115,29 @@ public sealed class ReviewsModel(AcreDb db, ReviewService reviewService) : Admin
             "issues" => reviews.Where(r => r.State == ReviewState.IssueReported && r.ResolutionNote == null),
             _ => reviews
         };
+    }
+
+    private async Task<IActionResult> ShowAsync(CancellationToken ct)
+    {
+        if (!ModelState.IsValid || Filtered() is not { } reviews)
+            return BadRequest();
+
+        P = AdminInput.Page(P);
+        if (GroupId is { } groupId)
+        {
+            Group = await db.Objects.AsNoTracking().Where(g => g.Id == groupId && g.Kind == ObjectKind.Group)
+                .Select(g => new GroupName(g.Id, g.Name)).SingleOrDefaultAsync(ct);
+            if (Group is null)
+                return NotFound();
+        }
+        if (PacketId is { } packetId)
+        {
+            Packet = await db.Packets.AsNoTracking().SingleOrDefaultAsync(p => p.Id == packetId, ct);
+            if (Packet is null)
+                return NotFound();
+        }
+        if (Cancellable.Contains(Status))
+            ActiveTotal = await reviews.CountAsync(ct);
         var rows = await (from review in reviews
                           join directoryGroup in db.Objects.AsNoTracking() on review.GroupId equals directoryGroup.Id
                           join source in db.Sources.AsNoTracking() on directoryGroup.SourceId equals source.Id

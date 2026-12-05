@@ -80,10 +80,12 @@
   }
 
   // Ask before destructive or far-reaching actions.
-  document.querySelectorAll("form[data-confirm]").forEach(function (form) {
-    form.addEventListener("submit", function (event) {
-      if (!window.confirm(form.getAttribute("data-confirm"))) event.preventDefault();
-    });
+  // A button's own data-confirm wins over its form's, so one form can carry several actions.
+  document.addEventListener("submit", function (event) {
+    var button = event.submitter;
+    var source = button && button.hasAttribute("data-confirm") ? button
+      : event.target.hasAttribute("data-confirm") ? event.target : null;
+    if (source && !window.confirm(source.getAttribute("data-confirm"))) event.preventDefault();
   });
 
   // Row selection: a header box that selects every enabled row, and a live count of the selected rows.

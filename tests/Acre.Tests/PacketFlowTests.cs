@@ -165,6 +165,26 @@ public sealed class PacketFlowTests : IAsyncLifetime
             Assert.Equal((50, 0), await reviews.DecideAsAdminAsync(fallbackItems.Select(r => (r.Id, r.Version)).ToArray(),
                 ReviewDecision.Approve, null, "admin:test", default)));
         Assert.Equal(6, transport.Sent.Count);
+
+        // The administrator can also decide owner B's reviews, and cancels everything else; nothing is mailed.
+        var ownerB = await CountAsync(db => db.Reviews.Where(r => r.RoutedEmail == "b@example.test" && r.State == ReviewState.Open)
+            .OrderBy(r => r.Id).Select(r => new { r.Id, r.Version }).ToArrayAsync());
+        await WithReviewsAsync(async reviews =>
+            Assert.Equal((1, 0), await reviews.DecideAsAdminAsync([(ownerB[0].Id, ownerB[0].Version)], ReviewDecision.Issue,
+                "Wrong members.", "admin:test", default)));
+        var active = await CountAsync(db => db.Reviews.Where(r => r.State == ReviewState.Open || r.State == ReviewState.Blocked)
+            .Select(r => r.Id).ToArrayAsync());
+        await WithReviewsAsync(async reviews =>
+            Assert.Equal((active.Length, 1), await reviews.CancelAsAdminAsync([.. active, ownerB[0].Id], "admin:test", default)));
+        Assert.Equal(0, await CountAsync(db => db.Reviews.CountAsync(r => r.State == ReviewState.Open || r.State == ReviewState.Blocked)));
+        Assert.Equal(0, await CountAsync(db => db.Packets.CountAsync(p => p.ClosedAt == null)));
+        Assert.Equal(0, await CountAsync(db => db.PacketLinks.CountAsync(l => l.RevokedAt == null)));
+        Assert.Equal(active.Length, await CountAsync(db => db.Audit.CountAsync(a => a.Action == "review.cancelled" && a.Actor == "admin:test")));
+        clock.Advance(TimeSpan.FromDays(1));
+        await ScheduleAsync();
+        await DeliverAsync();
+        Assert.Equal(6, transport.Sent.Count);
+        Assert.Equal(0, await CountAsync(db => db.Reviews.CountAsync(r => r.State == ReviewState.Blocked || r.State == ReviewState.Open)));
     }
 
     [DatabaseFact]

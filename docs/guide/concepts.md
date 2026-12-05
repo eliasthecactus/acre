@@ -73,7 +73,7 @@ administrator. Its states:
 | **Approved** | The owner confirmed the membership. |
 | **Issue reported** | The owner reported that someone should be added or removed. An administrator records a resolution. |
 | **Expired** | Superseded by the next scheduled occurrence before a decision was made. |
-| **Cancelled** | The group was removed from the directory or its source was disabled. |
+| **Cancelled** | The group was removed from the directory, its source was disabled, or an administrator cancelled the review. |
 
 A group has at most one active (blocked or open) review at a time.
 

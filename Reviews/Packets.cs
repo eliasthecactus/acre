@@ -190,13 +190,13 @@ public sealed partial class ReviewService
         foreach (var (reviewId, version) in items.Distinct())
         {
             var review = await db.Reviews.FindAsync([reviewId], ct);
-            if (review is null || !Active(review) || review.RoutedOwnerId is not null)
+            if (review is null || !Active(review))
             {
                 ++skipped;
                 continue;
             }
             var ready = await ReconcileCurrentAsync(review, settings, Freshness.Decision, ct);
-            if (!ready || review.State != ReviewState.Open || review.RoutedOwnerId is not null || review.Version != version)
+            if (!ready || review.State != ReviewState.Open || review.Version != version)
             {
                 ++skipped;
                 continue;
@@ -213,6 +213,42 @@ public sealed partial class ReviewService
     }
 
     internal const int MaxDecisions = 500;
+
+    /// <summary>
+    /// An administrator cancels active reviews. Owners are not notified; links stop working and packets without active
+    /// reviews close. The groups get their next review at the next scheduled occurrence. Works in batches so the
+    /// scheduler is not held up.
+    /// </summary>
+    public async Task<(int Cancelled, int Skipped)> CancelAsAdminAsync(IReadOnlyCollection<long> reviewIds, string actor, CancellationToken ct)
+    {
+        if (reviewIds.Count == 0)
+            throw new UserError("err.bulk-none");
+        int cancelled = 0, skipped = 0;
+        foreach (var batch in reviewIds.Distinct().Chunk(MaxDecisions))
+        {
+            await using var tx = await db.WriteAsync(ct);
+            var now = time.GetUtcNow();
+            var packets = new HashSet<long>();
+            foreach (var reviewId in batch)
+            {
+                var review = await db.Reviews.FindAsync([reviewId], ct);
+                if (review is null || !Active(review))
+                {
+                    ++skipped;
+                    continue;
+                }
+                if (review.PacketId is { } packetId)
+                    packets.Add(packetId);
+                await CloseAsync(review, ReviewState.Cancelled, new Msg("close.admin-cancelled"), actor, now, ct);
+                ++cancelled;
+            }
+            foreach (var packetId in packets)
+                await ClosePacketIfDoneAsync(packetId, ct);
+            await CommitAsync(tx, ct);
+            db.ChangeTracker.Clear();
+        }
+        return (cancelled, skipped);
+    }
 
     private static void CheckDecision(ReviewDecision choice, string? comment)
     {

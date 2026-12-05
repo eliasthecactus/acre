@@ -70,6 +70,9 @@
                         <form method="post" asp-page-handler="Fallback" data-confirm="@Ui.T("review.reissue-confirm")">
                             <button type="submit" class="btn w-100"><icon name="user-check" class="me-1" /> @Ui.T("review.reissue-fallback")</button>
                         </form>
+                        <form method="post" asp-page-handler="Cancel" data-confirm="@Ui.T("review.cancel-confirm")">
+                            <button type="submit" class="btn btn-outline-danger w-100"><icon name="circle-x" class="me-1" /> @Ui.T("review.cancel")</button>
+                        </form>
                     </div>
                     <div class="text-secondary small mt-2">@Ui.T("review.reissue-hint")</div>
                 </div>
@@ -115,7 +118,7 @@
                 <div class="card-header">
                     <div>
                         <h2 class="card-title">@Ui.T("review.admin-decide")</h2>
-                        <div class="card-subtitle">@Ui.T("review.admin-decide-hint")</div>
+                        <div class="card-subtitle">@Ui.T(Model.OwnerRouted ? "review.admin-decide-owner-hint" : "review.admin-decide-hint")</div>
                     </div>
                 </div>
                 <div class="card-body">

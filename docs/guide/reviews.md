@@ -43,18 +43,22 @@ reviews go to them, or decide themselves (see below).
 
 A packet ends when none of its reviews is open anymore. The next occurrence starts a new one.
 
-## Decide reviews from the fallback mailbox
+## Decide or cancel several reviews
 
-The **Fallback** tab lists open reviews that have no reachable owner. You can:
+On the *Actionable*, *Fallback*, *Blocked* and *Overdue* tabs, tick reviews (the header box selects the whole page, up
+to 500 with *Rows per page*) and choose:
 
-- **Assign owners** under *Groups* or *Owners*. Open reviews are rerouted to the owner and announced in their next
-  mail.
-- **Approve several reviews at once**: tick them and choose **Confirm selected**. Up to 500 per change; a review that changed
-  in the meantime is skipped.
-- **Decide one review** on its page under **Decide as administrator**, with *Approve* or *Report an issue* and a
-  comment.
+- **Approve** or **Report an issue** (with a comment) for open reviews. The decision is recorded with your account and
+  replaces the owner's. A review that changed in the meantime is skipped.
+- **Cancel reviews** for open or blocked reviews. Owners are not notified; their links stop working.
 
-Decisions are recorded with your account in **Activity**.
+**Cancel all in this view** below the list cancels every open and blocked review of the current tab and filter, on
+all pages. Cancelled groups get their next review at the next scheduled date; *Start a manual review* on a group starts
+one earlier. Every decision and cancellation is recorded in **Activity**.
+
+For groups in the **Fallback** tab you can instead **assign owners** under *Groups* or *Owners*: open reviews are
+rerouted to the owner and announced in their next mail. A single review can also be decided under **Decide as
+administrator** or cancelled with **Cancel review** on its page.
 
 ## A review's page
 
@@ -70,12 +74,13 @@ The page of a review shows:
 
 ## Reissue a link
 
-While a review is open or blocked, two actions are available:
+While a review is open or blocked, these actions are available:
 
 - **Send the review mail again** checks the routing and sends the recipient one email with a new link for all open
   groups of their packet. The old link stops working. Use it when an owner lost the email.
 - **Move to the fallback mailbox** routes the review to the fallback instead, for example when the owner is on leave.
   It appears in the *Fallback* tab and in the next fallback summary, at most once a day.
+- **Cancel review** closes it without a decision. The owner is not notified.
 
 ## Resolve a reported issue
 

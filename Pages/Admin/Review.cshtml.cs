@@ -26,7 +26,10 @@ public sealed class ReviewModel(AcreDb db, ReviewService reviews) : AdminPage
     public ReviewPacket? Packet { get; private set; }
     public bool Actionable => Review.State is ReviewState.Open or ReviewState.Blocked;
     /// <summary>Reviews routed to the fallback mailbox are decided here by an administrator.</summary>
-    public bool AdminDecides => Review.State == ReviewState.Open && Review.RoutedOwnerId is null && Review.RoutedEmail is not null;
+    public bool AdminDecides => Review.State == ReviewState.Open;
+
+    /// <summary>Whether an owner would normally decide; an administrator's decision then replaces theirs.</summary>
+    public bool OwnerRouted => Review.RoutedOwnerId is not null;
 
     public Task<IActionResult> OnGetAsync(long id, CancellationToken ct) => ShowAsync(id, ct);
 
@@ -35,6 +38,13 @@ public sealed class ReviewModel(AcreDb db, ReviewService reviews) : AdminPage
 
     public Task<IActionResult> OnPostFallbackAsync(long id, CancellationToken ct) =>
         ApplyAsync(id, () => reviews.ReissueAsync(id, true, Actor, ct), "notice.fallback", ct);
+
+    public Task<IActionResult> OnPostCancelAsync(long id, CancellationToken ct) =>
+        ApplyAsync(id, async () =>
+        {
+            if ((await reviews.CancelAsAdminAsync([id], Actor, ct)).Cancelled == 0)
+                throw new UserError("err.decision-stale");
+        }, "notice.review-cancelled", ct);
 
     public async Task<IActionResult> OnPostDecideAsync(long id, CancellationToken ct)
     {
