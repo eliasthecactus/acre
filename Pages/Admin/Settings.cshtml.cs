@@ -13,7 +13,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Acre.Pages.Admin;
 
 public sealed class SettingsModel(AcreDb db, AdministrationService administration, OrganizationService organization,
-    SmtpSettings smtpSettings, Branding branding, CertificateService certificates) : AdminPage
+    SmtpSettings smtpSettings, Branding branding, CertificateService certificates, MailControl mailControl) : AdminPage
 {
     public static readonly IReadOnlyList<(string Key, string Icon)> Tabs =
         [("general", "building"), ("schedule", "calendar"), ("email", "mail"), ("branding", "palette"), ("certificate", "certificate"), ("trust", "shield-lock")];
@@ -34,6 +34,8 @@ public sealed class SettingsModel(AcreDb db, AdministrationService administratio
     public string? SmtpTestError { get; private set; }
     public MailTestForm MailTest { get; private set; } = null!;
     public bool SmtpConfigured { get; private set; }
+    public int MailDailyLimit { get; private set; }
+    public bool MailPaused { get; private set; }
     public ViewDataDictionary ScheduleViewData => new(ViewData) { TemplateInfo = { HtmlFieldPrefix = nameof(Schedule) } };
 
     public async Task<IActionResult> OnGetAsync(CancellationToken ct) =>
@@ -60,6 +62,9 @@ public sealed class SettingsModel(AcreDb db, AdministrationService administratio
     public Task<IActionResult> OnPostSmtpAsync(MailInput smtp, CancellationToken ct) =>
         SaveAsync(async () => await smtpSettings.SaveAsync(new SmtpInput(smtp.Host, smtp.Port, smtp.Security, smtp.Sender, smtp.SenderName, smtp.User,
             smtp.Password, smtp.ClearCredentials), Actor, ct) ? "notice.smtp-saved" : "notice.no-changes", ct);
+
+    public Task<IActionResult> OnPostMailLimitAsync(int mailDailyLimit, CancellationToken ct) =>
+        SaveAsync(async () => { await mailControl.SetLimitAsync(mailDailyLimit, Actor, ct); return "notice.mail-limit"; }, ct);
 
     public Task<IActionResult> OnPostBrandingAsync(BrandForm appearance, CancellationToken ct) =>
         SaveAsync(async () => await branding.SaveAsync(new BrandInput(appearance.Name, appearance.Color, appearance.Base, appearance.Font,
@@ -131,6 +136,8 @@ public sealed class SettingsModel(AcreDb db, AdministrationService administratio
             SenderName = settings.SmtpSenderName };
         RelayCredentialsConfigured = settings.SmtpUser is not null && settings.SmtpSecret is not null;
         SmtpTestedAt = settings.SmtpTestedAt;
+        MailDailyLimit = settings.MailDailyLimit;
+        MailPaused = settings.MailPaused || HttpContext.RequestServices.GetRequiredService<MailPolicy>().ForcedPause;
         SmtpConfigured = settings.SmtpHost is not null && settings.SmtpSender is not null;
         MailTest = new MailTestForm { Recipient = settings.FallbackEmail, Language = Ui.Language };
         SmtpTestError = await db.Alerts.AsNoTracking().Where(a => a.Key == AlertService.SmtpTest && a.ClearedAt == null)

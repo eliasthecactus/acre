@@ -115,6 +115,7 @@ public sealed class AcreWorker(IServiceScopeFactory scopes, WorkerPulse pulse, W
         {
             var cutoff = time.GetUtcNow().AddDays(-days.Value);
             await db.Reviews.Where(r => r.ClosedAt < cutoff).ExecuteDeleteAsync(ct);
+            await db.Packets.Where(p => p.ClosedAt < cutoff && !db.Reviews.Any(r => r.PacketId == p.Id)).ExecuteDeleteAsync(ct);
             await db.Outbox.Where(j => j.State != JobState.Pending && j.DueAt < cutoff).ExecuteDeleteAsync(ct);
             await db.Alerts.Where(a => a.ClearedAt < cutoff).ExecuteDeleteAsync(ct);
             await db.AlertEvents.Where(a => a.ClearedAt < cutoff).ExecuteDeleteAsync(ct);

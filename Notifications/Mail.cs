@@ -3,15 +3,28 @@ using Acre.Localization;
 
 namespace Acre.Notifications;
 
-/// <summary>What a review invitation or reminder says. Built by the Reviews module, rendered here.</summary>
-public sealed record ReviewMailContent(
-    bool Reminder, string GroupName, string SourceName, int DirectMembers, int EffectiveMembers,
-    DateTimeOffset CapturedAt, DateTimeOffset? Deadline, int ResponseDays, string? FallbackReason, string? Link);
+public enum PacketMailKind { Invitation, Update, Reminder }
+
+public sealed record PacketMailGroup(string Name, string Source);
+
+/// <summary>How many fallback reviews share one routing reason (an encoded message).</summary>
+public sealed record PacketMailReason(string Reason, int Count);
+
+/// <summary>
+/// What a packet mail says: one mail per recipient and schedule occurrence instead of one per group. <see cref="Count"/> is
+/// how many groups this mail announces (or still waits for, in a reminder); <see cref="Open"/> is everything still open in
+/// the packet. A fallback mail summarizes by <see cref="Reasons"/> and links to the administration instead of a token.
+/// </summary>
+public sealed record PacketMailContent(PacketMailKind Kind, bool Fallback, int Count, int Open, IReadOnlyList<PacketMailGroup> Groups,
+    DateTimeOffset? Deadline, int ResponseDays, string? Link, IReadOnlyList<PacketMailReason> Reasons, string BaseUrl)
+{
+    public const int ListLimit = 25;
+}
 
 /// <summary>A participant's decision about a pending job, made with the write lock held.</summary>
 public abstract record Preparation
 {
-    public sealed record Send(string To, string Language, ReviewMailContent Content) : Preparation;
+    public sealed record Send(string To, string Language, PacketMailContent Content, string? Payload = null) : Preparation;
     public sealed record Cancel : Preparation;
     public sealed record Postpone(DateTimeOffset Until) : Preparation;
     public sealed record Fail(Msg Error) : Preparation;
@@ -36,49 +49,107 @@ public interface IOutboxParticipant
 /// <summary>Email templates in the recipient's language: a plain-text body plus an HTML alternative in the organization's branding.</summary>
 public sealed class MailTemplates(Text text)
 {
-    public MailMessageText Review(ReviewMailContent mail, Formatting f, MailBrand? brand = null)
+    public MailMessageText Packet(PacketMailContent mail, Formatting f, MailBrand? brand = null)
     {
         brand ??= MailBrand.Default;
-        var facts = new List<string>
-        {
-            text.Format(f, "mail.review.group", mail.GroupName),
-            text.Format(f, "mail.review.source", mail.SourceName),
-            text.Format(f, "mail.review.counts", mail.DirectMembers, mail.EffectiveMembers),
-            text.Format(f, "mail.review.snapshot", mail.CapturedAt)
-        };
-        if (mail.FallbackReason is not null)
-            facts.Add(text.Format(f, "mail.review.fallback", text.Render(f, mail.FallbackReason)));
-        facts.Add(mail.Deadline is { } deadline
-            ? text.Format(f, "mail.review.deadline", deadline)
-            : text.Format(f, "mail.review.window", mail.ResponseDays));
-        var intro = text.Format(f, mail.Reminder ? "mail.review.reminder-intro" : "mail.review.intro");
-        var privacy = text.Format(f, "mail.review.privacy", brand.Name);
+        return mail.Fallback ? Fallback(mail, f, brand) : Owner(mail, f, brand);
+    }
 
+    private MailMessageText Owner(PacketMailContent mail, Formatting f, MailBrand brand)
+    {
+        var (subjectKey, introKey) = mail.Kind switch
+        {
+            PacketMailKind.Update => ("mail.packet.update-subject", "mail.packet.update-intro"),
+            PacketMailKind.Reminder => ("mail.packet.reminder-subject", "mail.packet.reminder-intro"),
+            _ => ("mail.packet.subject", "mail.packet.intro")
+        };
+        var subject = Truncate(text.Format(f, subjectKey, mail.Count, brand.Name));
+        var intro = text.Format(f, introKey, mail.Count, mail.Open);
+        var privacy = text.Format(f, "mail.review.privacy", brand.Name);
         var lines = new List<string> { intro, "" };
-        lines.AddRange(facts);
-        lines.Add("");
         var html = new MailHtml(brand, f.Language);
-        html.Heading(mail.GroupName);
+        html.Heading(subject);
         html.Paragraph(intro);
-        html.Facts(facts);
+
+        var groups = mail.Groups.Take(PacketMailContent.ListLimit).Select(g => text.Format(f, "mail.packet.group", g.Name, g.Source)).ToList();
+        if (mail.Count > groups.Count)
+            groups.Add(text.Format(f, "mail.digest.more", mail.Count - groups.Count));
+        lines.AddRange(groups.Select(g => "- " + g));
+        lines.Add("");
+        html.Facts(groups);
+
+        var window = mail.Deadline is { } deadline
+            ? text.Format(f, "mail.review.deadline", deadline)
+            : text.Format(f, "mail.packet.window", mail.ResponseDays);
+        lines.Add(window);
+        html.Paragraph(window);
+        var how = text.Format(f, "mail.packet.how");
+        lines.Add(how);
+        lines.Add("");
+        html.Paragraph(how);
         if (mail.Link is { } link)
         {
             lines.Add(text.Format(f, "mail.review.link"));
             lines.Add(link);
             lines.Add("");
             lines.Add(text.Format(f, "mail.review.forwarding"));
-            html.Button(text.Format(f, "mail.review.button"), link);
+            html.Button(text.Format(f, "mail.packet.button"), link);
             html.Small(text.Format(f, "mail.review.link") + " " + link);
             html.Small(text.Format(f, "mail.review.forwarding"));
         }
         else
         {
-            lines.Add(text.Format(f, "mail.review.reminder-link"));
-            html.Paragraph(text.Format(f, "mail.review.reminder-link"));
+            lines.Add(text.Format(f, "mail.packet.reminder-link"));
+            html.Paragraph(text.Format(f, "mail.packet.reminder-link"));
         }
         lines.Add(privacy);
-        var subject = text.Format(f, mail.Reminder ? "mail.review.reminder-subject" : "mail.review.subject", mail.GroupName);
         return new MailMessageText(subject, string.Join('\n', lines), html.Render(subject, privacy, Support(f, brand)), brand.Logo);
+    }
+
+    private MailMessageText Fallback(PacketMailContent mail, Formatting f, MailBrand brand)
+    {
+        var subject = Truncate(text.Format(f, "mail.fallback.subject", mail.Open, brand.Name));
+        var intro = text.Format(f, mail.Kind == PacketMailKind.Update ? "mail.fallback.update-intro" : "mail.fallback.intro", mail.Open, mail.Count);
+        var lines = new List<string> { intro, "" };
+        var html = new MailHtml(brand, f.Language);
+        html.Heading(subject);
+        html.Paragraph(intro);
+        var reasons = mail.Reasons.Select(r => text.Format(f, "mail.fallback.reason", ReasonLabel(f, r.Reason), r.Count)).ToList();
+        lines.AddRange(reasons.Select(r => "- " + r));
+        lines.Add("");
+        html.Facts(reasons);
+        var next = text.Format(f, "mail.fallback.next");
+        lines.Add(next);
+        html.Paragraph(next);
+        (string Key, string Path)[] targets =
+        [
+            ("mail.fallback.link-unowned", "/Admin/Groups?unowned=true"),
+            ("mail.fallback.link-owners", "/Admin/Owners?problems=true"),
+            ("mail.fallback.link-reviews", "/Admin/Reviews?status=fallback")
+        ];
+        var items = new List<(string Text, string Url)>();
+        foreach (var (key, path) in targets)
+        {
+            var label = text.Format(f, key);
+            lines.Add("- " + label + ": " + mail.BaseUrl + path);
+            items.Add((label, mail.BaseUrl + path));
+        }
+        lines.Add("");
+        html.Links(items);
+        html.Button(text.Format(f, "mail.fallback.button"), mail.BaseUrl + "/Admin/Reviews?status=fallback");
+        var signIn = text.Format(f, "mail.fallback.sign-in");
+        lines.Add(signIn);
+        html.Small(signIn);
+        return new MailMessageText(subject, string.Join('\n', lines), html.Render(subject, null, Support(f, brand)), brand.Logo);
+    }
+
+    /// <summary>A short label for a routing reason; reasons from older releases fall back to their full text.</summary>
+    private string ReasonLabel(Formatting f, string reason)
+    {
+        if (Msg.TryDecode(reason, out var message) && message!.Key.StartsWith("route.", StringComparison.Ordinal) &&
+            text.Has("mail.fallback." + message.Key))
+            return text.Format(f, "mail.fallback." + message.Key);
+        return text.Render(f, reason);
     }
 
     public MailMessageText Digest(IReadOnlyList<Alert> alerts, string baseUrl, Formatting f, MailBrand? brand = null)

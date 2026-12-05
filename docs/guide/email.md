@@ -1,6 +1,6 @@
 # Email delivery
 
-Acre sends review invitations, reminders and alert digests through an SMTP relay. Configure it in
+Acre sends review mails (invitations, follow-ups, reminders) and alert digests through an SMTP relay. Configure it in
 *Settings → Email delivery*.
 
 ![Email settings](../assets/screens/email.png)
@@ -33,8 +33,9 @@ The **Send a test email** box sends with the **saved** settings:
 | Email | What it is |
 | --- | --- |
 | **Test message** | A short message confirming that delivery works. |
-| **Review invitation** | A sample invitation with example group and member counts. |
+| **Review invitation** | A sample owner mail with example groups. |
 | **Review reminder** | The same as a reminder. |
+| **Summary for the fallback mailbox** | A sample of the summary for groups without a reachable owner. |
 | **Alert summary** | A digest of the currently open alerts, or two examples if there are none. |
 
 Choose the recipient and the language. Samples carry `[Sample]` in the subject and use your branding.
@@ -50,19 +51,41 @@ SMTP acceptance does not prove inbox delivery. Check spam filters, SPF, DKIM and
 
 | Email | Recipient | Language |
 | --- | --- | --- |
-| Invitation and reminder | The effective owner, or the fallback mailbox | The owner's `preferredLanguage` from the directory if supported, otherwise the organization language |
+| Invitation, follow-up and reminder | The effective owner: one mail for all its groups per occurrence | The owner's `preferredLanguage` from the directory if supported, otherwise the organization language |
+| Fallback summary | The fallback mailbox: one mail for all groups without a reachable owner | Organization language |
 | Alert digest | The fallback mailbox | Organization language |
 | Test emails | The chosen recipient | The chosen language |
 
-Emails are sent as HTML with a plain-text alternative. PNG, JPEG and WebP logos are embedded; with an SVG logo the
+See [Review mails](reviews.md#review-mails) for when they are sent. Emails are sent as HTML with a plain-text alternative. PNG, JPEG and WebP logos are embedded; with an SVG logo the
 emails show the name instead.
 
 ## Delivery and retries
 
 Emails are queued in a durable outbox and sent by the background worker. Temporary errors are retried with increasing
-delays, up to six attempts. A definitive rejection of an owner's address reroutes the review to the fallback mailbox.
+delays, up to six attempts. A definitive rejection of an owner's address reroutes the owner's open reviews to the fallback mailbox.
 Failed jobs raise an alert; the dashboard counts them, and **Activity → Mail delivery** lists every job with its
 state, attempts and error.
 
 Alert digests group everything that changed: reported issues go out at once, other alerts wait at least five minutes
 after the previous digest, and one digest lists at most 25 alerts.
+
+## Pause and mail brake
+
+**Activity → Mail delivery** shows at the top whether mail is being sent and how many mails are waiting:
+
+- **Pause sending** holds every mail in the queue. Nothing is lost.
+- **Resume sending** sends the queue.
+- **Discard queued mail** cancels every waiting mail and invalidates its links. Open reviews are announced again in
+  one bundled mail per recipient, at the earliest after 24 hours. Alerts appear again in the next digest.
+
+The **mail brake** under *Settings → Email delivery* protects mailboxes from floods: if one recipient would get more
+mails within 24 hours than allowed (default 50), Acre pauses all sending, raises an alert and waits for an
+administrator to resume. `0` turns the brake off. Normally a recipient gets one mail per occurrence, at most one
+follow-up a day and one reminder, so the default leaves a lot of room.
+
+To start a container without sending anything, set the environment variable `Acre__PauseMail=true`. Sending stays
+paused, whatever the console says, until the variable is removed and the container restarted. Use it after a restore,
+when moving to a new host, or to inspect the queue before an upgrade.
+
+`Acre__MailSettleMinutes` (default `15`, `0` to `120`) sets how long Acre waits after the first review of a packet is
+ready before it sends the invitation.

@@ -13,7 +13,7 @@ namespace Acre.Pages.Admin;
 /// The activity history: alerts, synchronization runs, mail jobs and the audit log, each as a table that can be
 /// searched, filtered by state and date, sorted by column and exported as CSV with the same filters.
 /// </summary>
-public sealed class OperationsModel(AcreDb db) : AdminPage
+public sealed class OperationsModel(AcreDb db, Acre.Notifications.MailControl mail) : AdminPage
 {
     public const int ExportLimit = 100_000;
     public static readonly IReadOnlyList<string> TabKeys = ["alerts", "sync", "outbox", "audit"];
@@ -40,6 +40,20 @@ public sealed class OperationsModel(AcreDb db) : AdminPage
     public (long Id, string Name)[] Sources { get; private set; } = [];
     public string[] Actions { get; private set; } = [];
     public string[] Outcomes { get; private set; } = [];
+    public Acre.Notifications.MailState? MailState { get; private set; }
+
+    public Task<IActionResult> OnPostPauseAsync(CancellationToken ct) => MailActionAsync(async () => { await mail.PauseAsync(Actor, ct); Tell("notice.mail-paused"); });
+
+    public Task<IActionResult> OnPostResumeAsync(CancellationToken ct) => MailActionAsync(async () => { await mail.ResumeAsync(Actor, ct); Tell("notice.mail-resumed"); });
+
+    public Task<IActionResult> OnPostDiscardAsync(CancellationToken ct) =>
+        MailActionAsync(async () => Tell("notice.mail-discarded", await mail.DiscardAsync(Actor, ct)));
+
+    private async Task<IActionResult> MailActionAsync(Func<Task> action)
+    {
+        await action();
+        return RedirectToPage(new { tab = "outbox" });
+    }
 
     /// <summary>The state filter choices of the current tab, as value and resource key.</summary>
     public IReadOnlyList<(string Value, string Label)> States => Tab switch
@@ -74,7 +88,10 @@ public sealed class OperationsModel(AcreDb db) : AdminPage
         {
             case "alerts": Alerts = await ReadPageAsync(AlertQuery(), ct); break;
             case "sync": SyncRuns = await ReadPageAsync(SyncQuery(), ct); break;
-            case "outbox": Outbox = await ReadPageAsync(OutboxQuery(), ct); break;
+            case "outbox":
+                Outbox = await ReadPageAsync(OutboxQuery(), ct);
+                MailState = await mail.ReadAsync(ct);
+                break;
             default: Audit = await ReadPageAsync(AuditQuery(), ct); break;
         }
         return Page();
@@ -107,11 +124,12 @@ public sealed class OperationsModel(AcreDb db) : AdminPage
                 });
                 break;
             case "outbox":
-                header = ["outbox.col.job", "ops.col.review", "outbox.col.kind", "outbox.col.state", "outbox.col.attempts", "outbox.col.next",
-                    "outbox.col.accepted", "ops.col.diagnostic"];
+                header = ["outbox.col.job", "ops.col.review", "outbox.col.packet", "outbox.col.recipient", "outbox.col.kind", "outbox.col.state",
+                    "outbox.col.attempts", "outbox.col.next", "outbox.col.accepted", "ops.col.diagnostic"];
                 rows = (await OutboxQuery().Take(ExportLimit).ToArrayAsync(ct)).Select(j => new[]
                 {
-                    j.Id.ToString(CultureInfo.InvariantCulture), j.ReviewId?.ToString(CultureInfo.InvariantCulture), ui.Enum(j.Kind), ui.Enum(j.State),
+                    j.Id.ToString(CultureInfo.InvariantCulture), j.ReviewId?.ToString(CultureInfo.InvariantCulture),
+                    j.PacketId?.ToString(CultureInfo.InvariantCulture), j.Recipient, ui.Enum(j.Kind), ui.Enum(j.State),
                     j.Attempts.ToString(CultureInfo.InvariantCulture), j.State == JobState.Pending ? Time(j.Due) : "", Time(j.Accepted),
                     j.Error is null ? "" : ui.Msg(j.Error)
                 });
@@ -260,12 +278,12 @@ public sealed class OperationsModel(AcreDb db) : AdminPage
         if (ReviewId is { } id) jobs = jobs.Where(j => j.ReviewId == id);
         if (State is not null && Enum.TryParse<JobState>(State, ignoreCase: true, out var state)) jobs = jobs.Where(j => j.State == state);
         if (Kind is not null && Enum.TryParse<JobKind>(Kind, out var kind)) jobs = jobs.Where(j => j.Kind == kind);
-        if (Q is { } q) jobs = jobs.Where(j => EF.Functions.ILike(j.LastError!, AdminInput.SearchPattern(q)));
+        if (Q is { } q) jobs = jobs.Where(j => EF.Functions.ILike(j.LastError!, AdminInput.SearchPattern(q)) || EF.Functions.ILike(j.Recipient!, AdminInput.SearchPattern(q)));
         if (start is { } s) jobs = jobs.Where(j => j.CreatedAt >= s);
         if (end is { } e) jobs = jobs.Where(j => j.CreatedAt < e);
         var rows = jobs.Select(j => new DeliveryRow
         {
-            Id = j.Id, ReviewId = j.ReviewId, Kind = j.Kind, State = j.State, Attempts = j.Attempts, Due = j.DueAt, Accepted = j.AcceptedAt, Error = j.LastError
+            Id = j.Id, ReviewId = j.ReviewId, PacketId = j.PacketId, Recipient = j.Recipient, Kind = j.Kind, State = j.State, Attempts = j.Attempts, Due = j.DueAt, Accepted = j.AcceptedAt, Error = j.LastError
         });
         return SortKey switch
         {
@@ -345,6 +363,8 @@ public sealed class OperationsModel(AcreDb db) : AdminPage
     {
         public long Id { get; init; }
         public long? ReviewId { get; init; }
+        public long? PacketId { get; init; }
+        public string? Recipient { get; init; }
         public JobKind Kind { get; init; }
         public JobState State { get; init; }
         public int Attempts { get; init; }

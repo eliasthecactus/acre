@@ -31,9 +31,9 @@ On a group's page, under *Review schedule*:
 1. At the send time, the worker starts a review for every due group that has an effective schedule.
 2. If the previous review of that group is still open, it is closed as **expired** (superseded) and an overdue alert
    is kept in the history.
-3. The new review captures a snapshot and verifies the owner. When both are ready, the invitation is sent; otherwise
-   the review stays **blocked** until they are.
-4. Without a decision, a reminder is sent after the configured number of days.
+3. The new review captures a snapshot and verifies the owner. When both are ready, it joins the owner's packet, and
+   the owner gets one invitation for all groups of this run; otherwise the review stays **blocked** until they are.
+4. If groups are still open, one reminder is sent after the configured number of days.
 5. After the deadline the review is **overdue**: it stays open, and an alert is raised.
 
 ## Manual reviews

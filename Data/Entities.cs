@@ -7,7 +7,8 @@ public enum ObjectKind { Group, User, Device, ServicePrincipal, ForeignPrincipal
 public enum Recurrence { Weekly, Monthly, EveryNDays }
 public enum ReviewState { Blocked, Open, Approved, IssueReported, Expired, Cancelled }
 public enum ReviewDecision { Approve, Issue }
-public enum JobKind { Invitation, Reminder, Alert }
+/// <summary>Mail jobs. <see cref="Invitation"/>, <see cref="Update"/> and <see cref="Reminder"/> belong to a review packet (older releases tied them to one review).</summary>
+public enum JobKind { Invitation, Reminder, Alert, Update }
 public enum JobState { Pending, Accepted, Failed, Cancelled }
 public enum CertificateRole { Root, Server, Request }
 /// <summary>How Acre talks to the SMTP relay. <see cref="None"/> is only allowed without relay credentials.</summary>
@@ -41,6 +42,21 @@ public sealed class Settings
     public string? SupportEmail { get; set; }
     /// <summary>Bumped on every branding change so stylesheet and image URLs change with it.</summary>
     public int BrandVersion { get; set; } = 1;
+    /// <summary>When set, the outbox sends nothing until an administrator resumes it.</summary>
+    public bool MailPaused { get; set; }
+    /// <summary>Why mail is paused, as an encoded message.</summary>
+    public string? MailPauseReason { get; set; }
+    public DateTimeOffset? MailPausedAt { get; set; }
+    /// <summary>Mails one recipient may receive within 24 hours before Acre pauses all sending; 0 turns the brake off.</summary>
+    public int MailDailyLimit { get; set; } = MailLimits.DefaultDaily;
+    /// <summary>The brake counts only mail accepted after the last resume.</summary>
+    public DateTimeOffset? MailResumedAt { get; set; }
+}
+
+public static class MailLimits
+{
+    public const int DefaultDaily = 50;
+    public const int MaxDaily = 10_000;
 }
 
 /// <summary>An uploaded branding image: the logo, its dark-mode variant or the square icon used as favicon.</summary>
@@ -162,6 +178,41 @@ public sealed class Review
     public DateTimeOffset? ClosedAt { get; set; }
     public string? CloseReason { get; set; }
     public string? ResolutionNote { get; set; }
+    /// <summary>The packet whose mail announces this review to its current recipient.</summary>
+    public long? PacketId { get; set; }
+    /// <summary>When a mail to the current recipient that names this review was accepted by SMTP.</summary>
+    public DateTimeOffset? AnnouncedAt { get; set; }
+}
+
+/// <summary>
+/// Everything one recipient has to review for one schedule occurrence. Recipients get one mail per packet, at most one
+/// follow-up a day for reviews added later, and one reminder; never one mail per group.
+/// </summary>
+public sealed class ReviewPacket
+{
+    public long Id { get; set; }
+    /// <summary>The owner, or null for the fallback mailbox.</summary>
+    public long? OwnerId { get; set; }
+    public string Email { get; set; } = "";
+    public DateTimeOffset? OccurrenceAt { get; set; }
+    public DateTimeOffset OpenedAt { get; set; }
+    /// <summary>Last time a review joined or left; follow-up mails wait until the packet has settled.</summary>
+    public DateTimeOffset ChangedAt { get; set; }
+    public DateTimeOffset? FirstMailAt { get; set; }
+    public DateTimeOffset? LastMailAt { get; set; }
+    public bool ReminderQueued { get; set; }
+    public DateTimeOffset? ClosedAt { get; set; }
+}
+
+/// <summary>A link in a packet mail. Only the SHA-256 digest of its token is stored.</summary>
+public sealed class PacketLink
+{
+    public long Id { get; set; }
+    public long PacketId { get; set; }
+    public string Digest { get; set; } = "";
+    public DateTimeOffset IssuedAt { get; set; }
+    public DateTimeOffset? ExpiresAt { get; set; }
+    public DateTimeOffset? RevokedAt { get; set; }
 }
 
 public sealed class Snapshot
@@ -205,6 +256,10 @@ public sealed class OutboxJob
     public JobState State { get; set; }
     public long? ReviewId { get; set; }
     public long? InvitationId { get; set; }
+    public long? PacketId { get; set; }
+    public long? LinkId { get; set; }
+    /// <summary>The lower-case recipient address, recorded when the job is handed to SMTP.</summary>
+    public string? Recipient { get; set; }
     // Alert digests list the alert revisions they announce; delivery skips any that cleared or changed since.
     public string? Payload { get; set; }
     public string? ProtectedToken { get; set; }

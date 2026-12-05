@@ -61,8 +61,8 @@ keeps an audit trail of everything that happened. It never writes to a directory
   group.
 - **Schedules and reminders.** Weekly, monthly or every N days, with a response window and a reminder. Each group can
   override or pause the global schedule. Manual reviews are always possible.
-- **Simple for reviewers.** Owners open a personal link from the email, see the members and choose *Approve* or
-  *Report an issue*. No account, no sign-in, no training.
+- **Simple for reviewers.** Each owner gets one email for all due groups, opens a personal link, confirms the correct
+  groups together and reports problems per group. No account, no sign-in, no training.
 - **Audit and alerts.** Every change, decision and delivery outcome is recorded in an append-only audit log. Problems
   raise alerts in the console and in an email digest. The activity log can be filtered, sorted and exported as CSV.
 - **Your look.** Name, colour, logo, typeface and corner style apply to the console, the review pages and the HTML

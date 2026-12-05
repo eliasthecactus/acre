@@ -20,6 +20,8 @@ public sealed class AcreDb(DbContextOptions<AcreDb> options) : IdentityDbContext
     public DbSet<Decision> Decisions => Set<Decision>();
     public DbSet<Invitation> Invitations => Set<Invitation>();
     public DbSet<OutboxJob> Outbox => Set<OutboxJob>();
+    public DbSet<ReviewPacket> Packets => Set<ReviewPacket>();
+    public DbSet<PacketLink> PacketLinks => Set<PacketLink>();
     public DbSet<Alert> Alerts => Set<Alert>();
     public DbSet<AlertEvent> AlertEvents => Set<AlertEvent>();
     public DbSet<AuditEvent> Audit => Set<AuditEvent>();
@@ -97,6 +99,18 @@ public sealed class AcreDb(DbContextOptions<AcreDb> options) : IdentityDbContext
             .HasFilter($"\"State\" IN ({(int)ReviewState.Blocked}, {(int)ReviewState.Open})");
         reviews.HasIndex(x => new { x.State, x.Deadline });
         reviews.HasIndex(x => x.ClosedAt);
+        reviews.HasIndex(x => x.PacketId);
+        reviews.HasOne<ReviewPacket>().WithMany().HasForeignKey(x => x.PacketId).OnDelete(DeleteBehavior.SetNull);
+        var packets = model.Entity<ReviewPacket>();
+        packets.ToTable("Packets");
+        packets.Property(x => x.Email).HasMaxLength(320);
+        packets.HasOne<DirectoryObject>().WithMany().HasForeignKey(x => x.OwnerId).OnDelete(DeleteBehavior.Restrict);
+        packets.HasIndex(x => new { x.ClosedAt, x.OwnerId });
+        var links = model.Entity<PacketLink>();
+        links.ToTable("PacketLinks");
+        links.HasOne<ReviewPacket>().WithMany().HasForeignKey(x => x.PacketId).OnDelete(DeleteBehavior.Cascade);
+        links.HasIndex(x => x.Digest).IsUnique();
+        links.HasIndex(x => new { x.PacketId, x.RevokedAt });
 
         var snapshots = model.Entity<Snapshot>();
         snapshots.HasKey(x => new { x.ReviewId, x.Version });
@@ -112,7 +126,12 @@ public sealed class AcreDb(DbContextOptions<AcreDb> options) : IdentityDbContext
         var jobs = model.Entity<OutboxJob>();
         jobs.HasOne<Review>().WithMany().HasForeignKey(x => x.ReviewId).OnDelete(DeleteBehavior.Cascade);
         jobs.HasOne<Invitation>().WithMany().HasForeignKey(x => x.InvitationId).OnDelete(DeleteBehavior.SetNull);
+        jobs.HasOne<ReviewPacket>().WithMany().HasForeignKey(x => x.PacketId).OnDelete(DeleteBehavior.Cascade);
+        jobs.HasOne<PacketLink>().WithMany().HasForeignKey(x => x.LinkId).OnDelete(DeleteBehavior.SetNull);
         jobs.Property(x => x.Payload).HasColumnType("jsonb");
+        jobs.Property(x => x.Recipient).HasMaxLength(320);
+        jobs.HasIndex(x => new { x.Recipient, x.AcceptedAt });
+        jobs.HasIndex(x => new { x.PacketId, x.State });
         jobs.HasIndex(x => x.Key).IsUnique();
         jobs.HasIndex(x => new { x.State, x.DueAt });
         model.Entity<Alert>().HasIndex(x => x.Key).IsUnique();

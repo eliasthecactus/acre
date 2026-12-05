@@ -2,6 +2,7 @@ using Acre.Audit;
 using Acre.Data;
 using Acre.Infrastructure;
 using Acre.Localization;
+using Acre.Organization;
 using Microsoft.EntityFrameworkCore;
 
 namespace Acre.Notifications;
@@ -93,8 +94,10 @@ public sealed class SmtpSettings(AcreDb db, AlertService alerts, AuditLog audit,
         var brand = await MailBrand.LoadAsync(db, candidate, ct);
         var message = kind switch
         {
-            SampleKind.Review => Sample(templates.Review(await SampleReviewAsync(candidate, f, ct), f, brand), f),
-            SampleKind.Reminder => Sample(templates.Review(await SampleReviewAsync(candidate, f, ct) with { Reminder = true }, f, brand), f),
+            SampleKind.Review => Sample(templates.Packet(await SamplePacketAsync(candidate, f, ct), f, brand), f),
+            SampleKind.Reminder => Sample(templates.Packet(await SamplePacketAsync(candidate, f, ct) with
+                { Kind = PacketMailKind.Reminder, Link = null, Deadline = clock.GetUtcNow().AddDays(2) }, f, brand), f),
+            SampleKind.Fallback => Sample(templates.Packet(SampleFallback(candidate), f, brand), f),
             SampleKind.Digest => Sample(templates.Digest(await SampleAlertsAsync(ct), candidate.BaseUrl, f, brand), f),
             _ => templates.SmtpTest(f, brand)
         };
@@ -127,14 +130,24 @@ public sealed class SmtpSettings(AcreDb db, AlertService alerts, AuditLog audit,
     private MailMessageText Sample(MailMessageText message, Formatting f) =>
         message with { Subject = text.Format(f, "mail.sample.subject", message.Subject) };
 
-    private async Task<ReviewMailContent> SampleReviewAsync(Settings settings, Formatting f, CancellationToken ct)
+    private async Task<PacketMailContent> SamplePacketAsync(Settings settings, Formatting f, CancellationToken ct)
     {
-        var source = await db.Sources.AsNoTracking().OrderBy(s => s.Id).Select(s => s.Name).FirstOrDefaultAsync(ct);
-        var now = clock.GetUtcNow();
+        var source = await db.Sources.AsNoTracking().OrderBy(s => s.Id).Select(s => s.Name).FirstOrDefaultAsync(ct)
+            ?? text.Format(f, "mail.sample.source");
         var rule = ScheduleRule.Read(settings.ScheduleJson);
-        return new ReviewMailContent(false, text.Format(f, "mail.sample.group"), source ?? text.Format(f, "mail.sample.source"),
-            12, 18, now, now.AddDays(rule.ResponseDays), rule.ResponseDays, null, settings.BaseUrl + "/Review");
+        PacketMailGroup[] groups =
+        [
+            new(text.Format(f, "mail.sample.group"), source),
+            new(text.Format(f, "mail.sample.group-2"), source),
+            new(text.Format(f, "mail.sample.group-3"), source)
+        ];
+        return new PacketMailContent(PacketMailKind.Invitation, false, groups.Length, groups.Length, groups, null, rule.ResponseDays,
+            settings.BaseUrl + "/Review", [], settings.BaseUrl);
     }
+
+    private static PacketMailContent SampleFallback(Settings settings) => new(PacketMailKind.Invitation, true, 42, 42, [], null, 7, null,
+        [new PacketMailReason(OwnerReasons.Unowned, 37), new PacketMailReason(OwnerReasons.Disabled, 4), new PacketMailReason(OwnerReasons.Missing, 1)],
+        settings.BaseUrl);
 
     private async Task<IReadOnlyList<Alert>> SampleAlertsAsync(CancellationToken ct)
     {
@@ -160,7 +173,7 @@ public sealed class SmtpSettings(AcreDb db, AlertService alerts, AuditLog audit,
 
     public enum TestOutcome { Accepted, Failed, Changed }
 
-    public enum SampleKind { Test, Review, Reminder, Digest }
+    public enum SampleKind { Test, Review, Reminder, Fallback, Digest }
 
     private static string? Optional(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 

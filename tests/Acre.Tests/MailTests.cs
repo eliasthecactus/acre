@@ -10,28 +10,63 @@ public class MailTests
     private static readonly MailTemplates Templates = new(new Text());
     private static readonly TimeZoneInfo Zurich = TimeZoneInfo.FindSystemTimeZoneById("Europe/Zurich");
 
-    private static ReviewMailContent Content(bool reminder = false, string? link = "https://acre.example/Review?token=abc",
-        string? reason = null) =>
-        new(reminder, "Finance", "corp.example", 1234, 5678, new DateTimeOffset(2026, 11, 5, 8, 0, 0, TimeSpan.Zero),
-            null, 7, reason, link);
+    private static PacketMailContent Owner(PacketMailKind kind = PacketMailKind.Invitation, string? link = "https://acre.example/Review?token=abc",
+        int count = 2) =>
+        new(kind, false, count, count + 1, [new PacketMailGroup("Finance", "corp.example"), new PacketMailGroup("HR", "corp.example")],
+            kind == PacketMailKind.Reminder ? new DateTimeOffset(2026, 11, 5, 8, 0, 0, TimeSpan.Zero) : null, 7, link, [], "https://acre.example");
 
     [Fact]
-    public void Invitation_is_rendered_in_German()
+    public void Owner_mail_lists_every_group_once_in_German()
     {
-        var mail = Templates.Review(Content(reason: new Msg("route.unowned").Encode()), Cultures.Formatting("de", Zurich));
-        Assert.Equal("Zugriffsüberprüfung: Finance", mail.Subject);
-        Assert.Contains("Direkte Mitglieder: 1'234; effektive Mitglieder: 5'678.", mail.Body);
-        Assert.Contains("05.11.2026, 09.00 Uhr", mail.Body);
-        Assert.Contains("Es ist keine direkte oder geerbte verantwortliche Person zugewiesen.", mail.Body);
+        var mail = Templates.Packet(Owner(), Cultures.Formatting("de", Zurich));
+        Assert.Equal("Zugriffsüberprüfung: 2 Gruppe(n) zu prüfen", mail.Subject);
+        Assert.Contains("- Finance (corp.example)", mail.Body);
+        Assert.Contains("- HR (corp.example)", mail.Body);
+        Assert.Contains("innert 7 Tag(en)", mail.Body);
         Assert.Contains("https://acre.example/Review?token=abc", mail.Body);
-        Assert.Contains("7 Tag(e)", mail.Body);
+    }
+
+    [Fact]
+    public void Long_packets_are_cut_with_a_count()
+    {
+        var groups = Enumerable.Range(1, 30).Select(i => new PacketMailGroup($"Group {i}", "corp")).ToArray();
+        var content = new PacketMailContent(PacketMailKind.Invitation, false, 1200, 1200, groups.Take(PacketMailContent.ListLimit).ToArray(),
+            null, 7, "https://acre.example/Review?token=abc", [], "https://acre.example");
+        var mail = Templates.Packet(content, Cultures.Formatting("de", Zurich));
+        Assert.Contains("Group 25", mail.Body);
+        Assert.DoesNotContain("Group 26", mail.Body);
+        Assert.Contains("und 1'175 weitere.", mail.Body);
+    }
+
+    [Fact]
+    public void Follow_up_names_the_new_groups_and_the_total()
+    {
+        var mail = Templates.Packet(Owner(PacketMailKind.Update), Cultures.Formatting("en", Zurich));
+        Assert.Equal("Access review: 2 more group(s) to check", mail.Subject);
+        Assert.Contains("3 group(s) are open in total", mail.Body);
     }
 
     [Fact]
     public void Reminder_never_contains_a_link()
     {
-        var mail = Templates.Review(Content(reminder: true, link: null), Cultures.Formatting("en", Zurich));
+        var mail = Templates.Packet(Owner(PacketMailKind.Reminder, link: null), Cultures.Formatting("en", Zurich));
         Assert.StartsWith("Reminder", mail.Subject);
+        Assert.DoesNotContain("token=", mail.Body);
+        Assert.Contains("05.11.2026", Templates.Packet(Owner(PacketMailKind.Reminder, link: null), Cultures.Formatting("de", Zurich)).Body);
+    }
+
+    [Fact]
+    public void Fallback_mail_summarizes_reasons_and_links_to_the_administration()
+    {
+        var content = new PacketMailContent(PacketMailKind.Invitation, true, 3000, 3000, [], null, 7, null,
+            [new PacketMailReason(new Msg("route.unowned").Encode(), 2990), new PacketMailReason(new Msg("route.disabled").Encode(), 10)],
+            "https://acre.example");
+        var mail = Templates.Packet(content, Cultures.Formatting("de", Zurich));
+        Assert.Equal("Acre: 3'000 Gruppe(n) ohne erreichbare verantwortliche Person", mail.Subject);
+        Assert.Contains("- Keine verantwortliche Person zugewiesen: 2'990", mail.Body);
+        Assert.Contains("- Verantwortliche Person deaktiviert: 10", mail.Body);
+        Assert.Contains("https://acre.example/Admin/Groups?unowned=true", mail.Body);
+        Assert.Contains("https://acre.example/Admin/Reviews?status=fallback", mail.Body);
         Assert.DoesNotContain("token=", mail.Body);
     }
 
@@ -59,9 +94,9 @@ public class BrandedMailTests
     public void Html_part_carries_the_brand_and_escapes_content()
     {
         var brand = new MailBrand("Contoso Reviews", "#dc2626", "help@contoso.example", new MailImage([1, 2, 3], "image/png"));
-        var content = new ReviewMailContent(false, "<Finance & Co>", "corp", 1, 2, DateTimeOffset.UnixEpoch, null, 7, null,
-            "https://acre.example/Review?token=abc");
-        var mail = Templates.Review(content, Cultures.Formatting("en", TimeZoneInfo.Utc), brand);
+        var content = new PacketMailContent(PacketMailKind.Invitation, false, 1, 1, [new PacketMailGroup("<Finance & Co>", "corp")], null, 7,
+            "https://acre.example/Review?token=abc", [], "https://acre.example");
+        var mail = Templates.Packet(content, Cultures.Formatting("en", TimeZoneInfo.Utc), brand);
         Assert.NotNull(mail.Html);
         Assert.Contains("cid:brand-logo", mail.Html);
         Assert.Contains("background:#dc2626", mail.Html);

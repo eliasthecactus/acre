@@ -12,6 +12,9 @@ public sealed class ReviewModel(AcreDb db, ReviewService reviews) : AdminPage
     [BindProperty(SupportsGet = true)] public int? Version { get; set; }
     [BindProperty, StringLength(8000, ErrorMessage = "val.length"), Display(Name = "field.resolution-note")] public string? ResolutionNote { get; set; }
     [BindProperty] public bool RequestNew { get; set; }
+    [BindProperty] public ReviewDecision? Choice { get; set; }
+    [BindProperty, StringLength(8000, ErrorMessage = "val.length"), Display(Name = "review.comment")] public string? Comment { get; set; }
+    [BindProperty] public int DecisionVersion { get; set; }
 
     public Data.Review Review { get; private set; } = null!;
     public string GroupName { get; private set; } = "";
@@ -20,7 +23,10 @@ public sealed class ReviewModel(AcreDb db, ReviewService reviews) : AdminPage
     public SnapshotData? Membership { get; private set; }
     public SnapshotVersion[] Versions { get; private set; } = [];
     public Delivery[] Mail { get; private set; } = [];
+    public ReviewPacket? Packet { get; private set; }
     public bool Actionable => Review.State is ReviewState.Open or ReviewState.Blocked;
+    /// <summary>Reviews routed to the fallback mailbox are decided here by an administrator.</summary>
+    public bool AdminDecides => Review.State == ReviewState.Open && Review.RoutedOwnerId is null && Review.RoutedEmail is not null;
 
     public Task<IActionResult> OnGetAsync(long id, CancellationToken ct) => ShowAsync(id, ct);
 
@@ -29,6 +35,29 @@ public sealed class ReviewModel(AcreDb db, ReviewService reviews) : AdminPage
 
     public Task<IActionResult> OnPostFallbackAsync(long id, CancellationToken ct) =>
         ApplyAsync(id, () => reviews.ReissueAsync(id, true, Actor, ct), "notice.fallback", ct);
+
+    public async Task<IActionResult> OnPostDecideAsync(long id, CancellationToken ct)
+    {
+        if (Choice is not (ReviewDecision.Approve or ReviewDecision.Issue))
+            Error("review.err.choice");
+        else if (Choice == ReviewDecision.Issue && string.IsNullOrWhiteSpace(Comment))
+            Error("review.err.comment");
+        if (!ModelState.IsValid)
+            return await ShowAsync(id, ct);
+        try
+        {
+            var (recorded, _) = await reviews.DecideAsAdminAsync([(id, DecisionVersion)], Choice!.Value, Comment, Actor, ct);
+            if (recorded == 0)
+                throw new UserError("err.decision-stale");
+        }
+        catch (UserError error)
+        {
+            Error(error);
+            return await ShowAsync(id, ct);
+        }
+        Tell("notice.decided");
+        return RedirectToPage(new { id });
+    }
 
     public Task<IActionResult> OnPostResolveAsync(long id, CancellationToken ct)
     {
@@ -80,9 +109,12 @@ public sealed class ReviewModel(AcreDb db, ReviewService reviews) : AdminPage
         }
         else if (Version is not null)
             return NotFound();
-        Mail = await db.Outbox.AsNoTracking().Where(j => j.ReviewId == id).OrderByDescending(j => j.Id)
+        Packet = Review.PacketId is { } packetId ? await db.Packets.AsNoTracking().SingleOrDefaultAsync(p => p.Id == packetId, ct) : null;
+        var packet = Review.PacketId;
+        Mail = await db.Outbox.AsNoTracking().Where(j => j.ReviewId == id || (packet != null && j.PacketId == packet)).OrderByDescending(j => j.Id)
             .Take(AdminInput.PageSize).Select(j => new Delivery(j.Kind, j.State, j.Attempts, j.LastError, j.AcceptedAt))
             .ToArrayAsync(ct);
+        DecisionVersion = Review.Version;
         return Page();
     }
 

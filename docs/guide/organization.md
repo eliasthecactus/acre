@@ -93,4 +93,5 @@ instead of being rerouted.
 ### Unowned groups
 
 The dashboard counts groups *without owner*, and a summary alert lists them. Reviews of unowned groups are not
-skipped: they go to the fallback mailbox, where an administrator signed in with two factors decides.
+skipped: they go to the fallback, which gets one summary per occurrence. Administrators assign owners or decide under
+*Reviews → Fallback*.

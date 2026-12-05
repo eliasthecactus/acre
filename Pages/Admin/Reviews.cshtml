@@ -2,11 +2,12 @@
 @model Acre.Pages.Admin.ReviewsModel
 @{
     ViewData["Title"] = Ui.T("nav.reviews");
-    string[] filters = ["active", "blocked", "overdue", "issues", "all"];
+    var filters = Acre.Pages.Admin.ReviewsModel.Filters;
     var pager = new Pager(Model.P, Model.HasNext, Url.Page("Reviews")!, new Dictionary<string, string?>
     {
-        ["groupId"] = Model.GroupId?.ToString(), ["status"] = Model.Status
+        ["groupId"] = Model.GroupId?.ToString(), ["packetId"] = Model.PacketId?.ToString(), ["status"] = Model.Status
     }, Model.Size);
+    var bulk = Model.Status == "fallback" && Model.Rows.Any(r => r.State == ReviewState.Open);
 }
 @section Subtitle {
     @if (Model.Group is { } group)
@@ -14,10 +15,28 @@
         @Ui.T("reviews.group") <a asp-page="Group" asp-route-id="@group.Id">@group.Name</a>
         <span> · </span><a asp-page="Reviews" asp-route-status="@Model.Status">@Ui.T("reviews.all-groups")</a>
     }
+    else if (Model.Packet is { } packet)
+    {
+        @Ui.T("reviews.packet", packet.Id, packet.Email)
+        <span> · </span><a asp-page="Reviews" asp-route-status="@Model.Status">@Ui.T("reviews.all-groups")</a>
+    }
     else
     {
         @Ui.T("reviews.intro")
     }
+}
+@if (Model.Status == "fallback")
+{
+    <div class="alert alert-info" role="note">
+        <div class="alert-icon"><icon name="info-circle" /></div>
+        <div>
+            <div>@Ui.T("reviews.fallback-intro")</div>
+            <div class="mt-1">
+                <a asp-page="Groups" asp-route-unowned="true">@Ui.T("mail.fallback.link-unowned")</a> ·
+                <a asp-page="Owners" asp-route-problems="true">@Ui.T("mail.fallback.link-owners")</a>
+            </div>
+        </div>
+    </div>
 }
 <div class="card">
     <div class="card-header">
@@ -26,7 +45,7 @@
             {
                 <li class="nav-item">
                     <a class="nav-link @(Model.Status == filter ? "active" : null)" aria-current="@(Model.Status == filter ? "page" : null)"
-                       asp-page="Reviews" asp-route-status="@filter" asp-route-groupId="@Model.GroupId" asp-route-size="@Model.SizeRoute">@Ui.T($"reviews.filter.{filter}")</a>
+                       asp-page="Reviews" asp-route-status="@filter" asp-route-groupId="@Model.GroupId" asp-route-packetId="@Model.PacketId" asp-route-size="@Model.SizeRoute">@Ui.T($"reviews.filter.{filter}")</a>
                 </li>
             }
         </ul>
@@ -39,10 +58,19 @@
     }
     else
     {
+        @if (bulk)
+        {
+            <form method="post" asp-page-handler="Approve" id="approve" asp-route-status="@Model.Status" asp-route-groupId="@Model.GroupId"
+                  asp-route-packetId="@Model.PacketId" asp-route-size="@Model.SizeRoute" data-confirm="@Ui.T("reviews.approve-confirm")"></form>
+        }
         <div class="table-responsive">
             <table class="table table-vcenter card-table table-hover">
                 <thead>
                     <tr>
+                        @if (bulk)
+                        {
+                            <th class="w-1"><input type="checkbox" class="form-check-input m-0 align-middle" data-check-all="items" aria-label="@Ui.T("groups.select-all")" /></th>
+                        }
                         <th scope="col">@Ui.T("reviews.col.group")</th>
                         <th scope="col">@Ui.T("reviews.col.status")</th>
                         <th scope="col">@Ui.T("reviews.col.opened")</th>
@@ -54,9 +82,20 @@
                 @foreach (var row in Model.Rows)
                 {
                     <tr>
+                        @if (bulk)
+                        {
+                            <td>
+                                <input type="checkbox" name="items" form="approve" value="@row.Id:@row.Version" class="form-check-input m-0 align-middle"
+                                       disabled="@(row.State != ReviewState.Open)" aria-label="@row.GroupName" />
+                            </td>
+                        }
                         <td>
                             <a class="fw-medium" asp-page="Review" asp-route-id="@row.Id">@row.GroupName</a>
                             <div class="text-secondary small">@Ui.T("review.number", row.Id) · @row.SourceName</div>
+                            @if (Model.Status == "fallback" && row.RouteReason is not null)
+                            {
+                                <div class="text-secondary small">@Ui.Msg(row.RouteReason)</div>
+                            }
                         </td>
                         <td>
                             <span class="@Tone.Badge(Tone.Of(row.State))">@Ui.Enum(row.State)</span>
@@ -73,6 +112,16 @@
                 </tbody>
             </table>
         </div>
+        @if (bulk)
+        {
+            <div class="card-footer d-flex flex-wrap align-items-center gap-2">
+                <div class="text-secondary small flex-fill">@Ui.T("reviews.approve-hint")</div>
+                <button type="submit" form="approve" class="btn btn-primary">
+                    <icon name="circle-check" class="me-1" /> @Ui.T("portal.approve-selected")
+                    <span class="ms-1" data-check-count="items" data-template="@Ui.T("groups.selected", "{0}")"></span>
+                </button>
+            </div>
+        }
     }
     <partial name="_Pager" model="pager" />
 </div>

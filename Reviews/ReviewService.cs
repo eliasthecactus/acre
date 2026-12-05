@@ -28,10 +28,12 @@ public sealed partial class ReviewService
     private readonly SecretBox secrets;
     private readonly TimeProvider time;
     private readonly Ownership ownership;
+    private readonly MailPolicy mailPolicy;
 
     public ReviewService(AcreDb db, OwnerDirectory owners, OwnershipMonitor monitor, AlertService alerts, AuditLog audit,
-        SecretBox secrets, TimeProvider time)
+        SecretBox secrets, MailPolicy mailPolicy, TimeProvider time)
     {
+        this.mailPolicy = mailPolicy;
         this.db = db;
         this.monitor = monitor;
         this.alerts = alerts;
@@ -75,6 +77,8 @@ public sealed partial class ReviewService
         // Keep the request durable if coverage or verification temporarily prevents issuing a token.
         review.RoutedEmail = null;
         var ready = await ReconcileAsync(review, group, settings, Freshness.Interactive, ct);
+        if (ready && !forceFallback)
+            await ResendAsync(review, time.GetUtcNow(), ct);
         audit.Record(actor, forceFallback ? "review.reroute" : "review.reissue", Target(review.Id), ready ? "queued" : "waiting");
         await CommitAsync(tx, ct);
     }
@@ -110,7 +114,7 @@ public sealed partial class ReviewService
         await CommitAsync(tx, ct);
     }
 
-    /// <summary>Starts due scheduled reviews, then re-checks every unanswered review. Called by the worker.</summary>
+    /// <summary>Starts due scheduled reviews, re-checks every unanswered review, then plans packet mail. Called by the worker.</summary>
     public async Task TickAsync(CancellationToken ct)
     {
         db.ChangeTracker.Clear();
@@ -133,6 +137,13 @@ public sealed partial class ReviewService
             }
         }
 
+        await ReconcileActiveAsync(ct);
+        db.ChangeTracker.Clear();
+        await PlanMailAsync(ct);
+    }
+
+    private async Task ReconcileActiveAsync(CancellationToken ct)
+    {
         var active = await db.Reviews.AsNoTracking().Where(r => r.State == ReviewState.Open || r.State == ReviewState.Blocked)
             .OrderBy(r => r.Id).Select(r => new { r.Id, r.GroupId }).ToArrayAsync(ct);
         if (active.Length == 0)
@@ -257,6 +268,13 @@ public sealed partial class ReviewService
 
     private async Task<bool> ReconcileAsync(Review review, GroupContext group, Settings settings, Freshness freshness, CancellationToken ct)
     {
+        var ready = await RouteAsync(review, group, settings, freshness, ct);
+        await SyncPacketAsync(review, time.GetUtcNow(), ct);
+        return ready;
+    }
+
+    private async Task<bool> RouteAsync(Review review, GroupContext group, Settings settings, Freshness freshness, CancellationToken ct)
+    {
         var now = time.GetUtcNow();
         await MarkOverdueAsync(review, now, ct);
         if (await db.Invitations.AnyAsync(i => i.ReviewId == review.Id && i.RevokedAt == null && i.ExpiresAt <= now, ct))
@@ -266,14 +284,12 @@ public sealed partial class ReviewService
         }
         var (graph, blocker) = await SnapshotCapture.ReadAsync(db, group.Id, now, settings.SnapshotHours, ct);
         await AlertAsync(review, "coverage", blocker, ct);
-        var changed = false;
         if (graph is not null)
         {
             var previous = review.Version == 0 ? null : await db.Snapshots.AsNoTracking()
                 .SingleAsync(s => s.ReviewId == review.Id && s.Version == review.Version, ct);
             if (previous?.Fingerprint != graph.Fingerprint)
             {
-                changed = true;
                 ++review.Version;
                 db.Snapshots.Add(new Snapshot
                 {
@@ -335,53 +351,7 @@ public sealed partial class ReviewService
         }
         review.State = ReviewState.Open;
         review.RoutedEmail = route.Address;
-        if (changed || rerouted || !await db.Invitations.AnyAsync(i => i.ReviewId == review.Id && i.Version == review.Version, ct))
-            await IssueAsync(review, route.Address!, now, ct);
-        await QueueReminderAsync(review, now, ct);
         return true;
-    }
-
-    private async Task IssueAsync(Review review, string address, DateTimeOffset now, CancellationToken ct)
-    {
-        var token = RandomNumberGenerator.GetBytes(TokenSize);
-        try
-        {
-            var invitation = new Invitation
-            {
-                ReviewId = review.Id, Version = review.Version, OwnerId = review.RoutedOwnerId, Email = address,
-                IssuedAt = now, Digest = Digest(token), ExpiresAt = review.Deadline is { } deadline
-                    ? (deadline <= now ? now : deadline).AddDays(1) : null
-            };
-            db.Invitations.Add(invitation);
-            await db.SaveChangesAsync(ct);
-            db.Outbox.Add(new OutboxJob
-            {
-                Key = $"invite:{invitation.Id}", Kind = JobKind.Invitation, State = JobState.Pending, CreatedAt = now, DueAt = now,
-                ReviewId = review.Id, InvitationId = invitation.Id, ProtectedToken = secrets.Protect(WebEncoders.Base64UrlEncode(token))
-            });
-        }
-        finally { CryptographicOperations.ZeroMemory(token); }
-    }
-
-    private async Task QueueReminderAsync(Review review, DateTimeOffset now, CancellationToken ct)
-    {
-        if (review.ReminderQueued || review.FirstAcceptedAt is not { } accepted || review.Deadline <= now ||
-            accepted.AddDays(review.ReminderDays) > now)
-            return;
-        // The reminder uses the same restricted browser session as the invitation. It intentionally
-        // contains no bearer token: terminal invitation jobs have already shredded the raw value.
-        var invitation = await db.Invitations.AsNoTracking().Where(i => i.ReviewId == review.Id &&
-            i.Version == review.Version && i.RevokedAt == null && i.ExpiresAt > now)
-            .OrderByDescending(i => i.Id).FirstOrDefaultAsync(ct);
-        if (invitation is null || !await db.Outbox.AnyAsync(j => j.InvitationId == invitation.Id &&
-            j.Kind == JobKind.Invitation && j.State == JobState.Accepted, ct))
-            return;
-        db.Outbox.Add(new OutboxJob
-        {
-            Key = $"reminder:{review.Id}", Kind = JobKind.Reminder, State = JobState.Pending,
-            ReviewId = review.Id, InvitationId = invitation.Id, CreatedAt = now, DueAt = now
-        });
-        review.ReminderQueued = true;
     }
 
     private async Task MarkOverdueAsync(Review review, DateTimeOffset now, CancellationToken ct)
@@ -423,18 +393,23 @@ public sealed partial class ReviewService
         alerts.SetAsync($"review:{review.Id}:{condition}", message is null ? null : new Msg("alert.review", review.Id, message),
             $"/Admin/Review/{review.Id}", ct);
 
-    internal async Task RejectOwnerAsync(Review review, Invitation invitation, Settings settings, CancellationToken ct)
+    /// <summary>The owner's mailbox definitively rejected a packet mail: every review in the packet goes to the fallback.</summary>
+    internal async Task RejectPacketAsync(ReviewPacket packet, Settings settings, CancellationToken ct)
     {
-        review.RejectedOwnerId = invitation.OwnerId;
-        review.RejectedOwnerEmail = invitation.Email;
-        await ReconcileCurrentAsync(review, settings, Freshness.Background, ct);
+        if (packet.OwnerId is null)
+            return;
+        var reviews = await db.Reviews.Where(r => r.PacketId == packet.Id && (r.State == ReviewState.Open || r.State == ReviewState.Blocked))
+            .ToListAsync(ct);
+        foreach (var review in reviews)
+        {
+            review.RejectedOwnerId = packet.OwnerId;
+            review.RejectedOwnerEmail = packet.Email;
+            await ReconcileCurrentAsync(review, settings, Freshness.Background, ct);
+        }
+        await ClosePacketIfDoneAsync(packet.Id, ct);
     }
 
     internal static bool Active(Review review) => review.State is ReviewState.Open or ReviewState.Blocked;
-
-    internal static bool Current(Review review, Invitation invitation) => invitation.RevokedAt is null &&
-        invitation.ReviewId == review.Id && invitation.Version == review.Version && invitation.OwnerId == review.RoutedOwnerId &&
-        string.Equals(invitation.Email, review.RoutedEmail, StringComparison.Ordinal);
 
     internal static string Target(long id) => $"review:{id}";
 

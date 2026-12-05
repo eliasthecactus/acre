@@ -11,13 +11,13 @@ namespace Acre.Notifications;
 /// state; <see cref="IOutboxParticipant"/> implementations do. SMTP runs outside the write lock.
 /// </summary>
 public sealed class OutboxDelivery(AcreDb db, IEnumerable<IOutboxParticipant> participants, AlertService alerts, AuditLog audit,
-    MailTemplates templates, IMailTransport mail, TimeProvider time)
+    MailTemplates templates, IMailTransport mail, MailPolicy policy, MailControl control, TimeProvider time)
 {
     internal const int MaxAttempts = 6;
 
     public async Task TickAsync(CancellationToken ct)
     {
-        if (!await db.Settings.AnyAsync(s => s.SmtpTestedAt != null, ct))
+        if (policy.ForcedPause || !await db.Settings.AnyAsync(s => s.SmtpTestedAt != null && !s.MailPaused, ct))
             return;
         var now = time.GetUtcNow();
         var ids = await db.Outbox.AsNoTracking().Where(j => j.State == JobState.Pending && j.DueAt <= now)
@@ -56,7 +56,7 @@ public sealed class OutboxDelivery(AcreDb db, IEnumerable<IOutboxParticipant> pa
         if (job is not { State: JobState.Pending } || job.DueAt > now)
             return null;
         var settings = await db.Settings.SingleOrDefaultAsync(ct);
-        if (settings?.SmtpTestedAt is null)
+        if (settings?.SmtpTestedAt is null || settings.MailPaused || policy.ForcedPause)
             return null;
 
         string to;
@@ -79,7 +79,9 @@ public sealed class OutboxDelivery(AcreDb db, IEnumerable<IOutboxParticipant> pa
             {
                 case Preparation.Send send:
                     to = send.To;
-                    message = templates.Review(send.Content, SiteDefaults.For(settings, send.Language), await MailBrand.LoadAsync(db, settings, ct));
+                    message = templates.Packet(send.Content, SiteDefaults.For(settings, send.Language), await MailBrand.LoadAsync(db, settings, ct));
+                    if (send.Payload is not null)
+                        job.Payload = send.Payload;
                     break;
                 case Preparation.Postpone postpone:
                     job.DueAt = postpone.Until;
@@ -112,6 +114,13 @@ public sealed class OutboxDelivery(AcreDb db, IEnumerable<IOutboxParticipant> pa
             await CommitAsync(tx, ct);
             return null;
         }
+        var recipient = to.ToLowerInvariant();
+        if (await control.BrakeAsync(settings, recipient, ct))
+        {
+            await CommitAsync(tx, ct);
+            return null;
+        }
+        job.Recipient = recipient;
         ++job.Attempts;
         // Persist the attempt and postpone reclaim across a restart. An interruption after SMTP accepts
         // can resend the same message, but cannot create a second credential or decision.
@@ -183,7 +192,8 @@ public sealed class OutboxDelivery(AcreDb db, IEnumerable<IOutboxParticipant> pa
     }
 
     private static string Action(OutboxJob job) => $"mail.{job.Kind.ToString().ToLowerInvariant()}";
-    private static string Target(OutboxJob job) => job.ReviewId is { } reviewId ? $"review:{reviewId}" : $"outbox:{job.Id}";
+    private static string Target(OutboxJob job) => job.PacketId is { } packetId ? $"packet:{packetId}"
+        : job.ReviewId is { } reviewId ? $"review:{reviewId}" : $"outbox:{job.Id}";
     private static TimeSpan RetryDelay(int attempt) => TimeSpan.FromMinutes(1 << (attempt - 1));
 
     private static void Cancel(OutboxJob job)

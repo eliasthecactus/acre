@@ -11,13 +11,18 @@
 
     ```sh
     docker rm acre
-    ACRE_IMAGE=ghcr.io/eliasthecactus/acre:0.4.1
+    ACRE_IMAGE=ghcr.io/eliasthecactus/acre:0.5.0
     # run the docker run command from the installation
     ```
 
     The new version reuses the PostgreSQL data and the key ring and applies its database migrations before it opens
     HTTPS.
 5. Check readiness, the external certificate, sign-in and the integrations.
+
+!!! tip "Start without sending mail"
+    Add `Acre__PauseMail=true` to the container's environment for the first start after an upgrade or restore. Acre
+    then sends nothing until you remove the variable and restart. Check the queue under *Activity → Mail delivery*
+    first, and discard it there if it holds mail you do not want to send.
 
 ## Roll back
 
@@ -43,18 +48,18 @@ starting Acre. A physical tar archive is not a cross-major backup format. See th
 Releases are built by `.github/workflows/release.yml` when a version tag is pushed:
 
 ```sh
-git tag -a v0.4.1 -m 'Acre v0.4.1'
-git push origin refs/tags/v0.4.1
+git tag -a v0.5.0 -m 'Acre v0.5.0'
+git push origin refs/tags/v0.5.0
 ```
 
 The workflow publishes the image for Linux amd64 and arm64 and creates a GitHub Release with generated notes and the
-image digest. For `v0.4.1` it pushes these tags to `ghcr.io/<owner>/<repo>`:
+image digest. For `v0.5.0` it pushes these tags to `ghcr.io/<owner>/<repo>`:
 
-- `0.4.1` and `v0.4.1`: the exact release. The application and the OCI version label use the version without `v`.
-- `0.4`: only if it is the newest patch release of 0.4.
+- `0.5.0` and `v0.5.0`: the exact release. The application and the OCI version label use the version without `v`.
+- `0.5`: only if it is the newest patch release of 0.5.
 - `latest`: only if it is the newest release overall, so a patch for an older line never moves it back.
 
-A tag such as `v0.5.0-rc.1` creates a prerelease and gets only its exact tags. `+` build metadata is not supported in
+A tag such as `v0.6.0-rc.1` creates a prerelease and gets only its exact tags. `+` build metadata is not supported in
 Docker tags. Do not move or reuse release tags; deploy by digest for exact reproducibility.
 
 The workflow uses `GITHUB_TOKEN` with content and package write permissions. Restrict who can push tags, and check the

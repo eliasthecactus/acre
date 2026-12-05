@@ -477,11 +477,21 @@ namespace Acre.Data.Migrations
                     b.Property<string>("LastError")
                         .HasColumnType("text");
 
+                    b.Property<long?>("LinkId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("PacketId")
+                        .HasColumnType("bigint");
+
                     b.Property<string>("Payload")
                         .HasColumnType("jsonb");
 
                     b.Property<string>("ProtectedToken")
                         .HasColumnType("text");
+
+                    b.Property<string>("Recipient")
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)");
 
                     b.Property<long?>("ReviewId")
                         .HasColumnType("bigint");
@@ -496,11 +506,51 @@ namespace Acre.Data.Migrations
                     b.HasIndex("Key")
                         .IsUnique();
 
+                    b.HasIndex("LinkId");
+
                     b.HasIndex("ReviewId");
+
+                    b.HasIndex("PacketId", "State");
+
+                    b.HasIndex("Recipient", "AcceptedAt");
 
                     b.HasIndex("State", "DueAt");
 
                     b.ToTable("Outbox");
+                });
+
+            modelBuilder.Entity("Acre.Data.PacketLink", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Digest")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset?>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("IssuedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("PacketId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Digest")
+                        .IsUnique();
+
+                    b.HasIndex("PacketId", "RevokedAt");
+
+                    b.ToTable("PacketLinks", (string)null);
                 });
 
             modelBuilder.Entity("Acre.Data.Review", b =>
@@ -510,6 +560,9 @@ namespace Acre.Data.Migrations
                         .HasColumnType("bigint");
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTimeOffset?>("AnnouncedAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("CloseReason")
                         .HasColumnType("text");
@@ -537,6 +590,9 @@ namespace Acre.Data.Migrations
 
                     b.Property<bool>("Overdue")
                         .HasColumnType("boolean");
+
+                    b.Property<long?>("PacketId")
+                        .HasColumnType("bigint");
 
                     b.Property<string>("RejectedOwnerEmail")
                         .HasColumnType("text");
@@ -580,12 +636,60 @@ namespace Acre.Data.Migrations
                         .HasDatabaseName("IX_Reviews_Actionable")
                         .HasFilter("\"State\" IN (0, 1)");
 
+                    b.HasIndex("PacketId");
+
                     b.HasIndex("GroupId", "OccurrenceAt")
                         .IsUnique();
 
                     b.HasIndex("State", "Deadline");
 
                     b.ToTable("Reviews");
+                });
+
+            modelBuilder.Entity("Acre.Data.ReviewPacket", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTimeOffset>("ChangedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("ClosedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)");
+
+                    b.Property<DateTimeOffset?>("FirstMailAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("LastMailAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("OccurrenceAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("OpenedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long?>("OwnerId")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("ReminderQueued")
+                        .HasColumnType("boolean");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OwnerId");
+
+                    b.HasIndex("ClosedAt", "OwnerId");
+
+                    b.ToTable("Packets", (string)null);
                 });
 
             modelBuilder.Entity("Acre.Data.Settings", b =>
@@ -632,6 +736,21 @@ namespace Acre.Data.Migrations
                     b.Property<string>("Language")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<int>("MailDailyLimit")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("MailPauseReason")
+                        .HasColumnType("text");
+
+                    b.Property<bool>("MailPaused")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTimeOffset?>("MailPausedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("MailResumedAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<int>("RetentionDays")
                         .HasColumnType("integer");
@@ -1106,10 +1225,29 @@ namespace Acre.Data.Migrations
                         .HasForeignKey("InvitationId")
                         .OnDelete(DeleteBehavior.SetNull);
 
+                    b.HasOne("Acre.Data.PacketLink", null)
+                        .WithMany()
+                        .HasForeignKey("LinkId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Acre.Data.ReviewPacket", null)
+                        .WithMany()
+                        .HasForeignKey("PacketId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
                     b.HasOne("Acre.Data.Review", null)
                         .WithMany()
                         .HasForeignKey("ReviewId")
                         .OnDelete(DeleteBehavior.Cascade);
+                });
+
+            modelBuilder.Entity("Acre.Data.PacketLink", b =>
+                {
+                    b.HasOne("Acre.Data.ReviewPacket", null)
+                        .WithMany()
+                        .HasForeignKey("PacketId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Acre.Data.Review", b =>
@@ -1119,6 +1257,19 @@ namespace Acre.Data.Migrations
                         .HasForeignKey("GroupId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("Acre.Data.ReviewPacket", null)
+                        .WithMany()
+                        .HasForeignKey("PacketId")
+                        .OnDelete(DeleteBehavior.SetNull);
+                });
+
+            modelBuilder.Entity("Acre.Data.ReviewPacket", b =>
+                {
+                    b.HasOne("Acre.Data.DirectoryObject", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Acre.Data.Snapshot", b =>

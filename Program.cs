@@ -138,12 +138,15 @@ builder.Services.AddSingleton<MailTemplates>();
 builder.Services.AddScoped<IMailTransport, SmtpTransport>();
 builder.Services.AddScoped<SmtpSettings>();
 builder.Services.AddScoped<OutboxDelivery>();
+builder.Services.AddSingleton<MailPolicy>();
+builder.Services.AddScoped<MailControl>();
 builder.Services.AddDirectories();
 builder.Services.AddScoped<OwnershipMonitor>();
 builder.Services.AddScoped<OrganizationService>();
 builder.Services.AddScoped<AdministrationService>();
 builder.Services.AddScoped<Branding>();
 builder.Services.AddScoped<ReviewService>();
+builder.Services.AddSingleton<Acre.Pages.Review.ReviewSession>();
 builder.Services.AddScoped<IOutboxParticipant, ReviewMail>();
 builder.Services.AddHostedService<AcreWorker>();
 

@@ -35,6 +35,16 @@
                             }
                         </div>
                     </div>
+                    @if (Model.Packet is { } packet)
+                    {
+                        <div class="datagrid-item">
+                            <div class="datagrid-title">@Ui.T("review.packet")</div>
+                            <div class="datagrid-content">
+                                <a asp-page="Reviews" asp-route-packetId="@packet.Id" asp-route-status="all">@Ui.T("review.packet-number", packet.Id)</a>
+                                <div class="text-secondary small">@Ui.T("review.announced", Ui.Time(review.AnnouncedAt, "review.not-announced"))</div>
+                            </div>
+                        </div>
+                    }
                     @if (review.ClosedAt is { } closed)
                     {
                         <div class="datagrid-item">
@@ -99,6 +109,35 @@
         </div>
     </div>
     <div class="col-lg-8">
+        @if (Model.AdminDecides)
+        {
+            <form method="post" asp-page-handler="Decide" class="card mb-3">
+                <div class="card-header">
+                    <div>
+                        <h2 class="card-title">@Ui.T("review.admin-decide")</h2>
+                        <div class="card-subtitle">@Ui.T("review.admin-decide-hint")</div>
+                    </div>
+                </div>
+                <div class="card-body">
+                    <input type="hidden" asp-for="DecisionVersion" />
+                    <div class="form-selectgroup mb-3">
+                        <label class="form-selectgroup-item">
+                            <input type="radio" asp-for="Choice" value="Approve" class="form-selectgroup-input" required />
+                            <span class="form-selectgroup-label"><icon name="circle-check" class="me-1 text-green" /> @Ui.T("review.approve")</span>
+                        </label>
+                        <label class="form-selectgroup-item">
+                            <input type="radio" asp-for="Choice" value="Issue" class="form-selectgroup-input" required />
+                            <span class="form-selectgroup-label"><icon name="flag" class="me-1 text-red" /> @Ui.T("review.issue")</span>
+                        </label>
+                    </div>
+                    <label class="form-label" asp-for="Comment">@Ui.T("review.comment")</label>
+                    <textarea asp-for="Comment" class="form-control" rows="3" maxlength="8000"></textarea>
+                </div>
+                <div class="card-footer text-end">
+                    <button type="submit" class="btn btn-primary"><icon name="send" class="me-1" /> @Ui.T("review.submit")</button>
+                </div>
+            </form>
+        }
         @if (Model.Decision is { } decision)
         {
             <div class="card mb-3">

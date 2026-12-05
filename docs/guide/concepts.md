@@ -11,7 +11,7 @@ flowchart TD
   G -- explicit owner --> O
   G -- schedule --> R[Review]
   R -- snapshot --> R
-  R -- invitation email --> O
+  R -- one review mail per owner --> O
   O -- approve / report issue --> R
   R --> A[Audit log and alerts]
 ```
@@ -58,7 +58,8 @@ review to the fallback mailbox and raises an alert.
 ## Fallback mailbox
 
 The mailbox set in *Settings → General*. It receives reviews that cannot be routed to an owner and the alert
-digests. A review link sent to the fallback mailbox can only be used by an administrator signed in with two factors.
+digests. Instead of individual reviews it gets one summary per occurrence without a link; administrators assign
+owners or decide in the console under *Reviews → Fallback*.
 
 ## Review
 
@@ -68,7 +69,7 @@ administrator. Its states:
 | State | Meaning |
 | --- | --- |
 | **Blocked** | Started, but waiting: the snapshot is incomplete or older than allowed, or the owner could not be verified yet. Nothing is sent. |
-| **Open** | The invitation was issued. The owner can decide until the deadline; afterwards the review is **overdue** but still open. |
+| **Open** | The review was routed and announced, or will be with the next review mail. The owner can decide until the deadline; afterwards the review is **overdue** but still open. |
 | **Approved** | The owner confirmed the membership. |
 | **Issue reported** | The owner reported that someone should be added or removed. An administrator records a resolution. |
 | **Expired** | Superseded by the next scheduled occurrence before a decision was made. |
@@ -80,14 +81,15 @@ A group has at most one active (blocked or open) review at a time.
 
 A **snapshot** is the membership of the group when the review was prepared: direct members and effective members
 including nested groups. *Settings → General → Maximum snapshot age* defines how old the underlying data may be. If
-the membership changes while a review is open, Acre takes a new snapshot version, revokes the old link and sends a new
-invitation, so owners always decide about what they see.
+the membership changes while a review is open, Acre takes a new snapshot version. The owner always sees and decides
+about the current version; a decision about an older one is not saved.
 
-## Invitation and reminder
+## Packet and review mail
 
-Invitations and reminders are emails with a personal link (`/Review?token=...`). The token is random, stored only as
-a hash and revoked when the review is reissued, rerouted or closed. Reminders go out after the configured number of
-days if no decision was made.
+A **packet** collects the reviews of one recipient and one occurrence. The recipient gets one invitation for the
+whole packet, at most one follow-up a day when groups are added, and one reminder. Owner mails carry a personal link
+(`/Review?token=...`) to a page listing all groups of the packet. The token is random, stored only as a hash and
+expires one day after the last deadline or when a new link is sent. See [Review mails](reviews.md#review-mails).
 
 ## Alert
 

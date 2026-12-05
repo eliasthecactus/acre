@@ -2,18 +2,20 @@
 @model Acre.Pages.Review.IndexModel
 @{
     ViewData["Title"] = Ui.T("review.title");
-    ViewData["Width"] = Model.Snapshot is null ? "tight" : "wide";
+    ViewData["Width"] = Model.View is null ? "tight" : "wide";
 }
-@if (Model.Snapshot is { } snapshot)
+@if (Model.View is { } view)
 {
+    var open = view.Items.Where(i => i.State is ReviewState.Open or ReviewState.Blocked).ToArray();
+    var done = view.Items.Where(i => i.State is ReviewState.Approved or ReviewState.IssueReported).ToArray();
     <div class="d-flex flex-wrap align-items-start gap-3 mb-4">
-        <span class="avatar avatar-lg bg-primary-lt"><icon name="users-group" /></span>
+        <span class="avatar avatar-lg bg-primary-lt"><icon name="clipboard-check" /></span>
         <div class="flex-fill">
             <div class="text-secondary text-uppercase small fw-semibold">@Ui.T("review.title")</div>
-            <h1 class="h1 mb-1">@snapshot.GroupName</h1>
-            <div class="text-secondary">@snapshot.SourceName</div>
+            <h1 class="h1 mb-1">@Ui.T("portal.heading")</h1>
+            <div class="text-secondary">@Ui.T("portal.progress", done.Length, view.Items.Length)</div>
         </div>
-        @if (Model.Deadline is { } deadline)
+        @if (view.Deadline is { } deadline)
         {
             <div class="text-md-end">
                 <div class="text-secondary small">@Ui.T("review.deadline")</div>
@@ -21,98 +23,163 @@
             </div>
         }
     </div>
+    @if (Model.Saved > 0)
+    {
+        <div class="alert alert-success" role="status"><div class="alert-icon"><icon name="circle-check" /></div><div>@Ui.T("portal.saved", Model.Saved)</div></div>
+    }
+    @if (Model.Skipped > 0)
+    {
+        <div class="alert alert-warning" role="status"><div class="alert-icon"><icon name="alert-triangle" /></div><div>@Ui.T("portal.skipped", Model.Skipped)</div></div>
+    }
+    @if (Model.Error is { } error)
+    {
+        <div class="alert alert-danger" role="alert"><div class="alert-icon"><icon name="alert-circle" /></div><div>@error</div></div>
+    }
     <div class="alert alert-info" role="note">
         <div class="alert-icon"><icon name="info-circle" /></div>
         <div>
-            <div>@Ui.T(Model.IsFallback ? "review.fallback-actor" : "review.mailbox-authority")</div>
-            <div class="text-secondary">@Ui.T("review.no-change")</div>
+            <div>@Ui.T("review.mailbox-authority")</div>
+            <div class="text-secondary">@Ui.T("portal.how")</div>
         </div>
     </div>
-    <div class="row g-4">
-        <div class="col-lg-8">
-            <div class="card">
-                <div class="card-header">
-                    <ul class="nav nav-tabs card-header-tabs" role="tablist">
-                        <li class="nav-item" role="presentation">
-                            <a href="#members-direct" class="nav-link active" data-bs-toggle="tab" role="tab" aria-selected="true">
-                                @Ui.T("review.direct") <span class="badge bg-secondary-lt ms-2">@Ui.Number(snapshot.Direct.Length)</span>
-                            </a>
-                        </li>
-                        <li class="nav-item" role="presentation">
-                            <a href="#members-effective" class="nav-link" data-bs-toggle="tab" role="tab" aria-selected="false" tabindex="-1">
-                                @Ui.T("review.effective") <span class="badge bg-secondary-lt ms-2">@Ui.Number(snapshot.Effective.Length)</span>
-                            </a>
-                        </li>
-                    </ul>
-                </div>
-                <div class="tab-content">
-                    <div class="tab-pane active show" id="members-direct" role="tabpanel">
-                        <partial name="_Members" model="snapshot.Direct" />
-                    </div>
-                    <div class="tab-pane" id="members-effective" role="tabpanel">
-                        <partial name="_Members" model="snapshot.Effective" />
-                    </div>
-                </div>
-                <div class="card-footer text-secondary small">
-                    <icon name="clock" class="me-1" /> @Ui.T("review.observed-at", Ui.Time(Model.CapturedAt), Ui.Number(Model.Version))
-                </div>
+    @if (open.Length == 0)
+    {
+        <div class="card card-md mb-4">
+            <div class="card-body text-center py-5">
+                <span class="avatar avatar-xl bg-green-lt mb-3"><icon name="circle-check" /></span>
+                <h2 class="h2">@Ui.T("review.done-title")</h2>
+                <p class="text-secondary mb-0">@Ui.T("portal.all-done")</p>
             </div>
         </div>
-        <div class="col-lg-4">
-            <form method="post" asp-page="/Review/Index" class="card sticky-lg-top decision-card">
-                <div class="card-body">
-                    <h2 class="card-title">@Ui.T("review.decision")</h2>
-                    <partial name="_Errors" />
-                    <input type="hidden" asp-for="InvitationId" />
-                    <input type="hidden" asp-for="Version" />
-                    <fieldset class="form-selectgroup form-selectgroup-boxes d-flex flex-column decision-choice mb-3">
-                        <legend class="visually-hidden">@Ui.T("review.decision")</legend>
-                        <label class="form-selectgroup-item flex-fill">
-                            <input type="radio" asp-for="Choice" value="Approve" id="choice-approve" class="form-selectgroup-input" required />
-                            <span class="form-selectgroup-label d-flex align-items-center gap-3">
-                                <span class="avatar bg-green-lt"><icon name="circle-check" /></span>
-                                <span>
-                                    <span class="d-block fw-semibold text-body">@Ui.T("review.approve")</span>
-                                    <span class="d-block text-secondary small">@Ui.T("review.approve-hint")</span>
-                                </span>
-                            </span>
-                        </label>
-                        <label class="form-selectgroup-item flex-fill">
-                            <input type="radio" asp-for="Choice" value="Issue" id="choice-issue" class="form-selectgroup-input" required />
-                            <span class="form-selectgroup-label d-flex align-items-center gap-3">
-                                <span class="avatar bg-red-lt"><icon name="flag" /></span>
-                                <span>
-                                    <span class="d-block fw-semibold text-body">@Ui.T("review.issue")</span>
-                                    <span class="d-block text-secondary small">@Ui.T("review.issue-hint")</span>
-                                </span>
-                            </span>
-                        </label>
-                    </fieldset>
-                    <label class="form-label" asp-for="Comment">@Ui.T("review.comment")</label>
-                    <textarea asp-for="Comment" class="form-control" rows="4" maxlength="8000"></textarea>
+    }
+    else
+    {
+        <form method="post" asp-page="/Review/Index" class="card mb-4">
+            <div class="card-header">
+                <div>
+                    <h2 class="card-title">@Ui.T("portal.open", open.Length)</h2>
+                    <div class="card-subtitle">@Ui.T("portal.open-hint")</div>
                 </div>
-                <div class="card-footer">
-                    <button type="submit" class="btn btn-primary w-100"><icon name="send" class="me-1" /> @Ui.T("review.submit")</button>
-                </div>
-            </form>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-vcenter card-table">
+                    <thead>
+                        <tr>
+                            <th class="w-1">
+                                <input type="checkbox" class="form-check-input m-0 align-middle" data-check-all="Items" aria-label="@Ui.T("groups.select-all")" />
+                            </th>
+                            <th scope="col">@Ui.T("groups.col.group")</th>
+                            <th scope="col">@Ui.T("portal.col.members")</th>
+                            <th scope="col">@Ui.T("portal.col.changes")</th>
+                            <th scope="col" class="w-1"></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                    @foreach (var item in open)
+                    {
+                        <tr>
+                            <td>
+                                <input type="checkbox" name="Items" value="@item.ReviewId:@item.Version" class="form-check-input m-0 align-middle"
+                                       disabled="@(!item.Decidable)" aria-label="@item.GroupName" />
+                            </td>
+                            <td>
+                                <a class="fw-medium" asp-page="/Review/Group" asp-route-id="@item.ReviewId">@item.GroupName</a>
+                                <div class="text-secondary small">@item.SourceName</div>
+                                @if (!item.Decidable)
+                                {
+                                    <div class="text-warning small">@Ui.T("portal.updating")</div>
+                                }
+                                @if (item.Preview.Length > 0)
+                                {
+                                    <details class="mt-1">
+                                        <summary class="small text-secondary">@Ui.T("portal.show-members")</summary>
+                                        <ul class="list-unstyled small mb-0 mt-1">
+                                            @foreach (var member in item.Preview)
+                                            {
+                                                <li>
+                                                    @member.Name <span class="text-secondary">· @Ui.Enum(member.Kind)</span>
+                                                    @if (member.Missing || member.Enabled == false)
+                                                    {
+                                                        <span class="badge bg-orange-lt ms-1">@Ui.T(member.Missing ? "members.missing" : "members.disabled")</span>
+                                                    }
+                                                </li>
+                                            }
+                                        </ul>
+                                        @if (item.Direct > item.Preview.Length)
+                                        {
+                                            <a class="small" asp-page="/Review/Group" asp-route-id="@item.ReviewId">@Ui.T("portal.all-members", item.Direct)</a>
+                                        }
+                                    </details>
+                                }
+                            </td>
+                            <td class="text-nowrap">
+                                <div>@Ui.T("portal.direct", item.Direct)</div>
+                                <div class="text-secondary small">@Ui.T("portal.effective", item.Effective)</div>
+                            </td>
+                            <td>
+                                @if (item.Added is null)
+                                {
+                                    <span class="badge bg-blue-lt">@Ui.T("portal.first-review")</span>
+                                }
+                                else if (item.Added == 0 && item.Removed == 0)
+                                {
+                                    <span class="badge bg-green-lt">@Ui.T("portal.unchanged")</span>
+                                }
+                                else
+                                {
+                                    @if (item.Added > 0)
+                                    {
+                                        <span class="badge bg-green-lt me-1" title="@Ui.T("portal.added", item.Added)">+@Ui.Number(item.Added.Value)</span>
+                                    }
+                                    @if (item.Removed > 0)
+                                    {
+                                        <span class="badge bg-red-lt" title="@Ui.T("portal.removed", item.Removed)">-@Ui.Number(item.Removed!.Value)</span>
+                                    }
+                                }
+                            </td>
+                            <td>
+                                <a class="btn btn-sm" asp-page="/Review/Group" asp-route-id="@item.ReviewId">@Ui.T("portal.inspect")</a>
+                            </td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+            <div class="card-footer d-flex flex-wrap align-items-center gap-2">
+                <div class="text-secondary small flex-fill">@Ui.T("portal.issue-hint")</div>
+                <button type="submit" class="btn btn-primary">
+                    <icon name="circle-check" class="me-1" /> @Ui.T("portal.approve-selected")
+                    <span class="ms-1" data-check-count="Items" data-template="@Ui.T("groups.selected", "{0}")"></span>
+                </button>
+            </div>
+        </form>
+    }
+    @if (done.Length > 0)
+    {
+        <div class="card">
+            <div class="card-header"><h2 class="card-title">@Ui.T("portal.done", done.Length)</h2></div>
+            <div class="list-group list-group-flush">
+                @foreach (var item in done)
+                {
+                    <div class="list-group-item d-flex align-items-center gap-2">
+                        <icon name="@(item.State == ReviewState.Approved ? "circle-check" : "flag")" class="@(item.State == ReviewState.Approved ? "text-green" : "text-red")" />
+                        <span class="flex-fill">@item.GroupName <span class="text-secondary small">· @item.SourceName</span></span>
+                        <span class="@Tone.Badge(Tone.Of(item.State))">@Ui.Enum(item.State)</span>
+                    </div>
+                }
+            </div>
         </div>
-    </div>
+    }
 }
 else
 {
     <div class="card card-md">
         <div class="card-body text-center py-5">
-            <span class="avatar avatar-xl @(Model.Recorded ? "bg-green-lt" : "bg-secondary-lt") mb-3">
-                <icon name="@(Model.Recorded ? "circle-check" : Model.NeedsAdmin ? "lock" : "hourglass")" />
-            </span>
-            <h1 class="h2">@Ui.T(Model.Recorded ? "review.done-title" : "review.title")</h1>
+            <span class="avatar avatar-xl bg-secondary-lt mb-3"><icon name="hourglass" /></span>
+            <h1 class="h2">@Ui.T("review.title")</h1>
             @if (Model.Message is { } message)
             {
                 <p class="text-secondary mb-0" role="status">@message</p>
-            }
-            @if (Model.NeedsAdmin)
-            {
-                <a class="btn btn-primary mt-4" asp-page="/Account/Login" asp-route-returnUrl="/Review">@Ui.T("review.sign-in-admin")</a>
             }
         </div>
     </div>

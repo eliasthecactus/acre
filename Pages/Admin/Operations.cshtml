@@ -21,6 +21,52 @@
     }
 }
 @section Subtitle { @Ui.T("ops.intro") }
+@if (Model.MailState is { } mail)
+{
+    <div class="card mb-3 @(mail.Paused ? "border-warning" : null)">
+        <div class="card-body d-flex flex-wrap align-items-center gap-3">
+            <span class="avatar @(mail.Paused ? "bg-warning-lt" : "bg-green-lt")"><icon name="@(mail.Paused ? "player-pause" : "mail")" /></span>
+            <div class="flex-fill">
+                <div class="fw-semibold">@Ui.T(mail.Paused ? "mail.state.paused" : "mail.state.running")</div>
+                <div class="text-secondary small">
+                    @if (mail.Forced)
+                    {
+                        @Ui.T("mail.state.forced")
+                    }
+                    else if (mail.Paused)
+                    {
+                        @Ui.T("mail.state.paused-detail", Ui.Msg(mail.Reason), Ui.Time(mail.PausedAt))
+                    }
+                    else
+                    {
+                        @Ui.T("mail.state.running-detail", mail.DailyLimit)
+                    }
+                </div>
+                <div class="text-secondary small">@Ui.T("mail.state.pending", mail.Pending)</div>
+            </div>
+            <div class="d-flex flex-wrap gap-2">
+                @if (mail.Pending > 0)
+                {
+                    <form method="post" asp-page-handler="Discard" data-confirm="@Ui.T("mail.discard-confirm", mail.Pending)">
+                        <button type="submit" class="btn btn-outline-danger"><icon name="trash" class="me-1" /> @Ui.T("mail.discard")</button>
+                    </form>
+                }
+                @if (mail.Paused && !mail.Forced)
+                {
+                    <form method="post" asp-page-handler="Resume" data-confirm="@Ui.T("mail.resume-confirm", mail.Pending)">
+                        <button type="submit" class="btn btn-primary"><icon name="player-play" class="me-1" /> @Ui.T("mail.resume")</button>
+                    </form>
+                }
+                else if (!mail.Paused)
+                {
+                    <form method="post" asp-page-handler="Pause">
+                        <button type="submit" class="btn"><icon name="player-pause" class="me-1" /> @Ui.T("mail.pause")</button>
+                    </form>
+                }
+            </div>
+        </div>
+    </div>
+}
 @section Actions {
     <a class="btn" href="@Model.Link("Export")" download><icon name="download" class="me-1" /> @Ui.T("ops.export")</a>
 }
@@ -219,6 +265,14 @@
                                 @if (job.ReviewId is { } id)
                                 {
                                     <div class="small"><a asp-page="Review" asp-route-id="@id">@Ui.T("review.number", id)</a></div>
+                                }
+                                @if (job.PacketId is { } packetId)
+                                {
+                                    <div class="small"><a asp-page="Reviews" asp-route-packetId="@packetId" asp-route-status="all">@Ui.T("review.packet-number", packetId)</a></div>
+                                }
+                                @if (job.Recipient is { } recipient)
+                                {
+                                    <div class="small text-secondary text-truncate">@recipient</div>
                                 }
                             </td>
                             <td>@Ui.Enum(job.Kind)</td>

@@ -192,6 +192,24 @@
                         <button type="submit" class="btn btn-primary">@Ui.T("settings.save-smtp")</button>
                     </div>
                 </form>
+                <form method="post" asp-page-handler="MailLimit" class="card-body border-top">
+                    <h3 class="mb-1">@Ui.T("settings.mail-guard")</h3>
+                    <p class="text-secondary mb-3">@Ui.T("settings.mail-guard-hint")</p>
+                    @if (Model.MailPaused)
+                    {
+                        <div class="alert alert-warning"><div class="alert-icon"><icon name="player-pause" /></div><div>@Ui.T("settings.mail-paused") <a asp-page="Operations" asp-route-tab="outbox">@Ui.T("settings.mail-paused-link")</a></div></div>
+                    }
+                    <div class="row g-2 align-items-end">
+                        <div class="col-sm-6 col-lg-4">
+                            <label class="form-label" for="mailDailyLimit">@Ui.T("settings.mail-limit")</label>
+                            <input id="mailDailyLimit" name="mailDailyLimit" type="number" class="form-control" min="0" max="@MailLimits.MaxDaily" value="@Model.MailDailyLimit" required />
+                        </div>
+                        <div class="col-auto">
+                            <button type="submit" class="btn">@Ui.T("common.save")</button>
+                        </div>
+                    </div>
+                    <div class="form-hint">@Ui.T("settings.mail-limit-hint")</div>
+                </form>
             }
             else
             {
