@@ -5,7 +5,7 @@
     var pager = new Pager(Model.P, Model.HasNext, Url.Page("Owners")!, new Dictionary<string, string?>
     {
         ["q"] = Model.Q, ["problems"] = Model.Problems ? "true" : null
-    });
+    }, Model.Size);
     var filtered = Model.Q is not null || Model.Problems;
     var problems = Model.Index.Owners.Count(o => o.Problem is not null);
     (string Icon, string Tone, int Value, string Label, string Page, object? Route)[] stats =
@@ -35,6 +35,10 @@
 <div class="card">
     <div class="card-body border-bottom">
         <form method="get" class="row g-2 align-items-end">
+            @if (Model.SizeRoute is { } size)
+            {
+                <input type="hidden" name="size" value="@size" />
+            }
             <div class="col-12 col-lg-6">
                 <label class="form-label" for="Q">@Ui.T("owners.filter.query")</label>
                 <div class="input-icon">

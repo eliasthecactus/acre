@@ -1,0 +1,12 @@
+@model Acre.Web.Pager
+<nav class="d-flex align-items-center gap-2" aria-label="@Ui.T("common.per-page")">
+    <span class="text-secondary small">@Ui.T("common.per-page")</span>
+    <ul class="pagination pagination-sm m-0">
+        @foreach (var size in Acre.Web.Pager.Sizes)
+        {
+            <li class="page-item @(size == Model.Size ? "active" : null)">
+                <a class="page-link" href="@Model.SizeLink(size)" aria-current="@(size == Model.Size ? "true" : null)">@size</a>
+            </li>
+        }
+    </ul>
+</nav>

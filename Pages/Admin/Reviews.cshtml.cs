@@ -44,9 +44,9 @@ public sealed class ReviewsModel(AcreDb db) : AdminPage
                           orderby review.OpenedAt descending, review.Id descending
                           select new Row(review.Id, directoryGroup.Name, source.Name, review.State, review.Overdue,
                               review.OpenedAt, review.Deadline))
-            .Skip((P - 1) * AdminInput.PageSize).Take(AdminInput.PageSize + 1).ToArrayAsync(ct);
-        HasNext = rows.Length > AdminInput.PageSize;
-        Rows = HasNext ? rows[..AdminInput.PageSize] : rows;
+            .Skip((P - 1) * Size).Take(Size + 1).ToArrayAsync(ct);
+        HasNext = rows.Length > Size;
+        Rows = HasNext ? rows[..Size] : rows;
         return Page();
     }
 

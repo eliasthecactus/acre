@@ -12,6 +12,15 @@ namespace Acre.Pages.Admin;
 
 public abstract class AdminPage : PageModel
 {
+    private int size = Acre.Web.Pager.DefaultSize;
+
+    /// <summary>Rows per page on list pages, one of <see cref="Acre.Web.Pager.Sizes"/>; kept in the query string.</summary>
+    [BindProperty(SupportsGet = true)]
+    public int Size { get => size; set => size = Acre.Web.Pager.Normalize(value); }
+
+    /// <summary>The page size for a URL, or null for the default so links stay short.</summary>
+    public int? SizeRoute => Size == Acre.Web.Pager.DefaultSize ? null : Size;
+
     protected string Actor => User.FindFirstValue(ClaimTypes.NameIdentifier) ?? throw new InvalidOperationException("Admin identity is missing.");
 
     /// <summary>A confirmation shown after a redirect, stored as an encoded message so it renders in the reader's language.</summary>

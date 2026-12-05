@@ -25,9 +25,9 @@ public sealed class OwnersModel(AcreDb db) : AdminPage
             owners = owners.Where(o => o.Person is { } person && (Contains(person.Name, search) || Contains(person.Address, search) || Contains(person.Source, search)));
         if (Problems)
             owners = owners.Where(o => o.Problem is not null);
-        var rows = owners.Skip((P - 1) * AdminInput.PageSize).Take(AdminInput.PageSize + 1).ToArray();
-        HasNext = rows.Length > AdminInput.PageSize;
-        Rows = HasNext ? rows[..AdminInput.PageSize] : rows;
+        var rows = owners.Skip((P - 1) * Size).Take(Size + 1).ToArray();
+        HasNext = rows.Length > Size;
+        Rows = HasNext ? rows[..Size] : rows;
         return Page();
     }
 

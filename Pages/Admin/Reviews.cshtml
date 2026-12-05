@@ -6,7 +6,7 @@
     var pager = new Pager(Model.P, Model.HasNext, Url.Page("Reviews")!, new Dictionary<string, string?>
     {
         ["groupId"] = Model.GroupId?.ToString(), ["status"] = Model.Status
-    });
+    }, Model.Size);
 }
 @section Subtitle {
     @if (Model.Group is { } group)
@@ -26,7 +26,7 @@
             {
                 <li class="nav-item">
                     <a class="nav-link @(Model.Status == filter ? "active" : null)" aria-current="@(Model.Status == filter ? "page" : null)"
-                       asp-page="Reviews" asp-route-status="@filter" asp-route-groupId="@Model.GroupId">@Ui.T($"reviews.filter.{filter}")</a>
+                       asp-page="Reviews" asp-route-status="@filter" asp-route-groupId="@Model.GroupId" asp-route-size="@Model.SizeRoute">@Ui.T($"reviews.filter.{filter}")</a>
                 </li>
             }
         </ul>

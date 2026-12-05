@@ -6,7 +6,7 @@
     {
         ["q"] = Model.Q, ["folderId"] = Model.FolderId?.ToString(), ["sourceId"] = Model.SourceId?.ToString(),
         ["unowned"] = Model.Unowned ? "true" : null, ["includeRemoved"] = Model.IncludeRemoved ? "true" : null
-    });
+    }, Model.Size);
     var filtered = Model.Q is not null || Model.FolderId is not null || Model.SourceId is not null || Model.Unowned || Model.IncludeRemoved;
 }
 @section Subtitle { @Ui.T("groups.intro") }
@@ -16,6 +16,10 @@
 <div class="card">
     <div class="card-body border-bottom">
         <form method="get" class="row g-2 align-items-end">
+            @if (Model.SizeRoute is { } size)
+            {
+                <input type="hidden" name="size" value="@size" />
+            }
             <div class="col-12 col-lg-4">
                 <label class="form-label" for="Q">@Ui.T("groups.filter.query")</label>
                 <div class="input-icon">
@@ -93,7 +97,7 @@
                         : ("group.status.present", "green");
                     <tr>
                         <td>
-                            <input type="checkbox" class="form-check-input m-0 align-middle" name="ids" value="@row.Group.Id" form="bulk-owner"
+                            <input type="checkbox" class="form-check-input m-0 align-middle" name="ids" value="@row.Group.Id" form="bulk"
                                    disabled="@(row.Group.Foreign ? "disabled" : null)" aria-label="@Ui.T("groups.select", row.Group.Name)" />
                         </td>
                         <td>
@@ -140,14 +144,14 @@
         {
             ["q"] = Model.Q, ["folderId"] = Model.FolderId?.ToString(), ["sourceId"] = Model.SourceId?.ToString(),
             ["unowned"] = Model.Unowned ? "true" : null, ["includeRemoved"] = Model.IncludeRemoved ? "true" : null,
-            ["p"] = Model.P > 1 ? Model.P.ToString(System.Globalization.CultureInfo.InvariantCulture) : null
+            ["p"] = Model.P > 1 ? Model.P.ToString(System.Globalization.CultureInfo.InvariantCulture) : null,
+            ["size"] = Model.SizeRoute?.ToString(System.Globalization.CultureInfo.InvariantCulture)
         };
-        <form id="bulk-owner" method="post" asp-page-handler="Owner" asp-all-route-data="@route" class="card-body border-top bulk-bar">
+        <form id="bulk" method="post" asp-page-handler="Owner" asp-all-route-data="@route" class="card-body border-top">
+            <h3 class="mb-3">@Ui.T("groups.bulk") <span class="text-secondary fw-normal" data-check-count="ids" data-template="@Ui.T("groups.selected", "{0}")"></span></h3>
             <div class="row g-2 align-items-end">
                 <div class="col-12 col-lg">
-                    <label class="form-label" for="bulk-owner-id">
-                        @Ui.T("groups.bulk-owner") <span class="text-secondary fw-normal" data-check-count="ids" data-template="@Ui.T("groups.selected", "{0}")"></span>
-                    </label>
+                    <label class="form-label" for="bulk-owner-id">@Ui.T("groups.bulk-owner")</label>
                     <select name="ownerId" id="bulk-owner-id" class="form-select" data-people="/Admin/api/people" data-empty="@Ui.T("owner.no-match")"
                             placeholder="@Ui.T("owner.search-placeholder")">
                         <option value="">@Ui.T("owner.search-placeholder")</option>
@@ -162,7 +166,24 @@
                     <button type="submit" name="clear" value="true" class="btn btn-outline-secondary">@Ui.T("groups.bulk-clear")</button>
                 </div>
             </div>
-            <div class="form-hint">@Ui.T("groups.bulk-hint")</div>
+            <div class="form-hint mb-3">@Ui.T("groups.bulk-hint")</div>
+            <div class="row g-2 align-items-end">
+                <div class="col-12 col-lg">
+                    <label class="form-label" for="bulk-folder-id">@Ui.T("groups.bulk-folder")</label>
+                    <select name="targetFolderId" id="bulk-folder-id" class="form-select" data-searchable data-empty="@Ui.T("common.no-results")">
+                        <option value="">@Ui.T("groups.bulk-folder-choose")</option>
+                        <option value="0">@Ui.T("folders.root-unplaced")</option>
+                        @foreach (var folder in Model.Organization.Folders)
+                        {
+                            <option value="@folder.Id">@Model.Organization.Path(folder.Id, Ui)</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-12 col-lg-auto">
+                    <button type="submit" class="btn btn-primary" asp-page-handler="Move" asp-all-route-data="@route"><icon name="folder" class="me-1" /> @Ui.T("groups.bulk-move")</button>
+                </div>
+            </div>
+            <div class="form-hint">@Ui.T("groups.bulk-move-hint")</div>
         </form>
     }
     <partial name="_Pager" model="pager" />

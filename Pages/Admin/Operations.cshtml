@@ -3,9 +3,9 @@
 @{
     ViewData["Title"] = Ui.T("ops.title");
     (string Key, string Icon)[] tabs = [("alerts", "bell"), ("sync", "refresh"), ("outbox", "mail"), ("audit", "list-check")];
-    var pager = new Pager(Model.P, Model.HasNext, Url.Page("Operations")!, Model.PagerQuery);
-    var first = Model.Total == 0 ? 0 : (Model.P - 1) * Acre.Pages.Admin.AdminInput.PageSize + 1;
-    var last = Math.Min(Model.Total, Model.P * Acre.Pages.Admin.AdminInput.PageSize);
+    var pager = new Pager(Model.P, Model.HasNext, Url.Page("Operations")!, Model.PagerQuery, Model.Size);
+    var first = Model.Total == 0 ? 0 : (Model.P - 1) * Model.Size + 1;
+    var last = Math.Min(Model.Total, Model.P * Model.Size);
     var empty = Model.Tab switch { "alerts" => ("bell", "ops.alerts-none"), "sync" => ("refresh", "ops.sync-none"), "outbox" => ("mail", "ops.outbox-none"), _ => ("list-check", "ops.audit-none") };
     var rows = Model.Tab switch { "alerts" => Model.Alerts.Length, "sync" => Model.SyncRuns.Length, "outbox" => Model.Outbox.Length, _ => Model.Audit.Length };
 
@@ -37,6 +37,10 @@
         </ul>
     </div>
     <form method="get" class="card-body border-bottom" role="search" aria-label="@Ui.T("ops.filter")">
+        @if (Model.SizeRoute is { } size)
+        {
+            <input type="hidden" name="size" value="@size" />
+        }
         <input type="hidden" name="tab" value="@Model.Tab" />
         <input type="hidden" name="sort" value="@Model.Sort" />
         <input type="hidden" name="dir" value="@Model.Dir" />
@@ -269,6 +273,10 @@
     }
     <div class="card-footer d-flex flex-wrap align-items-center gap-2">
         <p class="m-0 text-secondary">@Ui.T("ops.showing", first, last, Model.Total) · <span class="small">@Ui.T("ops.zone", Ui.ZoneId)</span></p>
+        @if (Model.Total > Acre.Web.Pager.Sizes[0])
+        {
+            <partial name="_PageSize" model="pager" />
+        }
         @if (Model.P > 1 || Model.HasNext)
         {
             <ul class="pagination m-0 ms-auto">

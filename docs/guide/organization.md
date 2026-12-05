@@ -16,12 +16,18 @@ A group's page shows:
 - **Review schedule**: global, overridden or paused. See [Review schedules](schedules.md).
 - The active review, if any, and a button to **start a manual review**.
 
-### Assign an owner to several groups
+### Change several groups at once
 
-Select groups with the boxes in the first column (the box in the header selects every group on the page), choose a
-directory user under *Owner for the selected groups* and choose **Assign owner**. **Remove assignment** clears the
-explicit owner, so the groups inherit from their folder again. Up to 500 groups can be changed at once; filters and
-the page stay as they were. Every change is recorded in **Activity** per group, and open reviews are rerouted.
+Select groups with the boxes in the first column (the box in the header selects every group on the page). Under
+*Selected groups*:
+
+- choose a directory user and **Assign owner**, or **Remove assignment** so the groups inherit from their folder again;
+- choose a folder, or *Root (unplaced)*, and **Move**. Groups without an owner of their own then inherit from the new
+  folder.
+
+Up to 500 groups can be changed at once: choose how many rows a page shows (25, 50, 100, 250 or 500) under
+*Per page* in the list's footer. Filters, page and page size stay as they were. Every change is recorded in
+**Activity** per group, and open reviews are rerouted.
 
 ## Folders
 
@@ -29,7 +35,8 @@ the page stay as they were. Every change is recorded in **Activity** per group, 
 application or location, and to assign owners to many groups at once. Folders never change the directory.
 
 - Create root folders and child folders; move a folder by choosing another parent.
-- Place a group in a folder on the group's page under *Platform placement*.
+- Place a group in a folder on the group's page under *Platform placement*, or several at once from the group list
+  (see above).
 - Groups that are not placed anywhere are listed under *Root (unplaced)*.
 - **Delete folder** at the bottom of a folder's page removes it. Its groups and subfolders move to its parent folder,
   or to the root for a top-level folder. The folder's own owner assignment is removed: groups without an owner of

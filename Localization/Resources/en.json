@@ -1072,7 +1072,7 @@
   "groups.select-all": "Select all groups on this page",
   "groups.select": "Select {0}",
   "groups.selected": "{0} selected",
-  "groups.bulk-owner": "Owner for the selected groups",
+  "groups.bulk-owner": "Owner",
   "groups.bulk-assign": "Assign owner",
   "groups.bulk-clear": "Remove assignment",
   "groups.bulk-hint": "Sets the explicit owner of the selected groups. Removing the assignment lets them inherit from their folder again. Changes apply to open reviews.",
@@ -1116,5 +1116,13 @@
   "owner.reassign-clear": "Remove all assignments",
   "owner.reassign-confirm": "Change {0:N0} direct group assignments and {1:N0} folder assignments of this person?",
   "notice.owner-reassigned": "Handed over {0:N0} group assignments and {1:N0} folder assignments.",
-  "notice.owner-cleared": "Removed {0:N0} group assignments and {1:N0} folder assignments."
+  "notice.owner-cleared": "Removed {0:N0} group assignments and {1:N0} folder assignments.",
+  "groups.bulk": "Selected groups",
+  "groups.bulk-folder": "Folder",
+  "groups.bulk-folder-choose": "Choose a folder",
+  "groups.bulk-move": "Move",
+  "groups.bulk-move-hint": "Places the selected groups in the folder. Groups without their own owner then inherit from the new folder, and open reviews are rerouted.",
+  "notice.bulk-moved": "Moved {0:N0} groups to {1}.",
+  "err.bulk-folder": "Choose the folder to move the groups to.",
+  "common.per-page": "Per page"
 }

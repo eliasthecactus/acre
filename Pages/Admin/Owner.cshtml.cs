@@ -61,9 +61,9 @@ public sealed class OwnerModel(AcreDb db, OrganizationService organization) : Ad
         Organization = await Organization.LoadAsync(db, [], ct);
         InheritedThrough = Share.Groups.Where(g => g.FromFolderId is not null).GroupBy(g => g.FromFolderId!.Value)
             .ToDictionary(g => g.Key, g => g.Count());
-        var rows = Share.Groups.Skip((P - 1) * AdminInput.PageSize).Take(AdminInput.PageSize + 1).ToArray();
-        HasNext = rows.Length > AdminInput.PageSize;
-        Rows = HasNext ? rows[..AdminInput.PageSize] : rows;
+        var rows = Share.Groups.Skip((P - 1) * Size).Take(Size + 1).ToArray();
+        HasNext = rows.Length > Size;
+        Rows = HasNext ? rows[..Size] : rows;
         if (Share.Direct + Share.Folders.Count > 0)
             Choices = (await Organization.PickAsync(db, null, ct)).Where(p => p.Id != id).ToArray();
         return Page();

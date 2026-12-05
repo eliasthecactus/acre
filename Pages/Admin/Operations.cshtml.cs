@@ -138,7 +138,7 @@ public sealed class OperationsModel(AcreDb db) : AdminPage
             ["tab"] = Tab, ["q"] = Q, ["state"] = State, ["kind"] = Kind, ["code"] = Code,
             ["reviewId"] = ReviewId?.ToString(CultureInfo.InvariantCulture), ["sourceId"] = SourceId?.ToString(CultureInfo.InvariantCulture),
             ["from"] = From?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), ["to"] = To?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-            ["sort"] = Sort, ["dir"] = Dir, ["handler"] = handler
+            ["sort"] = Sort, ["dir"] = Dir, ["handler"] = handler, ["size"] = SizeRoute?.ToString(CultureInfo.InvariantCulture)
         };
         foreach (var (key, value) in changes)
             query[key] = value;
@@ -314,9 +314,9 @@ public sealed class OperationsModel(AcreDb db) : AdminPage
     private async Task<T[]> ReadPageAsync<T>(IQueryable<T> query, CancellationToken ct)
     {
         Total = await query.CountAsync(ct);
-        var rows = await query.Skip((P - 1) * AdminInput.PageSize).Take(AdminInput.PageSize + 1).ToArrayAsync(ct);
-        HasNext = rows.Length > AdminInput.PageSize;
-        return HasNext ? rows[..AdminInput.PageSize] : rows;
+        var rows = await query.Skip((P - 1) * Size).Take(Size + 1).ToArrayAsync(ct);
+        HasNext = rows.Length > Size;
+        return HasNext ? rows[..Size] : rows;
     }
 
     public sealed class AlertRow

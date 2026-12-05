@@ -1072,7 +1072,7 @@
   "groups.select-all": "Alle Gruppen auf dieser Seite auswählen",
   "groups.select": "{0} auswählen",
   "groups.selected": "{0} ausgewählt",
-  "groups.bulk-owner": "Verantwortliche Person für die ausgewählten Gruppen",
+  "groups.bulk-owner": "Verantwortliche Person",
   "groups.bulk-assign": "Zuweisen",
   "groups.bulk-clear": "Zuweisung entfernen",
   "groups.bulk-hint": "Setzt die direkt zugewiesene Person der ausgewählten Gruppen. Ohne Zuweisung erben die Gruppen wieder von ihrem Ordner. Änderungen gelten auch für laufende Überprüfungen.",
@@ -1116,5 +1116,13 @@
   "owner.reassign-clear": "Alle Zuweisungen entfernen",
   "owner.reassign-confirm": "{0:N0} direkte Gruppenzuweisungen und {1:N0} Ordnerzuweisungen dieser Person ändern?",
   "notice.owner-reassigned": "{0:N0} Gruppenzuweisungen und {1:N0} Ordnerzuweisungen übergeben.",
-  "notice.owner-cleared": "{0:N0} Gruppenzuweisungen und {1:N0} Ordnerzuweisungen entfernt."
+  "notice.owner-cleared": "{0:N0} Gruppenzuweisungen und {1:N0} Ordnerzuweisungen entfernt.",
+  "groups.bulk": "Ausgewählte Gruppen",
+  "groups.bulk-folder": "Ordner",
+  "groups.bulk-folder-choose": "Ordner wählen",
+  "groups.bulk-move": "Verschieben",
+  "groups.bulk-move-hint": "Legt die ausgewählten Gruppen in den Ordner. Gruppen ohne eigene Zuweisung erben dann vom neuen Ordner, und laufende Überprüfungen werden umgeleitet.",
+  "notice.bulk-moved": "{0:N0} Gruppen nach {1} verschoben.",
+  "err.bulk-folder": "Wählen Sie den Ordner, in den die Gruppen sollen.",
+  "common.per-page": "Pro Seite"
 }

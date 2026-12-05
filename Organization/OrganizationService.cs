@@ -112,6 +112,42 @@ public sealed class OrganizationService(AcreDb db, AuditLog audit, OwnershipMoni
         return changed;
     }
 
+    /// <summary>Places several groups in a folder, or at the root, in one change. Returns how many groups moved.</summary>
+    public async Task<int> MoveGroupsAsync(IReadOnlyCollection<long> groupIds, long? folderId, string actor, CancellationToken ct)
+    {
+        var ids = groupIds.Distinct().ToArray();
+        if (ids.Length == 0)
+            throw new UserError("err.bulk-none");
+        if (ids.Length > MaxBulk)
+            throw new UserError("err.bulk-many", MaxBulk);
+        await using var tx = await db.WriteAsync(ct);
+        if (folderId is { } folder && !await db.Folders.AnyAsync(f => f.Id == folder, ct))
+            throw new UserError("err.folder-missing");
+        var found = await db.Objects.CountAsync(o => ids.Contains(o.Id) && o.Kind == ObjectKind.Group && !o.Foreign, ct);
+        if (found != ids.Length)
+            throw new UserError("err.group-missing");
+        var settings = await db.GroupSettings.Where(g => ids.Contains(g.GroupId)).ToDictionaryAsync(g => g.GroupId, ct);
+        var moved = 0;
+        foreach (var id in ids)
+        {
+            if (settings.GetValueOrDefault(id) is not { } setting)
+            {
+                if (folderId is null)
+                    continue;
+                setting = new GroupSetting { GroupId = id };
+                db.GroupSettings.Add(setting);
+            }
+            if (setting.FolderId == folderId)
+                continue;
+            setting.FolderId = folderId;
+            audit.Record(actor, "group.move", $"group:{id}");
+            ++moved;
+        }
+        if (moved > 0)
+            await CommitAsync(tx, true, ct);
+        return moved;
+    }
+
     /// <summary>
     /// Moves every explicit assignment of one owner, on groups and folders, to another owner or clears them. Groups that
     /// inherit through a folder follow that folder. Returns how many groups and folders changed.

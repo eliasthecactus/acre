@@ -4,7 +4,7 @@
     var share = Model.Share;
     var person = Model.Person;
     ViewData["Title"] = person?.Name ?? Ui.T("owner.user-missing", Model.Id);
-    var pager = new Pager(Model.P, Model.HasNext, Url.Page("Owner", new { id = Model.Id })!, new Dictionary<string, string?>());
+    var pager = new Pager(Model.P, Model.HasNext, Url.Page("Owner", new { id = Model.Id })!, new Dictionary<string, string?>(), Model.Size);
     var explicitCount = share.Direct + share.Folders.Count;
     (string Icon, string Tone, int Value, string Label)[] stats =
     [

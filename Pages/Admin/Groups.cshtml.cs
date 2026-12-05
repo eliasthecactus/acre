@@ -44,10 +44,34 @@ public sealed class GroupsModel(AcreDb db, OrganizationService organization) : A
         }
     }
 
+    /// <summary>Places the selected groups in a folder; 0 is the root. Named apart from the folder filter.</summary>
+    public async Task<IActionResult> OnPostMoveAsync(long[] ids, long? targetFolderId, CancellationToken ct)
+    {
+        if (Q?.Length > 200 || ModelState.ErrorCount > 0)
+            return BadRequest();
+        try
+        {
+            if (targetFolderId is null)
+                throw new UserError("err.bulk-folder");
+            var target = targetFolderId == 0 ? null : targetFolderId;
+            var moved = await organization.MoveGroupsAsync(ids, target, Actor, ct);
+            if (moved == 0)
+                Tell("notice.no-changes");
+            else
+                Tell("notice.bulk-moved", moved, (await Organization.LoadAsync(db, [], ct)).Path(target, Ui));
+            return RedirectToPage(RouteValues());
+        }
+        catch (UserError error)
+        {
+            Error(error);
+            return await ShowAsync(ct);
+        }
+    }
+
     public object RouteValues() => new
     {
         q = Q, folderId = FolderId, sourceId = SourceId, unowned = Unowned ? true : (bool?)null,
-        includeRemoved = IncludeRemoved ? true : (bool?)null, p = P > 1 ? P : (int?)null
+        includeRemoved = IncludeRemoved ? true : (bool?)null, p = P > 1 ? P : (int?)null, size = SizeRoute
     };
 
     private async Task<IActionResult> ShowAsync(CancellationToken ct)
@@ -77,9 +101,9 @@ public sealed class GroupsModel(AcreDb db, OrganizationService organization) : A
         }
 
         var rows = await groups.OrderBy(g => g.Group.Name).ThenBy(g => g.Group.Id)
-            .Skip((P - 1) * AdminInput.PageSize).Take(AdminInput.PageSize + 1).ToArrayAsync(ct);
-        HasNext = rows.Length > AdminInput.PageSize;
-        Rows = HasNext ? rows[..AdminInput.PageSize] : rows;
+            .Skip((P - 1) * Size).Take(Size + 1).ToArrayAsync(ct);
+        HasNext = rows.Length > Size;
+        Rows = HasNext ? rows[..Size] : rows;
         Organization = await Organization.LoadAsync(db, Rows.Select(g => g.Setting?.OwnerId), ct);
         Sources = await db.Sources.AsNoTracking().OrderBy(s => s.Name).ThenBy(s => s.Id)
             .Select(s => new SourceInfo
