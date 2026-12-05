@@ -100,7 +100,7 @@ public partial class LocalizationTests
             }
         foreach (var guide in new[] { "ad", "entra" })
             Assert.True(Text.Has($"guide.{guide}.intro"), guide);
-        foreach (var worker in new[] { "scheduler", "outbox", "directory", "retention" })
+        foreach (var worker in new[] { "scheduler", "outbox", "directory", "retention", "certificates" })
             Assert.True(Text.Has($"worker.{worker}"));
         foreach (var kind in Enum.GetNames<Acre.Data.JobKind>())
             Assert.True(Text.Has($"audit.action.mail.{kind.ToLowerInvariant()}"), kind);
@@ -113,6 +113,8 @@ public partial class LocalizationTests
         AssertEnum<Acre.Data.DirectoryKind>();
         AssertEnum<Acre.Data.JobKind>();
         AssertEnum<Acre.Data.JobState>();
+        AssertEnum<Acre.Data.CertificateSource>();
+        AssertEnum<Acre.Certificates.RequestKeyType>();
     }
 
     [Fact]

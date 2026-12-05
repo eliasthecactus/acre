@@ -2,8 +2,8 @@
 
 ## The setup page
 
-Open `https://acre.example.com/` right after the first start. Until an administrator exists, every page leads to
-the setup:
+Open `https://acre.example.com/` right after the first start. Until setup is done, Acre serves a self-signed setup
+certificate, so the browser warns once. Until an administrator exists, every page leads to the setup:
 
 ![Setup page](../assets/screens/setup.png)
 
@@ -13,7 +13,7 @@ the setup:
 | **Organization language** | Used for alert digests, the fallback mailbox and owners whose directory language Acre does not support. |
 | **Time zone** | The default time zone for schedules and for times shown in the console. Your browser's zone is preselected. |
 | **Email and password** | The administrator account. The password needs at least 14 characters. |
-| **Public HTTPS address** | The address owners use to open review links, for example `https://acre.example.com`. It must match the certificate's host name and port. |
+| **Public HTTPS address** | The address owners use to open review links, for example `https://acre.example.com`, including the port if it is not 443. Acre issues its HTTPS certificate for this host name right after setup. |
 | **Fallback mailbox** | Receives reviews that cannot be routed to an owner, and alert digests. Defaults to the administrator email. |
 
 !!! warning "Setup is open to the first visitor"
@@ -37,6 +37,16 @@ prompt. Each code works once.
 
 The administrator console requires a sign-in with two factors. Sessions last up to eight hours. After ten failed
 sign-ins, the account is locked for 15 minutes.
+
+## HTTPS certificate
+
+Right after setup, Acre replaces the setup certificate with one from its own certificate authority for the public
+address, without a restart. To get rid of the browser warning, either
+
+- download the root under *Settings → HTTPS certificate* and install it on the devices that open Acre, or
+- upload a certificate from your own or a public CA, or create a signing request for your CA on the same page.
+
+See [Certificates and trust](../operations/certificates.md#https-certificate).
 
 ## Getting started list
 

@@ -3,6 +3,7 @@ using System.Text.Unicode;
 using System.Threading.RateLimiting;
 using Acre.Administration;
 using Acre.Audit;
+using Acre.Certificates;
 using Acre.Data;
 using Acre.Directory;
 using Acre.Infrastructure;
@@ -19,7 +20,8 @@ using Microsoft.EntityFrameworkCore;
 const string admin = "Admin";
 var migrate = args is ["--migrate"];
 var recoverAdmin = args is ["--recover-admin"];
-var builder = WebApplication.CreateBuilder(migrate || recoverAdmin ? [] : args);
+var resetCertificate = args is ["--reset-certificate"];
+var builder = WebApplication.CreateBuilder(migrate || recoverAdmin || resetCertificate ? [] : args);
 var connectionString = builder.Configuration.GetConnectionString("Acre")
     ?? throw new InvalidOperationException("Configure ConnectionStrings__Acre.");
 if (migrate)
@@ -110,6 +112,21 @@ builder.Services.AddRateLimiter(x =>
     });
 });
 builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<TlsCertificateStore>();
+builder.Services.AddScoped<CertificateService>();
+// Every HTTPS handshake asks the store, so a certificate changed in the console applies without a restart.
+builder.WebHost.ConfigureKestrel(kestrel => kestrel.ConfigureHttpsDefaults(https =>
+{
+    var certificates = kestrel.ApplicationServices.GetRequiredService<TlsCertificateStore>();
+    https.ServerCertificateSelector = (_, _) => certificates.Certificate;
+    https.OnAuthenticate = (_, ssl) =>
+    {
+        // The context carries the intermediates, which a bare certificate from the selector would not.
+        ssl.ServerCertificateSelectionCallback = null;
+        ssl.ServerCertificate = null;
+        ssl.ServerCertificateContext = certificates.Context;
+    };
+}));
 builder.Services.AddSingleton<SecretBox>();
 builder.Services.AddSingleton<WorkerPulse>();
 builder.Services.AddSingleton<WorkerSignal>();
@@ -138,6 +155,17 @@ if (recoverAdmin)
     }
     return;
 }
+if (resetCertificate)
+{
+    await using (app)
+    {
+        await using var scope = app.Services.CreateAsyncScope();
+        Environment.ExitCode = await CertificateRecovery.RunAsync(scope.ServiceProvider);
+    }
+    return;
+}
+await using (var scope = app.Services.CreateAsyncScope())
+    await scope.ServiceProvider.GetRequiredService<CertificateService>().InitializeAsync(CancellationToken.None);
 
 app.UseExceptionHandler("/Error");
 app.UseHsts();

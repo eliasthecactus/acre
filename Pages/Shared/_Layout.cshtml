@@ -17,7 +17,7 @@
     [
         ("/Admin/Integrations", "plug-connected", "nav.integrations", ["/Admin/Source"]),
         ("/Admin/Operations", "activity", "nav.activity", []),
-        ("/Admin/Settings", "settings", "nav.settings", []),
+        ("/Admin/Settings", "settings", "nav.settings", ["/Admin/Certificate"]),
     ];
     bool Active(string target, string[] also) => page == target || also.Contains(page);
 }

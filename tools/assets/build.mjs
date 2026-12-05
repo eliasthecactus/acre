@@ -42,7 +42,7 @@ const icons = [
   "photo", "player-pause", "player-play", "plug-connected", "plus", "refresh", "search", "send", "server", "settings",
   "shield-check", "shield-lock", "sitemap", "sun", "trash", "upload", "user", "user-check", "user-question", "users",
   "users-group", "x", "arrows-sort", "sort-ascending", "sort-descending", "download", "filter-off", "mail-forward",
-  "plug-connected-x", "calendar-search", "table-export",
+  "plug-connected-x", "calendar-search", "table-export", "certificate", "file-certificate",
 ];
 const table = {};
 for (const name of icons) {

@@ -1,0 +1,208 @@
+@page
+@using Acre.Certificates
+@using Acre.Data
+@model Acre.Pages.Admin.CertificateModel
+@{
+    ViewData["Title"] = Ui.T("nav.settings");
+    var active = Model.Active;
+    var locked = Model.FromFiles;
+    var managed = active?.Source is CertificateSource.Managed;
+    string SourceLabel(ActiveCertificate a) => a.FromFiles ? Ui.T("cert.source.files") : Ui.Enum(a.Source!.Value);
+}
+@section Subtitle { @Ui.T("settings.intro") }
+<div class="card">
+    <div class="row g-0">
+        <div class="col-12 col-md-3 border-end">
+            <div class="card-body">
+                <partial name="_SettingsNav" model="@("certificate")" />
+            </div>
+        </div>
+        <div class="col-12 col-md-9 d-flex flex-column">
+            <div class="card-body">
+                <h2 class="mb-1">@Ui.T("cert.title")</h2>
+                <p class="text-secondary mb-3">@Ui.T("cert.intro")</p>
+                @if (Model.Problem is { } problem)
+                {
+                    <div class="alert alert-danger"><div class="alert-icon"><icon name="alert-circle" /></div><div>@Ui.Msg(problem)</div></div>
+                }
+                @if (locked)
+                {
+                    <div class="alert alert-info"><div class="alert-icon"><icon name="info-circle" /></div><div>@Ui.T("cert.files-hint")</div></div>
+                }
+                @if (active is not null)
+                {
+                    var days = (int)Math.Floor((active.NotAfter - DateTimeOffset.UtcNow).TotalDays);
+                    <div class="datagrid datagrid-2">
+                        <div class="datagrid-item">
+                            <div class="datagrid-title">@Ui.T("cert.source")</div>
+                            <div class="datagrid-content"><span class="badge bg-primary-lt">@SourceLabel(active)</span></div>
+                        </div>
+                        <div class="datagrid-item">
+                            <div class="datagrid-title">@Ui.T("cert.valid-until")</div>
+                            <div class="datagrid-content">
+                                @Ui.Time(active.NotAfter)
+                                <span class="@(days <= 30 && !managed ? "text-danger" : "text-secondary") small">(@Ui.T("cert.days-left", days))</span>
+                            </div>
+                        </div>
+                        <div class="datagrid-item">
+                            <div class="datagrid-title">@Ui.T("cert.hosts")</div>
+                            <div class="datagrid-content">@(active.Hosts.Count > 0 ? string.Join(", ", active.Hosts) : Ui.T("common.none"))</div>
+                        </div>
+                        <div class="datagrid-item">
+                            <div class="datagrid-title">@Ui.T("cert.issuer")</div>
+                            <div class="datagrid-content text-break">@active.Issuer</div>
+                        </div>
+                        <div class="datagrid-item">
+                            <div class="datagrid-title">@Ui.T("cert.chain")</div>
+                            <div class="datagrid-content">@Ui.T("cert.chain-count", active.ChainLength)</div>
+                        </div>
+                        <div class="datagrid-item">
+                            <div class="datagrid-title">@Ui.T("cert.thumbprint")</div>
+                            <div class="datagrid-content"><code class="cert-thumbprint">@active.Thumbprint</code></div>
+                        </div>
+                    </div>
+                    <div class="mt-3">
+                        <a asp-page-handler="ChainFile" class="btn btn-sm"><icon name="download" class="me-1" /> @Ui.T("cert.download-chain")</a>
+                    </div>
+                }
+            </div>
+
+            <div class="card-body border-top">
+                <h3 class="mb-1"><icon name="shield-check" class="me-1 text-secondary" /> @Ui.T("cert.own")</h3>
+                <p class="text-secondary mb-3">@Ui.T("cert.own-hint")</p>
+                @if (Model.Root is { } root)
+                {
+                    <div class="datagrid datagrid-2 small mb-3">
+                        <div class="datagrid-item">
+                            <div class="datagrid-title">@Ui.T("cert.root-host")</div>
+                            <div class="datagrid-content">@root.Host</div>
+                        </div>
+                        <div class="datagrid-item">
+                            <div class="datagrid-title">@Ui.T("cert.root-valid")</div>
+                            <div class="datagrid-content">@Ui.Time(root.NotAfter)</div>
+                        </div>
+                    </div>
+                    @if (Model.Host is not null && root.Host != Model.Host)
+                    {
+                        <div class="alert alert-warning"><div class="alert-icon"><icon name="alert-triangle" /></div><div>@Ui.T("cert.root-other-host", root.Host, Model.Host)</div></div>
+                    }
+                }
+                <div class="d-flex flex-wrap gap-2">
+                    @if (Model.Root is not null)
+                    {
+                        <a asp-page-handler="RootFile" class="btn"><icon name="download" class="me-1" /> @Ui.T("cert.download-root")</a>
+                    }
+                    @if (!managed && !locked)
+                    {
+                        <form method="post" asp-page-handler="Managed" data-confirm="@Ui.T("cert.use-own-confirm")">
+                            <button type="submit" class="btn btn-primary"><icon name="refresh" class="me-1" /> @Ui.T("cert.use-own")</button>
+                        </form>
+                    }
+                </div>
+            </div>
+
+            <form method="post" asp-page-handler="Upload" enctype="multipart/form-data" class="card-body border-top">
+                <fieldset disabled="@locked">
+                    <h3 class="mb-1"><icon name="upload" class="me-1 text-secondary" /> @Ui.T("cert.upload")</h3>
+                    <p class="text-secondary mb-3">@Ui.T("cert.upload-hint", Model.Host ?? "")</p>
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label required" for="upload-file">@Ui.T("cert.upload-file")</label>
+                            <input id="upload-file" type="file" name="file" class="form-control" required
+                                   accept=".pem,.crt,.cer,.der,.p7b,.p7c,.pfx,.p12" />
+                            <div class="form-hint">@Ui.T("cert.upload-file-hint")</div>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="upload-key">@Ui.T("cert.upload-key")</label>
+                            <input id="upload-key" type="file" name="key" class="form-control" accept=".key,.pem" />
+                            <div class="form-hint">@Ui.T("cert.upload-key-hint")</div>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="upload-password">@Ui.T("cert.upload-password")</label>
+                            <input id="upload-password" type="password" name="password" class="form-control" maxlength="256" autocomplete="off" />
+                            <div class="form-hint">@Ui.T("cert.upload-password-hint")</div>
+                        </div>
+                    </div>
+                    <div class="mt-3 text-end">
+                        <button type="submit" class="btn btn-primary"><icon name="upload" class="me-1" /> @Ui.T("cert.upload-submit")</button>
+                    </div>
+                </fieldset>
+            </form>
+
+            <div class="card-body border-top">
+                <h3 class="mb-1"><icon name="file-certificate" class="me-1 text-secondary" /> @Ui.T("cert.request")</h3>
+                <p class="text-secondary mb-3">@Ui.T("cert.request-hint")</p>
+                @if (Model.Pending is { } pending)
+                {
+                    <div class="datagrid datagrid-2 small mb-3">
+                        <div class="datagrid-item">
+                            <div class="datagrid-title">@Ui.T("cert.hosts")</div>
+                            <div class="datagrid-content">@string.Join(", ", pending.Hosts)</div>
+                        </div>
+                        <div class="datagrid-item">
+                            <div class="datagrid-title">@Ui.T("cert.request-created")</div>
+                            <div class="datagrid-content">@Ui.Time(pending.CreatedAt)</div>
+                        </div>
+                    </div>
+                    <ol class="cert-steps mb-3">
+                        <li>
+                            @Ui.T("cert.request-step-download")
+                            <a asp-page-handler="RequestFile" class="btn btn-sm ms-2"><icon name="download" class="me-1" /> @Ui.T("cert.download-request")</a>
+                        </li>
+                        <li>@Ui.T("cert.request-step-sign")</li>
+                        <li>@Ui.T("cert.request-step-upload")</li>
+                    </ol>
+                    <form method="post" asp-page-handler="Complete" enctype="multipart/form-data">
+                        <fieldset disabled="@locked">
+                            <label class="form-label required" for="signed-file">@Ui.T("cert.signed-file")</label>
+                            <div class="d-flex gap-2">
+                                <input id="signed-file" type="file" name="file" class="form-control" required accept=".pem,.crt,.cer,.der,.p7b,.p7c" />
+                                <button type="submit" class="btn btn-primary text-nowrap"><icon name="check" class="me-1" /> @Ui.T("cert.signed-submit")</button>
+                            </div>
+                            <div class="form-hint">@Ui.T("cert.signed-hint")</div>
+                        </fieldset>
+                    </form>
+                    <form method="post" asp-page-handler="Discard" class="mt-3" data-confirm="@Ui.T("cert.discard-confirm")">
+                        <button type="submit" class="btn btn-sm btn-ghost-danger"><icon name="trash" class="me-1" /> @Ui.T("cert.discard")</button>
+                    </form>
+                }
+                else
+                {
+                    <form method="post" asp-page-handler="Request">
+                        <fieldset disabled="@locked">
+                            <div class="row g-3">
+                                <div class="col-md-6">
+                                    <label class="form-label required" for="request-hosts">@Ui.T("cert.hosts")</label>
+                                    <textarea id="request-hosts" name="Hosts" class="form-control" rows="3" maxlength="4000" required>@Model.RequestInput.Hosts</textarea>
+                                    <div class="form-hint">@Ui.T("cert.hosts-hint")</div>
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label" for="request-key">@Ui.T("cert.key-type")</label>
+                                    <select id="request-key" name="KeyType" class="form-select mb-3">
+                                        @foreach (var type in Enum.GetValues<RequestKeyType>())
+                                        {
+                                            <option value="@type" selected="@(type == Model.RequestInput.KeyType)">@Ui.Enum(type)</option>
+                                        }
+                                    </select>
+                                    <div class="row g-2">
+                                        <div class="col-8">
+                                            <label class="form-label" for="request-organization">@Ui.T("cert.organization")</label>
+                                            <input id="request-organization" name="Organization" value="@Model.RequestInput.Organization" class="form-control" maxlength="64" />
+                                        </div>
+                                        <div class="col-4">
+                                            <label class="form-label" for="request-country">@Ui.T("cert.country")</label>
+                                            <input id="request-country" name="Country" value="@Model.RequestInput.Country" class="form-control" maxlength="2" placeholder="CH" />
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="mt-3 text-end">
+                                <button type="submit" class="btn btn-primary"><icon name="key" class="me-1" /> @Ui.T("cert.request-submit")</button>
+                            </div>
+                        </fieldset>
+                    </form>
+                }
+            </div>
+        </div>
+    </div>
+</div>

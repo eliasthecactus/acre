@@ -96,23 +96,35 @@ case "$(findmnt -nro FSTYPE --mountpoint "$state")" in
     ''|tmpfs|ramfs) fail "$state must be a persistent volume, not a memory filesystem." ;;
 esac
 [[ $(findmnt -nro FSTYPE --mountpoint "$runtime") == tmpfs ]] || fail "Mount a tmpfs at $runtime."
-case ",$(findmnt -nro VFS-OPTIONS --mountpoint "$input")," in
-    *,ro,*) ;;
-    *) fail "Bind-mount the private certificate directory read-only at $input." ;;
-esac
-private_mode "$input"
+# The certificate directory is optional: without it Acre manages its HTTPS certificate in the console.
+has_input=false
+if mountpoint -q "$input"; then
+    case ",$(findmnt -nro VFS-OPTIONS --mountpoint "$input")," in
+        *,ro,*) ;;
+        *) fail "Bind-mount the private certificate directory read-only at $input." ;;
+    esac
+    private_mode "$input"
+    has_input=true
+fi
 
 chown root:root "$runtime"
 chmod 0711 "$runtime"
 install -d -o postgres -g acre_db -m 0750 "$socket"
 install -d -o root -g app -m 0750 "$secrets"
-stage_file tls.crt 0444
-stage_file tls.key 0440
-shopt -s nullglob
-for path in "$input"/graph-*.pfx "$input"/graph-*.p12; do
-    stage_file "${path##*/}" 0440
-done
-shopt -u nullglob
+tls_files=false
+if $has_input; then
+    if [[ -e $input/tls.crt || -e $input/tls.key ]]; then
+        # Both files or neither: half a certificate is a mistake, not a request for the managed one.
+        stage_file tls.crt 0444
+        stage_file tls.key 0440
+        tls_files=true
+    fi
+    shopt -s nullglob
+    for path in "$input"/graph-*.pfx "$input"/graph-*.p12; do
+        stage_file "${path##*/}" 0440
+    done
+    shopt -u nullglob
+fi
 
 [[ ! -e $initializing && ! -L $initializing ]] || fail 'Database initialization was interrupted; preserve the volume and see the operator guide.'
 contents=$(find "$state" -mindepth 1 -maxdepth 1 -print -quit)
@@ -177,8 +189,13 @@ unset ASPNETCORE_URLS DOTNET_URLS URLS ASPNETCORE_HTTP_PORTS DOTNET_HTTP_PORTS H
 unset ASPNETCORE_HTTPS_PORTS DOTNET_HTTPS_PORTS HTTPS_PORTS
 export Acre__DataProtectionPath="$keys"
 export Kestrel__Endpoints__Https__Url='https://0.0.0.0:8443'
-export Kestrel__Endpoints__Https__Certificate__Path="$secrets/tls.crt"
-export Kestrel__Endpoints__Https__Certificate__KeyPath="$secrets/tls.key"
+unset Acre__TlsCertificatePath Acre__TlsKeyPath
+if $tls_files; then
+    export Acre__TlsCertificatePath="$secrets/tls.crt" Acre__TlsKeyPath="$secrets/tls.key"
+    log 'Using the mounted certificate files tls.crt and tls.key.'
+else
+    log 'No certificate files mounted; the HTTPS certificate is managed in the console.'
+fi
 connection="Host=$socket;Port=5432;Database=acre;SSL Mode=Disable"
 
 log 'Applying database migrations.'

@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using Acre.Audit;
+using Acre.Certificates;
 using Acre.Data;
 using Acre.Infrastructure;
 using Acre.Localization;
@@ -13,7 +14,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Acre.Pages;
 
 public sealed class SetupModel(AcreDb db, RoleManager<IdentityRole> roles, UserManager<IdentityUser> users,
-    SignInManager<IdentityUser> signIn, AuditLog audit, SiteDefaults defaults, Ui ui, TimeProvider time) : PageModel
+    SignInManager<IdentityUser> signIn, AuditLog audit, SiteDefaults defaults, Ui ui, TimeProvider time, CertificateService certificates) : PageModel
 {
     [BindProperty, Required(ErrorMessage = "val.required"), StringLength(80, ErrorMessage = "val.length"), Display(Name = "field.brand-name")] public string Name { get; set; } = Brand.DefaultName;
     [BindProperty, Required(ErrorMessage = "val.required"), StringLength(254, ErrorMessage = "val.length"), Display(Name = "field.email")] public string Email { get; set; } = "";
@@ -73,6 +74,8 @@ public sealed class SetupModel(AcreDb db, RoleManager<IdentityRole> roles, UserM
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         defaults.Invalidate();
+        // The public address is known now: replace the setup certificate with one from Acre's own authority.
+        await certificates.MaintainAsync(ct);
         await signIn.SignInAsync(user, isPersistent: false);
         return RedirectToPage("/Account/Enroll");
     }

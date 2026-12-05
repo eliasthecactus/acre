@@ -7,9 +7,9 @@ sensitive: keep the volume and the archives on encrypted, tightly restricted sto
 
 | Item | Where | Why |
 | --- | --- | --- |
-| PostgreSQL data | volume `postgres/` | Settings, inventory, reviews, decisions, audit log |
+| PostgreSQL data | volume `postgres/` | Settings, inventory, reviews, decisions, audit log, HTTPS certificates |
 | Data Protection key ring | volume `keys/` | Decrypts stored credentials and sessions. **The database cannot replace it.** |
-| HTTPS and Graph private keys | `$ACRE_INPUT` (vault separately) | Needed to start and to reach Entra |
+| Graph private keys, mounted `tls.key` | `$ACRE_INPUT` (vault separately), if used | Needed to reach Entra and to serve a mounted certificate |
 | Administrator recovery codes, integration passwords | Your password vault | Access after a disaster |
 | Image version or digest, architecture, PostgreSQL major version | Notes with the backup | Restore with the same image |
 

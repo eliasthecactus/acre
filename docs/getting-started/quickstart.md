@@ -6,22 +6,17 @@ which explains every option and the hardening behind it.
 ## Requirements
 
 - A Linux Docker host (amd64 or arm64) with persistent storage.
-- A DNS name for Acre and a TLS certificate for it (PEM, full chain) with its private key.
+- A DNS name for Acre. Acre creates its HTTPS certificate itself; you can upload your own later.
 - Outbound access to your domain controllers or to Microsoft Graph, and to an SMTP relay.
 
-## 1. Prepare the certificate and a volume
+## 1. Pull the image and create a volume
 
 ```sh
-ACRE_IMAGE=ghcr.io/eliasthecactus/acre:v0.1.0   # pick a release from the GitHub Releases page
+ACRE_IMAGE=ghcr.io/eliasthecactus/acre:v0.2.0   # pick a release from the GitHub Releases page
 ACRE_VOLUME=acre-data
-ACRE_INPUT="$HOME/.acre-secrets"
 
 docker pull "$ACRE_IMAGE"
 docker volume create "$ACRE_VOLUME"
-
-install -d -m 0700 "$ACRE_INPUT"
-install -m 0644 /path/to/fullchain.pem "$ACRE_INPUT/tls.crt"
-install -m 0600 /path/to/private-key.pem "$ACRE_INPUT/tls.key"
 ```
 
 !!! tip "Build from source instead"
@@ -40,7 +35,6 @@ docker run -d \
   --tmpfs /run/acre:rw,nosuid,nodev,noexec,mode=0700 \
   --tmpfs /tmp:rw,nosuid,nodev,noexec,mode=1777 \
   --mount type=volume,source="$ACRE_VOLUME",target=/var/lib/acre \
-  --mount type=bind,source="$ACRE_INPUT",target=/run/acre-input,readonly \
   --publish 443:8443 \
   "$ACRE_IMAGE"
 ```
@@ -49,17 +43,22 @@ Wait until it is healthy:
 
 ```sh
 docker inspect --format '{{.State.Health.Status}}' acre
-curl --fail https://acre.example.com/health/ready
+curl --fail --insecure https://acre.example.com/health/ready
 ```
 
 ## 3. Finish the setup in the browser
 
-Open `https://acre.example.com/`. The first visitor sees the setup page:
+Open `https://acre.example.com/`. Until setup is done, Acre uses a self-signed setup certificate, so the browser
+warns once; continue to the site. The first visitor sees the setup page:
 
 1. Name the application, choose the organization language and time zone.
 2. Create the administrator account (password with at least 14 characters).
 3. Confirm the public HTTPS address and the fallback mailbox.
 4. Enroll an authenticator app and store the recovery codes.
+
+Acre then switches to a certificate from its own authority for the public address, without a restart. Download its
+root under *Settings → HTTPS certificate* and install it on your devices, or upload a certificate from your own CA
+there. See [Certificates](../operations/certificates.md#https-certificate).
 
 !!! warning "Setup is open until the first administrator exists"
     Anyone who can reach the instance before you finish can become its administrator. Keep it on a trusted network

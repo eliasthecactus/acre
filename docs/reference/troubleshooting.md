@@ -50,6 +50,22 @@ in alerts, and in **Activity**. This page explains the common ones.
 | A review went to the fallback mailbox | The group is unowned or the owner is unusable. The review's page shows why. |
 | Invitations are not sent at all | The SMTP acceptance test to the fallback mailbox has not succeeded with the current settings. |
 
+## HTTPS certificate
+
+| Message or symptom | Cause and fix |
+| --- | --- |
+| The browser warns about the certificate before setup | Expected: the setup certificate is self-signed. Continue to the site and finish setup. |
+| The browser warns after setup | The device does not trust Acre's root yet. Download it under *Settings → HTTPS certificate* and install it as a trusted root, or upload a certificate from a CA your devices trust. |
+| *The certificate does not cover ...* | The certificate's host names do not include the host of the public address. Issue it for that name, or check the public address in *Settings → General*. |
+| *The private key does not belong to any certificate in the upload.* | The key file belongs to another certificate. Upload the matching key, or a PFX that contains both. |
+| *The password is missing or wrong.* | Enter the password of the PFX file. |
+| *The certificate is not valid for server authentication.* | Use a web server template; the extended key usage must include server authentication. |
+| *The certificate was not issued for the pending request.* | The CA issued it for another CSR. Upload the certificate issued for the request downloaded from Acre. |
+| The certificate is active, but its chain is incomplete | The intermediate certificate is missing. Upload the certificate again together with the intermediates (PFX or PEM with the full chain). |
+| *The certificate comes from mounted files and cannot be changed here.* | `tls.crt` and `tls.key` are in the input directory. Replace them and restart, or remove both to manage the certificate in the console. |
+| *The stored HTTPS certificate could not be decrypted ...* | The key ring was not restored with the database. Acre issued a new certificate from a new root; distribute that root, or upload your certificate again. |
+| Acre is unreachable after a certificate change | Switch back with [`--reset-certificate`](../operations/certificates.md#locked-out-by-a-certificate). |
+
 ## Setup and access
 
 | Situation | Explanation |

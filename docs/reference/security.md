@@ -31,8 +31,11 @@
 
 - Directory passwords, client secrets, certificate passwords, SMTP credentials and pending invitation tokens are
   encrypted with the ASP.NET Core Data Protection key ring stored in the volume.
-- Private keys (HTTPS, Graph) stay in the read-only input directory on the host and are staged to a private tmpfs.
-  They are never stored in the database.
+- The private keys of the HTTPS certificate (Acre's root, the server certificate and a pending signing request) are
+  stored in the database, encrypted with the same key ring. Acre's root carries a critical name constraint, so it can
+  only vouch for the public host name. Passwords of uploaded PFX files are not stored.
+- Graph private keys and mounted HTTPS files stay in the read-only input directory on the host and are staged to a
+  private tmpfs. They are never stored in the database.
 - The audit log is append-only: the database rejects updates to audit rows.
 - Closed reviews, snapshots and audit events are deleted after the retention period.
 

@@ -14,7 +14,8 @@ Acre, its background worker and PostgreSQL 16 run in **one Linux container**. No
 - Use a Docker host with reliable storage, DNS and time synchronization.
 - Allow outbound traffic from Acre to your domain controllers (636/3269 or 389/3268), to
   `login.microsoftonline.com` and `graph.microsoft.com`, and to your SMTP relay.
-- Create a DNS name that owners will use to open their review links. The TLS certificate must cover it.
+- Create a DNS name that owners will use to open their review links. Acre issues its HTTPS certificate for it, or
+  you upload one later in the console (see [Certificates](../operations/certificates.md)).
 - Limit inbound traffic to the intended users and networks.
 
 ## Choose an image
@@ -23,9 +24,8 @@ Pick an exact version or digest from the [GitHub Releases](https://github.com/el
 There is no floating `latest` tag.
 
 ```sh
-ACRE_IMAGE=ghcr.io/eliasthecactus/acre:v0.1.0
+ACRE_IMAGE=ghcr.io/eliasthecactus/acre:v0.2.0
 ACRE_VOLUME=acre-data
-ACRE_INPUT="$HOME/.acre-secrets"   # absolute path on the Docker host, outside the source tree
 
 docker pull "$ACRE_IMAGE"
 docker volume create "$ACRE_VOLUME"
@@ -41,26 +41,25 @@ docker build --pull -t "$ACRE_IMAGE" .
 
 An unversioned local image identifies itself as `0.0.0-dev`.
 
-## Provide the certificate
+## Optional input directory
+
+No files are needed to start Acre: it creates its HTTPS certificate itself and lets you replace it in the console.
+A read-only input directory is only needed for
+
+- PKCS#12 certificates for Microsoft Entra ID (`graph-*.pfx` or `graph-*.p12`, see
+  [Microsoft Entra ID](../guide/entra-id.md#step-5-install-the-certificate-on-the-acre-host)), or
+- an HTTPS certificate managed outside Acre (`tls.crt` and `tls.key`, see
+  [Mounted files](../operations/certificates.md#mounted-files)).
 
 ```sh
+ACRE_INPUT="$HOME/.acre-secrets"   # absolute path on the Docker host, outside the source tree
 install -d -m 0700 "$ACRE_INPUT"
-install -m 0644 /path/to/fullchain.pem "$ACRE_INPUT/tls.crt"
-install -m 0600 /path/to/private-key.pem "$ACRE_INPUT/tls.key"
 ```
 
-- `tls.crt`: PEM, leaf certificate first, followed by any intermediates.
-- `tls.key`: the matching **unencrypted** PEM private key, protected by the file system.
-- Use regular files, not symlinks. The directory, the key and any Graph private keys must not be readable by group or
-  others.
-
-The directory is mounted read-only. At startup the supervisor copies only the files it recognizes (`tls.crt`,
-`tls.key`, `graph-*.pfx`, `graph-*.p12`) into a private tmpfs, so the web user can read them without access to host
-files.
-
-!!! danger "No secrets in environment variables"
-    Do not pass secrets as environment variables or build arguments. Passwords for directories and SMTP are entered
-    in the web console and stored encrypted.
+- Use regular files, not symlinks. The directory and any private keys must not be readable by group or others.
+- The directory is mounted read-only. At startup the supervisor copies only the files it recognizes (`tls.crt`,
+  `tls.key`, `graph-*.pfx`, `graph-*.p12`) into a private tmpfs, so the web user can read them without access to host
+  files.
 
 ## Run the container
 
@@ -76,9 +75,14 @@ docker run -d \
   --tmpfs /run/acre:rw,nosuid,nodev,noexec,mode=0700 \
   --tmpfs /tmp:rw,nosuid,nodev,noexec,mode=1777 \
   --mount type=volume,source="$ACRE_VOLUME",target=/var/lib/acre \
-  --mount type=bind,source="$ACRE_INPUT",target=/run/acre-input,readonly \
   --publish 443:8443 \
   "$ACRE_IMAGE"
+```
+
+With an [input directory](#optional-input-directory), add this line before `--publish`:
+
+```sh
+  --mount type=bind,source="$ACRE_INPUT",target=/run/acre-input,readonly \
 ```
 
 | Option | Why |
@@ -86,7 +90,7 @@ docker run -d \
 | `--read-only`, `--tmpfs` | The container file system is immutable; only `/run/acre` and `/tmp` are writable in memory. |
 | `--security-opt no-new-privileges=true` | Processes cannot gain privileges after start. |
 | `--mount type=volume,...,target=/var/lib/acre` | PostgreSQL data and the Data Protection key ring. Must be a **named, persistent volume**. |
-| `--mount type=bind,...,target=/run/acre-input,readonly` | Certificates and private keys from the host. |
+| `--mount type=bind,...,target=/run/acre-input,readonly` | Optional: Entra certificates or an HTTPS certificate from the host. |
 | `--stop-timeout 120` | Gives the app and worker time to stop before PostgreSQL shuts down. |
 | `--publish 443:8443` | The only port Acre listens on. |
 
@@ -109,12 +113,14 @@ docker port acre
 curl --fail --silent --show-error https://acre.example.com/health/ready
 ```
 
-For a private certificate authority, install its root on operator and reviewer devices, or test with
-`curl --cacert /path/to/issuer-root.crt`. See [Monitoring](../operations/monitoring.md) for what the health check
+Until setup is done, Acre serves a self-signed setup certificate, so use `curl --insecure` for this first check.
+Afterwards, install Acre's root (or the root of the CA that issued your uploaded certificate) on operator and reviewer
+devices, or test with `curl --cacert /path/to/root.crt`. See [Monitoring](../operations/monitoring.md) for what the health check
 covers.
 
 ## Next steps
 
 - [First-time setup](first-setup.md): create the administrator and secure the account.
-- [Certificates and trust](../operations/certificates.md): add an enterprise CA for LDAPS or SMTP.
+- [Certificates and trust](../operations/certificates.md): distribute Acre's root or upload your own certificate, and
+  add an enterprise CA for LDAPS or SMTP.
 - [Backup and restore](../operations/backup-restore.md): schedule backups before you go live.

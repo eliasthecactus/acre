@@ -51,19 +51,18 @@ audit trail of everything that happened. **It never writes to a directory.**
 
 ## Quick start
 
-You need a Linux Docker host, a DNS name and a TLS certificate for it.
+You need a Linux Docker host and a DNS name. Acre creates its HTTPS certificate itself.
 
 ```sh
-ACRE_IMAGE=ghcr.io/eliasthecactus/acre:v0.1.0   # or build it: docker build --pull -t acre:local .
+ACRE_IMAGE=ghcr.io/eliasthecactus/acre:v0.2.0   # or build it: docker build --pull -t acre:local .
 docker volume create acre-data
-install -d -m 0700 ~/.acre-secrets
-install -m 0644 /path/to/fullchain.pem ~/.acre-secrets/tls.crt
-install -m 0600 /path/to/private-key.pem ~/.acre-secrets/tls.key
 ```
 
 Then start the container with the `docker run` command from the
 [quick start](https://eliasthecactus.github.io/acre/getting-started/quickstart/), open `https://<your-host>/`
-and follow the setup: administrator with two-factor sign-in, a directory source, SMTP and your branding.
+and follow the setup: administrator with two-factor sign-in, a directory source, SMTP and your branding. Under
+*Settings → HTTPS certificate* you download Acre's root for your devices, upload your own certificate or create a
+signing request for your CA.
 
 ## Documentation
 

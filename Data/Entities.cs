@@ -9,6 +9,9 @@ public enum ReviewState { Blocked, Open, Approved, IssueReported, Expired, Cance
 public enum ReviewDecision { Approve, Issue }
 public enum JobKind { Invitation, Reminder, Alert }
 public enum JobState { Pending, Accepted, Failed, Cancelled }
+public enum CertificateRole { Root, Server, Request }
+/// <summary>Where the active HTTPS certificate comes from. Files mounted into the container are not stored.</summary>
+public enum CertificateSource { Setup, Managed, Uploaded, Signed }
 
 public sealed class Settings
 {
@@ -240,4 +243,25 @@ public sealed class AuditEvent
     public string Action { get; set; } = "";
     public string Target { get; set; } = "";
     public string Outcome { get; set; } = "";
+}
+
+/// <summary>
+/// Acre's own certificate authority, the active HTTPS certificate and a pending signing request: one row per role.
+/// Private keys are PKCS#8 PEM protected with the Data Protection key ring and never leave the server.
+/// </summary>
+public sealed class TlsCertificate
+{
+    public long Id { get; set; }
+    public CertificateRole Role { get; set; }
+    public CertificateSource Source { get; set; }
+    /// <summary>The certificate followed by its intermediates, or the signing request.</summary>
+    public string Pem { get; set; } = "";
+    public string ProtectedKey { get; set; } = "";
+    public string Subject { get; set; } = "";
+    /// <summary>Host names and addresses the certificate or request covers, comma separated.</summary>
+    public string Hosts { get; set; } = "";
+    public string? Thumbprint { get; set; }
+    public DateTimeOffset? NotBefore { get; set; }
+    public DateTimeOffset? NotAfter { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
 }

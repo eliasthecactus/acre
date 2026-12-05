@@ -84,7 +84,9 @@ rm graph.key
 ## Step 5: Install the certificate on the Acre host
 
 Copy the `.pfx` file into the private input directory of the deployment and restart Acre, so it is staged under
-`/run/acre/secrets`. Use a distinct `graph-*.pfx` or `graph-*.p12` file name for each credential.
+`/run/acre/secrets`. Use a distinct `graph-*.pfx` or `graph-*.p12` file name for each credential. If the container
+runs without an input directory yet, create one and replace the container with the input mount as described in
+[Installation](../getting-started/installation.md#optional-input-directory).
 
 ```bash
 install -m 0600 graph-corporate.pfx "$ACRE_INPUT/graph-corporate.pfx"

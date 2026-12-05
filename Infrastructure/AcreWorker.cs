@@ -1,3 +1,4 @@
+using Acre.Certificates;
 using Acre.Data;
 using Acre.Directory;
 using Acre.Localization;
@@ -28,7 +29,8 @@ public sealed class WorkerPulse(TimeProvider time)
 }
 
 /// <summary>
-/// Background loops: scheduling and reconciliation, outbox delivery, directory synchronization and retention.
+/// Background loops: scheduling and reconciliation, outbox delivery, directory synchronization, retention and the
+/// HTTPS certificate (renewal, expiry alerts and changes made by the recovery command).
 /// Each pass runs in its own scope. Web requests wake the scheduler and directory loops through <see cref="WorkerSignal"/>.
 /// </summary>
 public sealed class AcreWorker(IServiceScopeFactory scopes, WorkerPulse pulse, WorkerSignal signal, TimeProvider time,
@@ -40,7 +42,9 @@ public sealed class AcreWorker(IServiceScopeFactory scopes, WorkerPulse pulse, W
             ct => Task.Delay(TimeSpan.FromSeconds(5), time, ct), pulse.Outbox, stoppingToken),
         LoopAsync("directory", (sp, ct) => sp.GetRequiredService<DirectoryService>().RunDueAsync(ct),
             ct => signal.WaitSyncAsync(TimeSpan.FromSeconds(20), ct), null, stoppingToken),
-        LoopAsync("retention", RetainAsync, ct => Task.Delay(TimeSpan.FromHours(24), time, ct), null, stoppingToken));
+        LoopAsync("retention", RetainAsync, ct => Task.Delay(TimeSpan.FromHours(24), time, ct), null, stoppingToken),
+        LoopAsync("certificates", (sp, ct) => sp.GetRequiredService<CertificateService>().MaintainAsync(ct),
+            ct => Task.Delay(TimeSpan.FromMinutes(5), time, ct), null, stoppingToken));
 
     private static async Task ScheduleAsync(IServiceProvider services, CancellationToken ct)
     {

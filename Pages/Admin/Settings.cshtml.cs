@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using Acre.Administration;
+using Acre.Certificates;
 using Acre.Data;
 using Acre.Infrastructure;
 using Acre.Notifications;
@@ -12,10 +13,10 @@ using Microsoft.EntityFrameworkCore;
 namespace Acre.Pages.Admin;
 
 public sealed class SettingsModel(AcreDb db, AdministrationService administration, OrganizationService organization,
-    SmtpSettings smtpSettings, Branding branding) : AdminPage
+    SmtpSettings smtpSettings, Branding branding, CertificateService certificates) : AdminPage
 {
     public static readonly IReadOnlyList<(string Key, string Icon)> Tabs =
-        [("general", "building"), ("schedule", "calendar"), ("email", "mail"), ("branding", "palette")];
+        [("general", "building"), ("schedule", "calendar"), ("email", "mail"), ("branding", "palette"), ("certificate", "certificate")];
 
     private string tab = "general";
 
@@ -33,11 +34,19 @@ public sealed class SettingsModel(AcreDb db, AdministrationService administratio
     public bool SmtpConfigured { get; private set; }
     public ViewDataDictionary ScheduleViewData => new(ViewData) { TemplateInfo = { HtmlFieldPrefix = nameof(Schedule) } };
 
-    public Task<IActionResult> OnGetAsync(CancellationToken ct) => ShowAsync(ct);
+    public async Task<IActionResult> OnGetAsync(CancellationToken ct) =>
+        Tab == "certificate" ? RedirectToPage("Certificate") : await ShowAsync(ct);
 
     public Task<IActionResult> OnPostDefaultsAsync(DefaultsForm defaults, CancellationToken ct) =>
-        SaveAsync(async () => await administration.SaveDefaultsAsync(new DefaultsInput(defaults.FallbackEmail, defaults.BaseUrl,
-            defaults.SnapshotHours, defaults.RetentionDays, defaults.Language), Actor, ct) ? "notice.defaults-saved" : "notice.no-changes", ct);
+        SaveAsync(async () =>
+        {
+            if (!await administration.SaveDefaultsAsync(new DefaultsInput(defaults.FallbackEmail, defaults.BaseUrl,
+                    defaults.SnapshotHours, defaults.RetentionDays, defaults.Language), Actor, ct))
+                return "notice.no-changes";
+            // A new public host needs a matching certificate (Acre's own) or raises an alert (an uploaded one).
+            await certificates.MaintainAsync(ct);
+            return "notice.defaults-saved";
+        }, ct);
 
     public Task<IActionResult> OnPostScheduleAsync(ScheduleInput schedule, CancellationToken ct)
     {
