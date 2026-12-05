@@ -29,7 +29,29 @@ jobs:
             echo 'Expected vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-prerelease, without build metadata, at most 128 characters.' >&2
             exit 1
           fi
-          printf 'version=%s\nimage=ghcr.io/%s\n' "${GITHUB_REF_NAME#v}" "${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+          version=${GITHUB_REF_NAME#v}
+          image=ghcr.io/${GITHUB_REPOSITORY,,}
+          # Exact tags always; the minor line and latest only move forward, and never for a prerelease.
+          tags=("$image:$version" "$image:$GITHUB_REF_NAME")
+          if [[ $version != *-* ]]; then
+            stable=$(git ls-remote --tags --refs "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" \
+              | sed -n 's|.*refs/tags/v\([0-9]*\.[0-9]*\.[0-9]*\)$|\1|p')
+            stable=$(printf '%s\n%s\n' "$stable" "$version" | sed '/^$/d' | sort -uV)
+            minor=${version%.*}
+            if [[ $(grep "^${minor//./\\.}\." <<<"$stable" | tail -n1) == "$version" ]]; then
+              tags+=("$image:$minor")
+            fi
+            if [[ $(tail -n1 <<<"$stable") == "$version" ]]; then
+              tags+=("$image:latest")
+            fi
+          fi
+          {
+            printf 'version=%s\nimage=%s\n' "$version" "$image"
+            printf 'tags<<EOF\n'
+            printf '%s\n' "${tags[@]}"
+            printf 'EOF\n'
+          } >> "$GITHUB_OUTPUT"
+          printf 'Image tags:\n'; printf '  %s\n' "${tags[@]}"
 
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -50,7 +72,7 @@ jobs:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: ${{ steps.release.outputs.image }}:${{ github.ref_name }}
+          tags: ${{ steps.release.outputs.tags }}
           build-args: ACRE_VERSION=${{ steps.release.outputs.version }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
@@ -62,6 +84,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           IMAGE: ${{ steps.release.outputs.image }}
+          VERSION: ${{ steps.release.outputs.version }}
           DIGEST: ${{ steps.image.outputs.digest }}
         run: |
           args=()
@@ -69,4 +92,4 @@ jobs:
             args+=(--prerelease)
           fi
           gh release create "$GITHUB_REF_NAME" "${args[@]}" --verify-tag --generate-notes \
-            --notes "Container: \`$IMAGE:$GITHUB_REF_NAME\` (\`$IMAGE@$DIGEST\`)"
+            --notes "Container: \`$IMAGE:$VERSION\` (\`$IMAGE@$DIGEST\`)"
