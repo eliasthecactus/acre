@@ -359,6 +359,9 @@ public sealed class DirectoryService
         // Groups that appeared in this sync, new or back after being missing; new ones record no members of their own.
         var appeared = new List<DirectoryObject>();
         var created = new HashSet<DirectoryObject>();
+        // Groups whose members were never read completely before: their first complete read is the baseline, so members
+        // missed by an earlier partial read are not reported as added.
+        var baseline = new HashSet<DirectoryObject>();
         foreach (var observed in inventory.Objects.Values)
         {
             var returned = false;
@@ -372,6 +375,8 @@ public sealed class DirectoryService
             else
             {
                 returned = current.Missing;
+                if (current.MembershipAt is null)
+                    baseline.Add(current);
                 // Known before only as a member of another kind: its first group membership is a baseline too.
                 if (current.Kind != ObjectKind.Group && observed.Kind == ObjectKind.Group)
                     created.Add(current);
@@ -434,7 +439,7 @@ public sealed class DirectoryService
         {
             var directoryGroup = existing[groupId];
             // Partly read groups would report members as added that were only missed before.
-            var recordMembers = group.Error is null && !created.Contains(directoryGroup);
+            var recordMembers = group.Error is null && !created.Contains(directoryGroup) && !baseline.Contains(directoryGroup);
             foreach (var memberId in group.Members)
             {
                 var member = existing[memberId].Id;

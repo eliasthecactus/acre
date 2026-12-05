@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Acre.Audit;
@@ -137,12 +138,23 @@ public sealed partial class ReviewService
             }
         }
 
-        await HandleChangesAsync(ct);
+        // A failure while acting on membership changes must not stop reviews from being reconciled and mailed.
+        ExceptionDispatchInfo? changeFailure = null;
+        try
+        {
+            await HandleChangesAsync(ct);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            changeFailure = ExceptionDispatchInfo.Capture(ex);
+        }
         db.ChangeTracker.Clear();
         await ReconcileActiveAsync(ct);
         db.ChangeTracker.Clear();
         await DirectoryAlertsAsync(ct);
         await PlanMailAsync(ct);
+        // Rethrown at the end so the worker still raises its alert.
+        changeFailure?.Throw();
     }
 
     /// <summary>How long owner checks of a source must keep failing before the administrators are alerted.</summary>

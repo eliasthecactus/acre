@@ -143,7 +143,8 @@ public sealed partial class ReviewService
                 var payload = new ChangeMailPayload(batch.Key.Email, batch.Key.Fallback, ids.Take(ChangeMailPayload.ListLimit).ToArray(), ids.Length);
                 db.Outbox.Add(new OutboxJob
                 {
-                    Key = $"changes:{slot.UtcTicks}:{batch.Key.Email}", Kind = JobKind.Changes, State = JobState.Pending,
+                    // The fallback mailbox can also be an owner's address: owner and fallback summaries are separate mails.
+                    Key = $"changes:{slot.UtcTicks}:{(batch.Key.Fallback ? "fallback" : "owner")}:{batch.Key.Email}", Kind = JobKind.Changes, State = JobState.Pending,
                     CreatedAt = now, DueAt = now, Payload = JsonSerializer.Serialize(payload)
                 });
             }

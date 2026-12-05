@@ -87,6 +87,16 @@ public sealed class OrganizationTests : IAsyncLifetime
         Assert.True(await organization.MoveFolderAsync(it, apps, Actor, default));
         Assert.True(await organization.RenameFolderAsync(it, "Informatik", Actor, default));
         Assert.False(await organization.RenameFolderAsync(it, "Informatik ", Actor, default));
+
+        // Saving name and place together: an invalid place saves neither.
+        var failed = await Assert.ThrowsAsync<UserError>(() => organization.UpdateFolderAsync(it, "IT", 999_999, Actor, default));
+        Assert.Equal("err.folder-parent", failed.Text.Key);
+        db.ChangeTracker.Clear();
+        var unchanged = await db.Folders.AsNoTracking().SingleAsync(f => f.Id == it);
+        Assert.Equal(("Informatik", (long?)apps), (unchanged.Name, unchanged.ParentId));
+        Assert.Equal(1, await db.Audit.CountAsync(a => a.Action == "folder.rename"));
+        Assert.True(await organization.UpdateFolderAsync(it, "IT", null, Actor, default));
+        Assert.False(await organization.UpdateFolderAsync(it, " IT ", null, Actor, default));
     }
 
     [DatabaseFact]
@@ -142,6 +152,32 @@ public sealed class OrganizationTests : IAsyncLifetime
             Assert.Equal(new[] { ChangeKind.MemberRemoved, ChangeKind.GroupAdded }, inFolder.Select(c => c.Kind).Order().ToArray());
             Assert.All(inFolder, c => Assert.Equal(folder.Id, c.FolderId));
         });
+    }
+
+    [DatabaseFact]
+    public async Task The_first_complete_read_of_a_group_is_its_baseline()
+    {
+        var source = await SeedSourceAsync();
+        directory.Next = Inventory(("g1", ["u1"]));
+        await SyncAsync(source);
+
+        // g2 is new but read only partly: u2 was missed.
+        clock.Advance(TimeSpan.FromHours(1));
+        var partial = Inventory(("g1", ["u1"]), ("g2", ["u1"]));
+        partial.Groups["g2"].Incomplete("dir.test-timeout");
+        directory.Next = partial;
+        await SyncAsync(source);
+        // Its first complete read finds u2, which is not a change.
+        clock.Advance(TimeSpan.FromHours(1));
+        directory.Next = Inventory(("g1", ["u1"]), ("g2", ["u1", "u2"]));
+        await SyncAsync(source);
+        Assert.Equal(new[] { ("g2", (string?)null, ChangeKind.GroupAdded) }, (await ChangesAsync()).Select(c => (c.Group, c.Member, c.Kind)).ToArray());
+
+        // From then on its changes are recorded.
+        clock.Advance(TimeSpan.FromHours(1));
+        directory.Next = Inventory(("g1", ["u1"]), ("g2", ["u1"]));
+        await SyncAsync(source);
+        Assert.Contains(("g2", "u2", ChangeKind.MemberRemoved), (await ChangesAsync()).Select(c => (c.Group, c.Member, c.Kind)));
     }
 
     private static DirectoryInventory Inventory(params (string Group, string[] Members)[] groups)

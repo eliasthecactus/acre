@@ -351,6 +351,35 @@ public sealed class PacketFlowTests : IAsyncLifetime
         Assert.Equal(2, await CountAsync(db => db.Outbox.CountAsync(j => j.Kind == JobKind.Changes)));
     }
 
+    [DatabaseFact]
+    public async Task An_owner_who_is_also_the_fallback_mailbox_gets_both_summaries_without_stalling_the_worker()
+    {
+        await MigrateAsync();
+        var seeded = await SeedAsync(groups: 13);
+        var groups = seeded.Groups;
+        await WithDbAsync(async db =>
+        {
+            var settings = await db.Settings.SingleAsync();
+            settings.FallbackEmail = "owner-a@example.test";
+            settings.ChangePolicy = ChangePolicy.Mail;
+            settings.ScheduleJson = ScheduleRule.Write(Rule() with { Start = new DateOnly(2027, 1, 1) });
+            settings.ChangeMailSlotAt = new DateTimeOffset(2026, 11, 30, 13, 0, 0, TimeSpan.Zero);
+            var sourceId = await db.Sources.Select(s => s.Id).SingleAsync();
+            // Group 1 belongs to owner A, group 13 has no owner and goes to the same mailbox as fallback.
+            foreach (var index in new[] { 0, 12 })
+                db.Changes.Add(new MembershipChange { SourceId = sourceId, GroupId = groups[index], MemberId = seeded.Extra, Kind = ChangeKind.MemberAdded, At = Start });
+            await db.SaveChangesAsync();
+        });
+
+        await ScheduleAsync();
+        var jobs = await CountAsync(db => db.Outbox.Where(j => j.Kind == JobKind.Changes).Select(j => j.Payload!).ToArrayAsync());
+        Assert.Equal(2, jobs.Length);
+        var payloads = jobs.Select(j => System.Text.Json.JsonSerializer.Deserialize<ChangeMailPayload>(j)!).ToArray();
+        Assert.All(payloads, p => Assert.Equal("owner-a@example.test", p.To));
+        Assert.Equal(new[] { false, true }, payloads.Select(p => p.Fallback).Order().ToArray());
+        Assert.Equal(0, await CountAsync(db => db.Changes.CountAsync(c => c.HandledAt == null)));
+    }
+
     [Fact]
     public void Change_mails_use_the_latest_mail_time_in_the_local_zone()
     {

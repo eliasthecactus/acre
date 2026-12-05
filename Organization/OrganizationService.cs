@@ -68,6 +68,34 @@ public sealed class OrganizationService(AcreDb db, AuditLog audit, OwnershipMoni
         return true;
     }
 
+    /// <summary>Renames and moves a folder together: both are checked first, and either both are saved or neither.</summary>
+    public async Task<bool> UpdateFolderAsync(long id, string? name, long? parentId, string actor, CancellationToken ct)
+    {
+        name = FolderName(name);
+        await using var tx = await db.WriteAsync(ct);
+        var folders = await db.Folders.ToDictionaryAsync(f => f.Id, ct);
+        if (!folders.TryGetValue(id, out var folder))
+            throw new UserError("err.folder-missing");
+        if (parentId is { } parent && (!folders.ContainsKey(parent) || IsDescendantOrSelf(folders, parent, folder.Id)))
+            throw new UserError("err.folder-parent");
+        var renamed = folder.Name != name;
+        var moved = folder.ParentId != parentId;
+        if (!renamed && !moved)
+            return false;
+        if (renamed)
+        {
+            folder.Name = name;
+            audit.Record(actor, "folder.rename", $"folder:{folder.Id}");
+        }
+        if (moved)
+        {
+            folder.ParentId = parentId;
+            audit.Record(actor, "folder.move", $"folder:{folder.Id}");
+        }
+        await CommitAsync(tx, moved, ct);
+        return true;
+    }
+
     private static string FolderName(string? name)
     {
         name = string.IsNullOrWhiteSpace(name) ? null : name.Trim();

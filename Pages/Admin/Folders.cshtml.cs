@@ -69,9 +69,7 @@ public sealed class FoldersModel(AcreDb db, OrganizationService organization) : 
             return await ShowAsync(id, ct);
         try
         {
-            var renamed = await organization.RenameFolderAsync(id, input.Name, Actor, ct);
-            var moved = await organization.MoveFolderAsync(id, input.ParentId, Actor, ct);
-            Tell(renamed || moved ? "notice.folder-saved" : "notice.no-changes");
+            Tell(await organization.UpdateFolderAsync(id, input.Name, input.ParentId, Actor, ct) ? "notice.folder-saved" : "notice.no-changes");
             return RedirectToPage(new { id });
         }
         catch (UserError error)
