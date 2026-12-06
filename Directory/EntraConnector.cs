@@ -16,7 +16,7 @@ internal sealed class EntraConnector(IHttpClientFactory clients, SecretBox secre
     : IDirectoryConnector
 {
     internal const string HttpClientName = "Acre.Directory.Graph";
-    private const string Groups = "groups?$select=id,displayName,visibility";
+    private const string Groups = "groups?$select=id,displayName,visibility,onPremisesSyncEnabled,onPremisesSecurityIdentifier";
     private const string Users = "users?$select=id,displayName,accountEnabled,mail,preferredLanguage";
     private const string Principals = "servicePrincipals?$select=id,displayName,accountEnabled";
     // Graph returns 100 objects per page by default; 999 is the documented maximum for these collections.
@@ -65,7 +65,10 @@ internal sealed class EntraConnector(IHttpClientFactory clients, SecretBox secre
         await foreach (var value in session.ListAsync(Groups + FullPage, ct))
         {
             var id = Id(value);
-            inventory.Observe(new(id, ObjectKind.Group, StringProperty(value, "displayName"), HasMetadata: true));
+            // Only a group Entra Connect or Cloud Sync still writes is a copy of its AD group; a converted one is not.
+            var synced = value.TryGetProperty("onPremisesSyncEnabled", out var sync) && sync.ValueKind == JsonValueKind.True;
+            inventory.Observe(new(id, ObjectKind.Group, StringProperty(value, "displayName"), HasMetadata: true,
+                Sid: synced ? StringProperty(value, "onPremisesSecurityIdentifier") : null));
             if (groups.TryAdd(id, StringProperty(value, "visibility") == "HiddenMembership"))
                 inventory.Groups.Add(id, new());
         }

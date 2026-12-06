@@ -5,6 +5,8 @@
     var source = Model.Row.Source;
     var setting = Model.Row.Setting;
     ViewData["Title"] = group.Name;
+    var linked = Model.LinkedTo;
+    var reviewable = !group.Missing && !group.Foreign && source.Enabled && linked is null;
     var inventory = group.Missing ? ("group.status.removed", "secondary") : group.Foreign ? ("group.status.foreign", "purple")
         : !source.Enabled ? ("group.status.source-disabled", "secondary") : ("group.status.present", "green");
 }
@@ -18,7 +20,11 @@
     {
         <a class="btn btn-primary" asp-page="Review" asp-route-id="@active.Id"><icon name="clipboard-check" class="me-1" /> @Ui.T("group.open-review", active.Id)</a>
     }
-    else if (!group.Missing && !group.Foreign && source.Enabled)
+    else if (linked is not null)
+    {
+        <a class="btn btn-primary" asp-page="Group" asp-route-id="@linked.Id"><icon name="server" class="me-1" /> @Ui.T("group.linked-open")</a>
+    }
+    else if (reviewable)
     {
         <form method="post" asp-page-handler="Start" class="d-inline" data-confirm="@Ui.T("group.start-confirm")">
             <button type="submit" class="btn btn-primary"><icon name="player-play" class="me-1" /> @Ui.T("group.start")</button>
@@ -38,7 +44,7 @@
                     <div class="datagrid-item">
                         <div class="datagrid-title">@Ui.T("group.membership")</div>
                         <div class="datagrid-content">
-                            <span class="@Tone.Badge(group.CoverageComplete ? "green" : "yellow")">@Ui.T(group.CoverageComplete ? "group.membership.complete" : "group.membership.incomplete")</span>
+                            <span class="@Tone.Badge(group.CoverageComplete ? "green" : "yellow") text-wrap text-start lh-base">@Ui.T(group.CoverageComplete ? "group.membership.complete" : "group.membership.incomplete")</span>
                             @if (group.CoverageError is not null)
                             {
                                 <div class="text-secondary small mt-1">@Ui.Msg(group.CoverageError)</div>
@@ -49,24 +55,52 @@
                         <div class="datagrid-title">@Ui.T("group.captured")</div>
                         <div class="datagrid-content">@Ui.Time(group.MembershipAt, "group.not-captured")</div>
                     </div>
-                    <div class="datagrid-item">
-                        <div class="datagrid-title">@Ui.T("group.owner")</div>
-                        <div class="datagrid-content">
-                            @if (Model.Owner.UserId is { } ownerId)
-                            {
-                                <a asp-page="Owner" asp-route-id="@ownerId">@Model.Owner.Name(Ui)</a>
-                            }
-                            else
-                            {
-                                @Model.Owner.Name(Ui)
-                            }
-                            @if (Model.Owner.FromFolder is { } inherited)
-                            {
-                                <div class="small">@Ui.T("owner.inherited-from") <a asp-page="Folders" asp-route-id="@inherited.Id">@Model.Organization.Path(inherited.Id, Ui)</a></div>
-                            }
-                            <div class="text-secondary small">@Model.Owner.Status(Ui)</div>
+                    @if (linked is not null)
+                    {
+                        <div class="datagrid-item">
+                            <div class="datagrid-title">@Ui.T("group.linked-from")</div>
+                            <div class="datagrid-content">
+                                <a asp-page="Group" asp-route-id="@linked.Id">@linked.Name</a>
+                                <div class="text-secondary small"><icon name="server" class="icon-sm" /> @linked.Source</div>
+                            </div>
                         </div>
-                    </div>
+                    }
+                    @if (Model.Copies.Length > 0)
+                    {
+                        <div class="datagrid-item">
+                            <div class="datagrid-title">@Ui.T("group.linked-copies")</div>
+                            <div class="datagrid-content">
+                                @foreach (var copy in Model.Copies)
+                                {
+                                    <div>
+                                        <a asp-page="Group" asp-route-id="@copy.Id">@copy.Name</a>
+                                        <div class="text-secondary small"><icon name="cloud" class="icon-sm" /> @copy.Source</div>
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                    }
+                    @if (linked is null)
+                    {
+                        <div class="datagrid-item">
+                            <div class="datagrid-title">@Ui.T("group.owner")</div>
+                            <div class="datagrid-content">
+                                @if (Model.Owner.UserId is { } ownerId)
+                                {
+                                    <a asp-page="Owner" asp-route-id="@ownerId">@Model.Owner.Name(Ui)</a>
+                                }
+                                else
+                                {
+                                    @Model.Owner.Name(Ui)
+                                }
+                                @if (Model.Owner.FromFolder is { } inherited)
+                                {
+                                    <div class="small">@Ui.T("owner.inherited-from") <a asp-page="Folders" asp-route-id="@inherited.Id">@Model.Organization.Path(inherited.Id, Ui)</a></div>
+                                }
+                                <div class="text-secondary small">@Model.Owner.Status(Ui)</div>
+                            </div>
+                        </div>
+                    }
                     <div class="datagrid-item">
                         <div class="datagrid-title">@Ui.T("group.object-id")</div>
                         <div class="datagrid-content"><code class="text-break">@group.ExternalId</code></div>
@@ -90,7 +124,7 @@
                 else
                 {
                     <p class="text-secondary mb-0">@Ui.T("group.no-active-review")</p>
-                    @if (!group.Missing && !group.Foreign && source.Enabled)
+                    @if (reviewable)
                     {
                         <p class="text-secondary small mt-2 mb-0">@Ui.T("group.start-hint")</p>
                     }
@@ -105,6 +139,17 @@
             <div class="alert alert-info">
                 <div class="alert-icon"><icon name="info-circle" /></div>
                 <div>@Ui.T("group.foreign-hint")</div>
+            </div>
+        }
+        else if (linked is not null)
+        {
+            <div class="alert alert-info">
+                <div class="alert-icon"><icon name="link" /></div>
+                <div>
+                    <h4 class="alert-heading">@Ui.T("group.linked-title")</h4>
+                    <div class="alert-description">@Ui.T("group.linked-hint", linked.Name)</div>
+                    <a class="alert-link" asp-page="Group" asp-route-id="@linked.Id">@Ui.T("group.linked-open")</a>
+                </div>
             </div>
         }
         else

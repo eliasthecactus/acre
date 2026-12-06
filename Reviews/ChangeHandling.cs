@@ -65,8 +65,12 @@ public sealed partial class ReviewService
         var folders = await db.Folders.AsNoTracking().ToDictionaryAsync(f => f.Id, ct);
         var configs = await db.GroupSettings.AsNoTracking().Where(g => groupIds.Contains(g.GroupId))
             .Select(g => new { g.GroupId, g.ChangePolicy, g.FolderId }).ToDictionaryAsync(g => g.GroupId, ct);
+        // The changes of an Entra copy also show on its AD group, which acts on them: the copy only records them.
+        var copies = (await GroupLinks.Query(db).Where(l => groupIds.Contains(l.CopyId)).Select(l => l.CopyId).ToArrayAsync(ct)).ToHashSet();
         var policies = groupIds.ToDictionary(id => id, id =>
         {
+            if (copies.Contains(id))
+                return ChangePolicy.Record;
             var config = configs.GetValueOrDefault(id);
             return FolderInheritance.ChangePolicy(folders, config?.ChangePolicy, config?.FolderId, settings.ChangePolicy);
         });

@@ -231,6 +231,10 @@ namespace Acre.Data.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<string>("Sid")
+                        .HasMaxLength(184)
+                        .HasColumnType("character varying(184)");
+
                     b.Property<long>("SourceId")
                         .HasColumnType("bigint");
 
@@ -239,6 +243,9 @@ namespace Acre.Data.Migrations
                     b.HasIndex("ExternalId")
                         .HasDatabaseName("IX_Objects_Foreign_ExternalId")
                         .HasFilter("\"Foreign\"");
+
+                    b.HasIndex("Sid")
+                        .HasFilter("\"Sid\" IS NOT NULL");
 
                     b.HasIndex("SourceId", "ExternalId")
                         .IsUnique();

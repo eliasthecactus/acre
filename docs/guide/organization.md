@@ -18,6 +18,7 @@ A group's page shows:
   When set, the owner sees it in the review portal and in change summaries; when empty, nothing is shown.
 - **When members change**: what Acre does with membership changes of this group (see below).
 - The active review, if any, and a button to **start a manual review**.
+- For a group synchronized from AD to Entra: the linked group on the other side (see below).
 
 ### Change several groups at once
 
@@ -96,6 +97,22 @@ group's page. A group follows its own setting, then the nearest folder that has 
 Summaries go out at most twice a day, at local times you choose (07.00 and 13.00 by default, in the time zone of the
 global schedule). One summary lists at most 200 changes and says how many more there are. Each summary is recorded
 under **Activity**.
+
+### Groups synchronized from AD to Entra
+
+When Entra Connect or Cloud Sync synchronizes an AD group to Entra ID, the same group appears once per source. Acre
+links the two by the AD security identifier (SID), which Entra keeps on the synchronized copy. The name is not used:
+two groups with the same name are only linked when the Entra group really is synchronized from that AD group.
+
+- The **AD group** is reviewed as usual. Its page lists the Entra copies under *Synchronized to Entra*.
+- The **Entra copy** gets no reviews, no change mails and no change reviews of its own, and needs no owner. Its
+  members are written from AD, so the review of the AD group covers it. In **Groups** it is marked *From AD* and
+  links to the AD group; it does not count as unowned.
+- An active review of a group that becomes a copy is cancelled, with the reason shown on the review.
+
+The link holds only while the AD group is present in an enabled AD source. If you disable or remove that source, or
+the group is converted to a cloud group in Entra, the Entra group is reviewed on its own again. Both sources must be
+configured in Acre; the SID is read on the next synchronization after upgrading.
 
 ## Owners
 

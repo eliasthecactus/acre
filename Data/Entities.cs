@@ -165,6 +165,11 @@ public sealed class DirectoryObject
     public bool Missing { get; set; }
     // A member identified by another AD domain of the same forest: shown, resolved through another source when configured.
     public bool Foreign { get; set; }
+    /// <summary>
+    /// A group's AD security identifier: read from AD, and from Entra for groups that Entra Connect or Cloud Sync
+    /// synchronizes from AD. An Entra group with the SID of a known AD group is that group's copy (<see cref="Acre.Directory.GroupLinks"/>).
+    /// </summary>
+    public string? Sid { get; set; }
     public bool CoverageComplete { get; set; }
     public DateTimeOffset? MembershipAt { get; set; }
     public string? CoverageError { get; set; }

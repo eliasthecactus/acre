@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using System.Security.Claims;
 using Acre.Infrastructure;
 using Acre.Data;
+using Acre.Directory;
 using Acre.Localization;
 using Acre.Reviews;
 using Microsoft.AspNetCore.Mvc;
@@ -264,6 +265,8 @@ public sealed class GroupRow
     public required DirectoryObject Group { get; init; }
     public required SourceInfo Source { get; init; }
     public GroupSetting? Setting { get; init; }
+    /// <summary>For an Entra copy of an AD group: that AD group, which is reviewed in its place.</summary>
+    public long? LinkedToId { get; init; }
 }
 
 internal static class AdminQueries
@@ -282,10 +285,11 @@ internal static class AdminQueries
                 Id = source.Id, Name = source.Name, Kind = source.Kind,
                 Enabled = source.Enabled, LastSuccessAt = source.LastSuccessAt
             },
-            Setting = config
+            Setting = config,
+            LinkedToId = GroupLinks.Query(db).Where(l => l.CopyId == item.Id).Min(l => (long?)l.OriginalId)
         };
 
     internal static IQueryable<GroupRow> Unowned(IQueryable<GroupRow> groups, long[] inherited) =>
-        groups.Where(g => g.Setting == null || (g.Setting.OwnerId == null &&
-            (g.Setting.FolderId == null || !inherited.Contains(g.Setting.FolderId.Value))));
+        groups.Where(g => g.LinkedToId == null && (g.Setting == null || (g.Setting.OwnerId == null &&
+            (g.Setting.FolderId == null || !inherited.Contains(g.Setting.FolderId.Value)))));
 }

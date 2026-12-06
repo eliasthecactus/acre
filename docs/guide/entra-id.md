@@ -9,7 +9,7 @@ carry over.
 
 | Request | Purpose |
 | --- | --- |
-| `GET /groups?$select=id,displayName,visibility` | All groups, including whether their membership is hidden |
+| `GET /groups?$select=id,displayName,visibility,onPremisesSyncEnabled,onPremisesSecurityIdentifier` | All groups, including whether their membership is hidden and the AD SID of groups synchronized from AD |
 | `GET /groups/{id}/members` | Direct members of each group |
 | `GET /users?$select=id,displayName,accountEnabled,mail,preferredLanguage` | Account state, address and language of members and owners |
 | `GET /servicePrincipals` and `/servicePrincipals/{id}/memberOf` | Service principals that are members (Graph v1.0 can omit them from group member lists) |

@@ -106,7 +106,11 @@
                         </td>
                         <td class="text-secondary"><icon name="folder" class="icon-sm" /> @Model.Organization.Path(row.Setting?.FolderId, Ui)</td>
                         <td>
-                            @if (owner.UserId is null)
+                            @if (row.LinkedToId is not null)
+                            {
+                                <span class="text-secondary">@Ui.T("groups.linked-owner")</span>
+                            }
+                            else if (owner.UserId is null)
                             {
                                 <span class="badge bg-orange-lt">@Ui.T("owner.status.unowned")</span>
                             }
@@ -127,6 +131,10 @@
                         </td>
                         <td>
                             <span class="@Tone.Badge(status.Item2)">@Ui.T(status.Item1)</span>
+                            @if (row.LinkedToId is { } original)
+                            {
+                                <a class="badge bg-azure-lt ms-1" asp-page="Group" asp-route-id="@original" title="@Ui.T("groups.linked-title")"><icon name="link" class="icon-sm" /> @Ui.T("groups.linked")</a>
+                            }
                             @if (row.Setting?.PauseReason is not null)
                             {
                                 <span class="badge bg-secondary-lt ms-1"><icon name="player-pause" class="icon-sm" /> @Ui.T("groups.paused")</span>

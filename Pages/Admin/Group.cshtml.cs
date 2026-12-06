@@ -1,4 +1,5 @@
 using Acre.Data;
+using Acre.Directory;
 using Acre.Infrastructure;
 using Acre.Organization;
 using Acre.Reviews;
@@ -24,6 +25,10 @@ public sealed class GroupModel(AcreDb db, OrganizationService organization, Revi
     /// <summary>The change policy the group would inherit, and the folder it comes from (null: installation-wide).</summary>
     public ChangePolicy InheritedPolicy { get; private set; }
     public Folder? PolicyFolder { get; private set; }
+    /// <summary>For an Entra copy: the AD group it is synchronized from, reviewed in its place.</summary>
+    public LinkedGroup? LinkedTo { get; private set; }
+    /// <summary>For an AD group: its Entra copies.</summary>
+    public LinkedGroup[] Copies { get; private set; } = [];
 
     public const int RecentChanges = 10;
 
@@ -113,8 +118,20 @@ public sealed class GroupModel(AcreDb db, OrganizationService organization, Revi
         PolicyFolder = Organization.Folder(policyFolder);
         ActiveReview = await db.Reviews.AsNoTracking().SingleOrDefaultAsync(r => r.GroupId == id &&
             (r.State == ReviewState.Open || r.State == ReviewState.Blocked), ct);
+        if (row.LinkedToId is { } original)
+            LinkedTo = await Linked(db.Objects.Where(o => o.Id == original)).SingleOrDefaultAsync(ct);
+        var copies = await GroupLinks.Query(db).Where(l => l.OriginalId == id).Select(l => l.CopyId).Distinct().ToArrayAsync(ct);
+        Copies = copies.Length == 0 ? [] : (await Linked(db.Objects.Where(o => copies.Contains(o.Id))).ToArrayAsync(ct))
+            .OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(g => g.Id).ToArray();
         Changes = await Acre.Administration.ChangeHistory.Newest(Acre.Administration.ChangeHistory.Query(db).Where(c => c.GroupId == id))
             .Take(RecentChanges).ToArrayAsync(ct);
         return Page();
     }
+
+    private IQueryable<LinkedGroup> Linked(IQueryable<DirectoryObject> groups) =>
+        from item in groups.AsNoTracking()
+        join source in db.Sources.AsNoTracking() on item.SourceId equals source.Id
+        select new LinkedGroup(item.Id, item.Name, source.Name);
 }
+
+public sealed record LinkedGroup(long Id, string Name, string Source);

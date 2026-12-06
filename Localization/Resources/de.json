@@ -1409,5 +1409,15 @@
   "audit.action.mail.changes": "Änderungsmail",
   "review.trigger": "Ausgelöst durch",
   "footer.version": "Version {0}",
-  "footer.release-notes": "Release Notes dieser Version"
+  "footer.release-notes": "Release Notes dieser Version",
+  "err.group-linked": "Diese Entra-Gruppe wird aus einer AD-Gruppe synchronisiert. Überprüfen Sie stattdessen die AD-Gruppe.",
+  "close.group-linked": "Die Gruppe wird aus einer AD-Gruppe synchronisiert, die an ihrer Stelle überprüft wird.",
+  "group.linked-from": "Synchronisiert aus",
+  "group.linked-copies": "Nach Entra synchronisiert",
+  "group.linked-open": "AD-Gruppe öffnen",
+  "group.linked-title": "Kopie einer AD-Gruppe",
+  "group.linked-hint": "Entra Connect oder Cloud Sync schreibt die Mitglieder dieser Gruppe aus der AD-Gruppe \"{0}\". Acre überprüft nur die AD-Gruppe: Diese Kopie erhält keine eigenen Überprüfungen und keine Änderungsmails und braucht keine Verantwortlichen.",
+  "groups.linked": "Aus AD",
+  "groups.linked-title": "Aus einer AD-Gruppe synchronisiert, die an ihrer Stelle überprüft wird",
+  "groups.linked-owner": "Über die AD-Gruppe"
 }

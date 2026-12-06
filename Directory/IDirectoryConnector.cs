@@ -23,7 +23,7 @@ internal interface IDirectoryConnector
 }
 
 internal sealed record ObservedObject(string Id, ObjectKind Kind, string? Name, string? Address = null,
-    bool? Enabled = null, bool HasMetadata = false, string? Language = null, bool Foreign = false);
+    bool? Enabled = null, bool HasMetadata = false, string? Language = null, bool Foreign = false, string? Sid = null);
 
 internal sealed class GroupMembership
 {

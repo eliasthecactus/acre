@@ -380,6 +380,68 @@ public sealed class PacketFlowTests : IAsyncLifetime
         Assert.Equal(0, await CountAsync(db => db.Changes.CountAsync(c => c.HandledAt == null)));
     }
 
+    [DatabaseFact]
+    public async Task An_Entra_copy_of_an_AD_group_is_reviewed_through_the_AD_group_only()
+    {
+        await MigrateAsync();
+        var seeded = await SeedAsync(groups: 1);
+        const string sid = "S-1-5-21-1000-2000-3000-1105";
+        long copy = 0, cloud = 0, adSource = 0;
+        await WithDbAsync(async db =>
+        {
+            (await db.Settings.SingleAsync()).ChangePolicy = ChangePolicy.Review;
+            var original = await db.Objects.SingleAsync(o => o.Id == seeded.Groups[0]);
+            original.Sid = sid;
+            adSource = original.SourceId;
+            var entra = new DirectorySource { Kind = DirectoryKind.Entra, Name = "tenant", TenantId = "t", LastSuccessAt = Start };
+            db.Sources.Add(entra);
+            await db.SaveChangesAsync();
+            DirectoryObject Group(string id, string? groupSid) => new()
+            {
+                SourceId = entra.Id, ExternalId = id, Kind = ObjectKind.Group, Name = "Group 0001", Sid = groupSid,
+                CoverageComplete = true, MembershipAt = Start
+            };
+            var member = new DirectoryObject { SourceId = entra.Id, ExternalId = "cloud-member", Kind = ObjectKind.User, Name = "Member", Enabled = true };
+            var synced = Group("entra-copy", sid);
+            var cloudOnly = Group("entra-cloud", null);
+            db.Objects.AddRange(member, synced, cloudOnly);
+            await db.SaveChangesAsync();
+            db.Edges.AddRange(new MembershipEdge { GroupId = synced.Id, MemberId = member.Id },
+                new MembershipEdge { GroupId = cloudOnly.Id, MemberId = member.Id });
+            // The same change shows on both sides of the sync; only the AD group acts on it.
+            db.Changes.Add(new MembershipChange { SourceId = entra.Id, GroupId = synced.Id, MemberId = member.Id, Kind = ChangeKind.MemberAdded, At = Start });
+            await db.SaveChangesAsync();
+            (copy, cloud) = (synced.Id, cloudOnly.Id);
+        });
+
+        await ScheduleAsync();
+        var reviewed = await CountAsync(db => db.Reviews.Where(r => r.State == ReviewState.Open || r.State == ReviewState.Blocked)
+            .Select(r => r.GroupId).OrderBy(id => id).ToArrayAsync());
+        // The same name alone links nothing: the cloud-only group keeps its own review.
+        Assert.Equal(new[] { seeded.Groups[0], cloud }, reviewed);
+        Assert.Equal(0, await CountAsync(db => db.Changes.CountAsync(c => c.HandledAt == null)));
+        await WithReviewsAsync(async reviews =>
+        {
+            var error = await Assert.ThrowsAsync<UserError>(() => reviews.StartAsync(copy, "admin", default));
+            Assert.Equal("err.group-linked", error.Text.Key);
+        });
+        var link = await CountAsync(db => GroupLinks.Query(db).SingleAsync());
+        Assert.Equal((copy, seeded.Groups[0]), (link.CopyId, link.OriginalId));
+
+        // Without its AD group under review, the copy is reviewed itself.
+        await WithDbAsync(db => db.Sources.Where(s => s.Id == adSource).ExecuteUpdateAsync(u => u.SetProperty(s => s.Enabled, false)));
+        await ScheduleAsync();
+        var own = await CountAsync(db => db.Reviews.SingleAsync(r => r.GroupId == copy));
+        Assert.Equal(ReviewState.Open, own.State);
+
+        // Once the AD group is back, the copy's review is cancelled in favour of the AD group's.
+        await WithDbAsync(db => db.Sources.Where(s => s.Id == adSource).ExecuteUpdateAsync(u => u.SetProperty(s => s.Enabled, true)));
+        await ScheduleAsync();
+        own = await CountAsync(db => db.Reviews.SingleAsync(r => r.GroupId == copy));
+        Assert.Equal(ReviewState.Cancelled, own.State);
+        Assert.Contains("close.group-linked", own.CloseReason);
+    }
+
     [Fact]
     public void Change_mails_use_the_latest_mail_time_in_the_local_zone()
     {

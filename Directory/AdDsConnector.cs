@@ -71,11 +71,11 @@ internal sealed class AdDsConnector(SecretBox secrets, TrustStore trust) : IDire
         await foreach (var entry in ListAsync(connection, source.SearchBase!, Groups, GroupFields, [DomainScope, ExtendedDnControl, DaclOnly], ct))
         {
             var id = ObjectId(entry);
-            inventory.Observe(new(id, ObjectKind.Group, DisplayName(entry), HasMetadata: true));
+            var sid = entry.GetBytesValueOrDefault("objectSid");
+            inventory.Observe(new(id, ObjectKind.Group, DisplayName(entry), HasMetadata: true, Sid: IsSid(sid) ? Sddl(sid!) : null));
             if (!inventory.Groups.TryAdd(id, new GroupMembership()))
                 throw new DirectoryFailure("ad.duplicate-group");
             var group = inventory.Groups[id];
-            var sid = entry.GetBytesValueOrDefault("objectSid");
             if (!IsSid(sid)) group.Incomplete(PrimaryCoverageError);
             else if (InDomain(sid!, domainSid) && !primaryGroups.TryAdd(BinaryPrimitives.ReadUInt32LittleEndian(sid.AsSpan()[^4..]), group))
                 throw new DirectoryFailure("ad.duplicate-sid");

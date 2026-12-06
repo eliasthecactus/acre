@@ -51,7 +51,7 @@ public sealed partial class ReviewService
         var settings = await db.Settings.SingleOrDefaultAsync(ct) ?? throw new UserError("err.setup-first");
         var group = await GroupAsync(groupId, ct);
         if (group is null || !group.Available)
-            throw new UserError("err.group-unavailable");
+            throw new UserError(group is { Linked: true } ? "err.group-linked" : "err.group-unavailable");
         if (await ActiveAsync(groupId, ct) is not null)
             throw new UserError("err.review-active");
         var rule = await RuleAsync(group.Setting, settings, ct);
@@ -72,7 +72,7 @@ public sealed partial class ReviewService
         var settings = await db.Settings.SingleAsync(ct);
         var group = await GroupAsync(review.GroupId, ct);
         if (group is null || !group.Available)
-            throw new UserError("err.group-unavailable");
+            throw new UserError(group is { Linked: true } ? "err.group-linked" : "err.group-unavailable");
         review.ForceFallback = forceFallback;
         await RevokeAsync(review.Id, time.GetUtcNow(), ct);
         // Keep the request durable if coverage or verification temporarily prevents issuing a token.
@@ -104,7 +104,7 @@ public sealed partial class ReviewService
             var settings = await db.Settings.SingleAsync(ct);
             var group = await GroupAsync(review.GroupId, ct);
             if (group is null || !group.Available)
-                throw new UserError("err.group-unavailable");
+                throw new UserError(group is { Linked: true } ? "err.group-linked" : "err.group-unavailable");
             if (await ActiveAsync(review.GroupId, ct) is not null)
                 throw new UserError("err.review-active");
             var rule = await RuleAsync(group.Setting, settings, ct);
@@ -226,7 +226,8 @@ public sealed partial class ReviewService
                                 join config in db.GroupSettings.AsNoTracking() on obj.Id equals config.GroupId into configs
                                 from config in configs.DefaultIfEmpty()
                                 where obj.Kind == ObjectKind.Group && !obj.Missing && !obj.Foreign && source.Enabled &&
-                                    (config == null || config.PauseReason == null)
+                                    (config == null || config.PauseReason == null) &&
+                                    !GroupLinks.Query(db).Any(l => l.CopyId == obj.Id)
                                 orderby obj.Id
                                 select new { obj.Id, Rule = config == null ? null : config.ScheduleJson,
                                     FolderId = config == null ? null : config.FolderId,
@@ -256,7 +257,8 @@ public sealed partial class ReviewService
         var group = await GroupAsync(review.GroupId, ct);
         if (group is null || !group.Available)
         {
-            var reason = new Msg(group is { SourceEnabled: false } ? "close.source-disabled" : "close.group-removed");
+            var reason = new Msg(group is { Linked: true } ? "close.group-linked"
+                : group is { SourceEnabled: false } ? "close.source-disabled" : "close.group-removed");
             await CloseAsync(review, ReviewState.Cancelled, reason, Worker, time.GetUtcNow(), ct);
             await monitor.SetGroupAlertAsync(review.GroupId, null, ct);
             return false;
@@ -474,8 +476,10 @@ public sealed partial class ReviewService
                            join source in db.Sources.AsNoTracking() on obj.SourceId equals source.Id
                            where obj.Id == groupId && obj.Kind == ObjectKind.Group
                            select new { obj.Id, Missing = obj.Missing || obj.Foreign, SourceEnabled = source.Enabled }).SingleOrDefaultAsync(ct);
-        return group is null ? null : new GroupContext(group.Id, group.Missing, group.SourceEnabled,
-            await db.GroupSettings.FindAsync([groupId], ct));
+        if (group is null)
+            return null;
+        var linked = await GroupLinks.Query(db).AnyAsync(l => l.CopyId == groupId, ct);
+        return new GroupContext(group.Id, group.Missing, group.SourceEnabled, linked, await db.GroupSettings.FindAsync([groupId], ct));
     }
 
     private async Task<ScheduleRule> RuleAsync(GroupSetting? setting, Settings settings, CancellationToken ct)
@@ -492,8 +496,9 @@ public sealed partial class ReviewService
         await tx.CommitAsync(ct);
     }
 
-    private sealed record GroupContext(long Id, bool Missing, bool SourceEnabled, GroupSetting? Setting)
+    /// <param name="Linked">An Entra copy of an AD group: reviewed through that group only.</param>
+    private sealed record GroupContext(long Id, bool Missing, bool SourceEnabled, bool Linked, GroupSetting? Setting)
     {
-        public bool Available => !Missing && SourceEnabled;
+        public bool Available => !Missing && SourceEnabled && !Linked;
     }
 }

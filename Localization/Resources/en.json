@@ -1409,5 +1409,15 @@
   "audit.action.mail.changes": "Change summary mail",
   "review.trigger": "Started by",
   "footer.version": "Version {0}",
-  "footer.release-notes": "Release notes of this version"
+  "footer.release-notes": "Release notes of this version",
+  "err.group-linked": "This Entra group is synchronized from an AD group. Review the AD group instead.",
+  "close.group-linked": "The group is synchronized from an AD group, which is reviewed in its place.",
+  "group.linked-from": "Synchronized from",
+  "group.linked-copies": "Synchronized to Entra",
+  "group.linked-open": "Open AD group",
+  "group.linked-title": "Copy of an AD group",
+  "group.linked-hint": "Entra Connect or Cloud Sync writes the members of this group from the AD group \"{0}\". Acre reviews only the AD group: this copy gets no reviews and no change mails of its own, and needs no owner.",
+  "groups.linked": "From AD",
+  "groups.linked-title": "Synchronized from an AD group, which is reviewed in its place",
+  "groups.linked-owner": "Via the AD group"
 }

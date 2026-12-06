@@ -180,6 +180,23 @@ public sealed class OrganizationTests : IAsyncLifetime
         Assert.Contains(("g2", "u2", ChangeKind.MemberRemoved), (await ChangesAsync()).Select(c => (c.Group, c.Member, c.Kind)));
     }
 
+    [DatabaseFact]
+    public async Task A_sync_keeps_the_SID_of_each_group()
+    {
+        var source = await SeedSourceAsync();
+        var inventory = Inventory(("g1", ["u1"]), ("g2", ["u1"]));
+        inventory.Observe(new ObservedObject("g1", ObjectKind.Group, "G1", HasMetadata: true, Sid: "s-1-5-21-1-2-3-1105"));
+        directory.Next = inventory;
+        await SyncAsync(source);
+        Assert.Equal("S-1-5-21-1-2-3-1105", await CountAsync(db => db.Objects.Where(o => o.ExternalId == "g1").Select(o => o.Sid).SingleAsync()));
+
+        // A group that is no longer synchronized loses its SID, and with it the link to its AD group.
+        clock.Advance(TimeSpan.FromHours(1));
+        directory.Next = Inventory(("g1", ["u1"]), ("g2", ["u1"]));
+        await SyncAsync(source);
+        Assert.Null(await CountAsync(db => db.Objects.Where(o => o.ExternalId == "g1").Select(o => o.Sid).SingleAsync()));
+    }
+
     private static DirectoryInventory Inventory(params (string Group, string[] Members)[] groups)
     {
         var inventory = new DirectoryInventory();

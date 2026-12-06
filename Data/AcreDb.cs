@@ -78,6 +78,8 @@ public sealed class AcreDb(DbContextOptions<AcreDb> options) : IdentityDbContext
         var objects = model.Entity<DirectoryObject>();
         objects.HasIndex(x => new { x.SourceId, x.ExternalId }).IsUnique();
         objects.HasIndex(x => new { x.Kind, x.Missing, x.Name });
+        objects.Property(x => x.Sid).HasMaxLength(184);
+        objects.HasIndex(x => x.Sid).HasFilter("\"Sid\" IS NOT NULL");
         objects.HasIndex(x => x.ExternalId).HasDatabaseName("IX_Objects_Foreign_ExternalId").HasFilter("\"Foreign\"");
         objects.HasOne<DirectorySource>().WithMany().HasForeignKey(x => x.SourceId).OnDelete(DeleteBehavior.Restrict);
         var edges = model.Entity<MembershipEdge>();

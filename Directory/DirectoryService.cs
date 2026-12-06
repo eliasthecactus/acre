@@ -387,6 +387,8 @@ public sealed class DirectoryService
             if (observed.HasMetadata || current.Kind == ObjectKind.Other || observed.Kind != ObjectKind.Other)
                 current.Kind = observed.Kind;
             if (!string.IsNullOrWhiteSpace(observed.Name)) current.Name = observed.Name;
+            if (observed.HasMetadata && observed.Kind == ObjectKind.Group)
+                current.Sid = observed.Sid?.Trim().ToUpperInvariant() is { Length: > 0 and <= 184 } sid ? sid : null;
             if (observed.HasMetadata && observed.Kind == ObjectKind.User)
             {
                 current.Address = observed.Foreign ? null : observed.Address;
