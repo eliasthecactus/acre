@@ -1419,5 +1419,7 @@
   "group.linked-hint": "Entra Connect oder Cloud Sync schreibt die Mitglieder dieser Gruppe aus der AD-Gruppe \"{0}\". Acre überprüft nur die AD-Gruppe: Diese Kopie erhält keine eigenen Überprüfungen und keine Änderungsmails und braucht keine Verantwortlichen.",
   "groups.linked": "Aus AD",
   "groups.linked-title": "Aus einer AD-Gruppe synchronisiert, die an ihrer Stelle überprüft wird",
-  "groups.linked-owner": "Über die AD-Gruppe"
+  "groups.linked-owner": "Über die AD-Gruppe",
+  "source.status.running": "Wird synchronisiert",
+  "source.status.queued": "In Warteschlange"
 }

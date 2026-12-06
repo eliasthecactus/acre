@@ -1419,5 +1419,7 @@
   "group.linked-hint": "Entra Connect or Cloud Sync writes the members of this group from the AD group \"{0}\". Acre reviews only the AD group: this copy gets no reviews and no change mails of its own, and needs no owner.",
   "groups.linked": "From AD",
   "groups.linked-title": "Synchronized from an AD group, which is reviewed in its place",
-  "groups.linked-owner": "Via the AD group"
+  "groups.linked-owner": "Via the AD group",
+  "source.status.running": "Syncing",
+  "source.status.queued": "Queued"
 }

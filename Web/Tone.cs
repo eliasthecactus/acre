@@ -29,7 +29,7 @@ public static class Tone
         "source.status.connected" => "green",
         "source.status.coverage" => "yellow",
         "source.status.failed" => "red",
-        "source.status.awaiting" => "blue",
+        "source.status.awaiting" or "source.status.running" or "source.status.queued" => "blue",
         _ => "secondary"
     };
 

@@ -362,7 +362,8 @@ public sealed class PacketFlowTests : IAsyncLifetime
             var settings = await db.Settings.SingleAsync();
             settings.FallbackEmail = "owner-a@example.test";
             settings.ChangePolicy = ChangePolicy.Mail;
-            settings.ScheduleJson = ScheduleRule.Write(Rule() with { Start = new DateOnly(2027, 1, 1) });
+            // A zone with an offset: the mail slot must still be stored in UTC.
+            settings.ScheduleJson = ScheduleRule.Write(Rule() with { Start = new DateOnly(2027, 1, 1), TimeZone = "Europe/Zurich" });
             settings.ChangeMailSlotAt = new DateTimeOffset(2026, 11, 30, 13, 0, 0, TimeSpan.Zero);
             var sourceId = await db.Sources.Select(s => s.Id).SingleAsync();
             // Group 1 belongs to owner A, group 13 has no owner and goes to the same mailbox as fallback.
@@ -446,9 +447,10 @@ public sealed class PacketFlowTests : IAsyncLifetime
     public void Change_mails_use_the_latest_mail_time_in_the_local_zone()
     {
         var zurich = TimeZoneInfo.FindSystemTimeZoneById("Europe/Zurich");
-        // 06.30 UTC is 07.30 in Zurich in winter: the 07.00 slot of the same day.
-        Assert.Equal(new DateTimeOffset(2026, 12, 1, 7, 0, 0, TimeSpan.FromHours(1)),
-            ReviewService.LatestChangeSlot("07:00,13:00", zurich, new DateTimeOffset(2026, 12, 1, 6, 30, 0, TimeSpan.Zero)));
+        // 06.30 UTC is 07.30 in Zurich in winter: the 07.00 slot of the same day, in UTC so PostgreSQL can store it.
+        var slot = ReviewService.LatestChangeSlot("07:00,13:00", zurich, new DateTimeOffset(2026, 12, 1, 6, 30, 0, TimeSpan.Zero));
+        Assert.Equal(new DateTimeOffset(2026, 12, 1, 7, 0, 0, TimeSpan.FromHours(1)), slot);
+        Assert.Equal(TimeSpan.Zero, slot!.Value.Offset);
         // Before the first time of the day, the last slot of yesterday.
         Assert.Equal(new DateTimeOffset(2026, 11, 30, 13, 0, 0, TimeSpan.FromHours(1)),
             ReviewService.LatestChangeSlot("13:00,07:00", zurich, new DateTimeOffset(2026, 12, 1, 5, 0, 0, TimeSpan.Zero)));

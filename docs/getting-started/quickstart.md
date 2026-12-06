@@ -12,7 +12,7 @@ which explains every option and the hardening behind it.
 ## 1. Pull the image and create a volume
 
 ```sh
-ACRE_IMAGE=ghcr.io/eliasthecactus/acre:1.1.0   # pick a release from the GitHub Releases page
+ACRE_IMAGE=ghcr.io/eliasthecactus/acre:1.1.1   # pick a release from the GitHub Releases page
 ACRE_VOLUME=acre-data
 
 docker pull "$ACRE_IMAGE"

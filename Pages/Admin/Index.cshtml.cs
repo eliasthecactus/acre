@@ -3,7 +3,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Acre.Pages.Admin;
 
-public sealed class IndexModel(AcreDb db) : AdminPage
+public sealed class IndexModel(AcreDb db, TimeProvider time) : AdminPage
 {
     public bool SmtpReady { get; private set; }
     public IntegrationSummary[] Sources { get; private set; } = [];
@@ -19,9 +19,7 @@ public sealed class IndexModel(AcreDb db) : AdminPage
     public async Task OnGetAsync(CancellationToken ct)
     {
         SmtpReady = await db.Settings.AsNoTracking().AnyAsync(s => s.SmtpTestedAt != null, ct);
-        Sources = await db.Sources.AsNoTracking().OrderBy(s => s.Name).ThenBy(s => s.Id)
-            .Select(s => new IntegrationSummary(s.Id, s.Name, s.Kind, s.Enabled, s.ConnectionTestedAt, s.LastAttemptAt, s.LastSuccessAt,
-                s.SyncRequestedAt, s.LastError)).ToArrayAsync(ct);
+        Sources = await IntegrationSummary.Query(db, time.GetUtcNow()).ToArrayAsync(ct);
         var available = AdminQueries.Groups(db).Where(g => !g.Group.Missing && !g.Group.Foreign && g.Source.Enabled);
         var organization = await Organization.LoadAsync(db, [], ct);
         Groups = await available.CountAsync(ct);

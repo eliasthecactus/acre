@@ -99,7 +99,7 @@ public sealed partial class ReviewService
             await db.Changes.Where(c => chunk.Contains(c.Id)).ExecuteUpdateAsync(u => u.SetProperty(c => c.HandledAt, now), ct);
     }
 
-    /// <summary>The latest configured mail time at or before now, in the installation's time zone.</summary>
+    /// <summary>The latest configured mail time at or before now, in the installation's time zone, as UTC (PostgreSQL stores no offset).</summary>
     internal static DateTimeOffset? LatestChangeSlot(string? times, TimeZoneInfo zone, DateTimeOffset now)
     {
         var parsed = ChangeMail.Parse(times) ?? ChangeMail.Parse(ChangeMail.DefaultTimes)!;
@@ -112,7 +112,7 @@ public sealed partial class ReviewService
                 // A time skipped by a daylight saving change is sent at the first valid minute after it.
                 while (zone.IsInvalidTime(local))
                     local = local.AddMinutes(1);
-                var slot = new DateTimeOffset(local, zone.GetUtcOffset(local));
+                var slot = new DateTimeOffset(local, zone.GetUtcOffset(local)).ToUniversalTime();
                 if (slot <= now && (latest is null || slot > latest))
                     latest = slot;
             }

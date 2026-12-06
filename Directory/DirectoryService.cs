@@ -17,7 +17,8 @@ public sealed record SourceInput(
 /// </summary>
 public sealed class DirectoryService
 {
-    private static readonly TimeSpan RunLimit = TimeSpan.FromHours(2);
+    /// <summary>The longest a sync may run; an unfinished run older than this was interrupted.</summary>
+    internal static readonly TimeSpan RunLimit = TimeSpan.FromHours(2);
     private static readonly TimeSpan ClaimLease = RunLimit + TimeSpan.FromMinutes(10);
     private readonly AcreDb db;
     private readonly AlertService alerts;

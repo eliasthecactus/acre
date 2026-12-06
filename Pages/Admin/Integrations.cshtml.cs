@@ -6,13 +6,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Acre.Pages.Admin;
 
-public sealed class IntegrationsModel(AcreDb db, DirectoryService directory) : AdminPage
+public sealed class IntegrationsModel(AcreDb db, DirectoryService directory, TimeProvider time) : AdminPage
 {
     public IntegrationSummary[] Sources { get; private set; } = [];
 
-    public async Task OnGetAsync(CancellationToken ct) => Sources = await db.Sources.AsNoTracking().OrderBy(s => s.Name).ThenBy(s => s.Id)
-        .Select(s => new IntegrationSummary(s.Id, s.Name, s.Kind, s.Enabled, s.ConnectionTestedAt, s.LastAttemptAt, s.LastSuccessAt,
-            s.SyncRequestedAt, s.LastError)).ToArrayAsync(ct);
+    public async Task OnGetAsync(CancellationToken ct) => Sources = await IntegrationSummary.Query(db, time.GetUtcNow()).ToArrayAsync(ct);
 
     public async Task<IActionResult> OnPostTestAsync(long id, CancellationToken ct)
     {
@@ -36,10 +34,23 @@ public sealed class IntegrationsModel(AcreDb db, DirectoryService directory) : A
 }
 
 public sealed record IntegrationSummary(long Id, string Name, DirectoryKind Kind, bool Enabled, DateTimeOffset? Tested,
-    DateTimeOffset? LastAttempt, DateTimeOffset? LastSuccess, DateTimeOffset? Queued, string? Error)
+    DateTimeOffset? LastAttempt, DateTimeOffset? LastSuccess, DateTimeOffset? Queued, string? Error, bool Running)
 {
-    /// <summary>Resource key of the source's state. A successful run can still report incomplete group coverage.</summary>
+    /// <summary>Every source with its state, including whether a sync is running right now.</summary>
+    public static IQueryable<IntegrationSummary> Query(AcreDb db, DateTimeOffset now)
+    {
+        var interrupted = now - DirectoryService.RunLimit;
+        return db.Sources.AsNoTracking().OrderBy(s => s.Name).ThenBy(s => s.Id)
+            .Select(s => new IntegrationSummary(s.Id, s.Name, s.Kind, s.Enabled, s.ConnectionTestedAt, s.LastAttemptAt, s.LastSuccessAt,
+                s.SyncRequestedAt, s.LastError, db.SyncRuns.Any(r => r.SourceId == s.Id && r.CompletedAt == null && r.StartedAt > interrupted)));
+    }
+
+    /// <summary>
+    /// Resource key of the source's state. A running or queued sync is shown as such: the previous result is only shown
+    /// when nothing is pending. A successful run can still report incomplete group coverage.
+    /// </summary>
     public string Status => !Enabled ? "source.status.disabled" : Tested is null ? "source.status.untested"
+        : Running ? "source.status.running" : Queued is not null ? "source.status.queued"
         : LastSuccess is { } success && success >= LastAttempt ? Error is null ? "source.status.connected" : "source.status.coverage"
         : Error is not null ? "source.status.failed" : "source.status.awaiting";
 }

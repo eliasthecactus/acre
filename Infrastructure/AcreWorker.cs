@@ -6,6 +6,7 @@ using Acre.Notifications;
 using Acre.Organization;
 using Acre.Reviews;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace Acre.Infrastructure;
 
@@ -88,15 +89,29 @@ public sealed class AcreWorker(IServiceScopeFactory scopes, WorkerPulse pulse, W
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
             catch (Exception ex)
             {
-                log.LogError("Acre worker {Worker} failed ({ErrorType}).", name, ex.GetType().Name);
+                var error = Describe(ex);
+                log.LogError("Acre worker {Worker} failed ({ErrorType}).", name, error);
                 mayHaveAlert = true;
-                try { await ReportAsync(name, new Msg("alert.worker", new Msg($"worker.{name}"), ex.GetType().Name), ct); }
+                try { await ReportAsync(name, new Msg("alert.worker", new Msg($"worker.{name}"), error), ct); }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
                 catch (Exception alertError) { log.LogWarning("Could not record a worker alert ({ErrorType}).", alertError.GetType().Name); }
             }
             try { await wait(ct); }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
         }
+    }
+
+    /// <summary>
+    /// The exception type and, for a database error, its SQL state and the constraint or table involved: enough to find
+    /// the cause, without the values PostgreSQL puts in its message.
+    /// </summary>
+    internal static string Describe(Exception ex)
+    {
+        var database = ex as PostgresException ?? ex.InnerException as PostgresException;
+        if (database is null)
+            return ex.GetType().Name;
+        var target = database.ConstraintName ?? database.TableName;
+        return target is null ? $"{ex.GetType().Name} {database.SqlState}" : $"{ex.GetType().Name} {database.SqlState} {target}";
     }
 
     private async Task ReportAsync(string key, Msg? message, CancellationToken ct)

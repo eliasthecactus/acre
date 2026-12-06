@@ -32,7 +32,7 @@ else
                                 <a class="fw-semibold text-body text-truncate d-block" asp-page="Source" asp-route-id="@source.Id">@source.Name</a>
                                 <div class="text-secondary small">@Ui.Enum(source.Kind)</div>
                             </div>
-                            <span class="@Tone.Badge(Tone.OfSource(source.Status))">@Ui.T(source.Status)</span>
+                            <span class="@Tone.Badge(Tone.OfSource(source.Status)) text-wrap text-end lh-base">@Ui.T(source.Status)</span>
                         </div>
                         <div class="datagrid datagrid-2 small">
                             <div class="datagrid-item">

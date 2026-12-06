@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 using Acre.Data;
+using Acre.Directory;
 using Acre.Infrastructure;
 using Acre.Localization;
 using Acre.Notifications;
@@ -93,7 +94,9 @@ public sealed class OwnershipMonitor(AcreDb db, AlertService alerts)
                               join source in db.Sources.AsNoTracking() on directoryGroup.SourceId equals source.Id
                               join config in db.GroupSettings.AsNoTracking() on directoryGroup.Id equals config.GroupId into configurations
                               from config in configurations.DefaultIfEmpty()
-                              where source.Enabled && !directoryGroup.Missing && !directoryGroup.Foreign && directoryGroup.Kind == ObjectKind.Group
+                              where source.Enabled && !directoryGroup.Missing && !directoryGroup.Foreign && directoryGroup.Kind == ObjectKind.Group &&
+                                  // An Entra copy of an AD group needs no owner: the AD group's owner reviews it.
+                                  !GroupLinks.Query(db).Any(l => l.CopyId == directoryGroup.Id)
                               orderby directoryGroup.Id
                               select new { directoryGroup.Id, OwnerId = config == null ? null : config.OwnerId,
                                   FolderId = config == null ? null : config.FolderId }).ToArrayAsync(ct);
