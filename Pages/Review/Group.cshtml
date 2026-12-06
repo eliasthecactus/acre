@@ -29,6 +29,10 @@
 }
 <div class="row g-4">
     <div class="col-lg-8">
+        @if (item.Scope is { } scope)
+        {
+            <div class="alert alert-info mb-4"><div class="alert-icon"><icon name="info-circle" /></div><div>@Ui.T("portal.scope", Ui.Msg(scope))</div></div>
+        }
         @if (item.Description is { } description)
         {
             <div class="card mb-4">

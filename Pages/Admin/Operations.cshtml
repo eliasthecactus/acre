@@ -330,7 +330,7 @@
                             <td>
                                 <a class="fw-medium" asp-page="Group" asp-route-id="@change.GroupId">@change.GroupName</a>
                                 <div class="text-secondary small">
-                                    <icon name="@(change.SourceKind == DirectoryKind.Entra ? "cloud" : "server")" class="icon-sm" /> @change.Source
+                                    <icon name="@SourceIcons.For(change.SourceKind)" class="icon-sm" /> @change.Source
                                     · <icon name="folder" class="icon-sm" /> @Model.Folders!.Path(change.FolderId, Ui)
                                 </div>
                             </td>

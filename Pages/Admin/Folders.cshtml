@@ -207,7 +207,7 @@
                         @foreach (var group in insights.Unplaced)
                         {
                             <a class="list-group-item list-group-item-action d-flex align-items-center gap-2" asp-page="Group" asp-route-id="@group.Id">
-                                <icon name="@(group.Kind == DirectoryKind.Entra ? "cloud" : "server")" class="icon-sm text-secondary" />
+                                <icon name="@SourceIcons.For(group.Kind)" class="icon-sm text-secondary" />
                                 <span class="flex-fill text-truncate">@group.Name</span>
                                 <span class="text-secondary small">@group.Source</span>
                             </a>

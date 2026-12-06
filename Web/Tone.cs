@@ -35,3 +35,15 @@ public static class Tone
 
     public static string Badge(string tone) => $"badge bg-{tone}-lt";
 }
+
+/// <summary>The icon of each kind of source, the same on every page.</summary>
+public static class SourceIcons
+{
+    public static string For(Acre.Data.DirectoryKind kind) => kind switch
+    {
+        Acre.Data.DirectoryKind.Entra => "cloud",
+        Acre.Data.DirectoryKind.Abacus => "database",
+        Acre.Data.DirectoryKind.Delinea => "key",
+        _ => "server"
+    };
+}

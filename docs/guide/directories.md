@@ -10,6 +10,16 @@ Acre supports two kinds of directory sources:
 | Scope | One domain per source | One tenant per source |
 | Guide | [Active Directory](active-directory.md) | [Microsoft Entra ID](entra-id.md) |
 
+It also reads the permissions of two applications, so owners review who may use them:
+
+| | Abacus | Delinea Secret Server |
+| --- | --- | --- |
+| Protocol | User management REST API over HTTPS | REST API over HTTPS (on premises) |
+| Account | A service user with the user provisioning interface | An application account with a read-only role |
+| Credential | Client ID and client secret | Password |
+| Reviewed as groups | Roles, user groups, administrative user classes | Groups, roles, folder permissions, secret permissions |
+| Guide | [Abacus](abacus.md) | [Secret Server](secret-server.md) |
+
 ![Directory sources](../assets/screens/integrations.png)
 
 ## Add a source
@@ -46,6 +56,19 @@ Acre never treats "could not read" as "empty". A group whose members cannot be r
 - AD DS: the account cannot read the `member` attribute of a group with custom permissions.
 - Entra ID: a group with hidden membership and no `Member.Read.Hidden` permission.
 - Members from another AD domain whose source is not configured or not synchronized yet.
+
+## Account matching for applications
+
+Accounts in Abacus and Secret Server belong to people who also have an Active Directory or Entra ID account. Acre
+matches them so a reviewer sees who an application account belongs to and whether that person still works there:
+
+1. By mail address, against users in enabled AD and Entra sources.
+2. If no mail address matches, by sign-in name: the application's login (also the part after `DOMAIN\` or before `@`)
+   against the AD `sAMAccountName` and the Entra `userPrincipalName`.
+
+Active Directory wins when both match. The review page shows each matched account with its directory person, a red
+**Disabled in …** badge when that person's directory account is disabled, and a yellow **No directory account** badge
+when Acre found nobody. Both are reasons to look closely before approving.
 
 ## Disable or remove a source
 

@@ -12,8 +12,12 @@
 }
 @section Pretitle { <a asp-page="Groups"><icon name="arrow-left" class="icon-sm" /> @Ui.T("groups.title")</a> }
 @section Subtitle {
-    <icon name="@(source.Kind == DirectoryKind.Entra ? "cloud" : "server")" class="icon-sm" />
+    <icon name="@SourceIcons.For(source.Kind)" class="icon-sm" />
     <a asp-page="Source" asp-route-id="@source.Id">@source.Name</a> · @Ui.Enum(source.Kind)
+    @if (group.Facet is { } facet)
+    {
+        <span class="badge bg-secondary-lt ms-1">@Ui.T($"facet.{facet}")</span>
+    }
 }
 @section Actions {
     @if (Model.ActiveReview is { } active)
@@ -37,6 +41,13 @@
             <div class="card-header"><h2 class="card-title">@Ui.T("group.details")</h2></div>
             <div class="card-body">
                 <div class="datagrid datagrid-1">
+                    @if (group.Detail is { } scope)
+                    {
+                        <div class="datagrid-item">
+                            <div class="datagrid-title">@Ui.T("group.scope")</div>
+                            <div class="datagrid-content">@Ui.Msg(scope)</div>
+                        </div>
+                    }
                     <div class="datagrid-item">
                         <div class="datagrid-title">@Ui.T("group.inventory")</div>
                         <div class="datagrid-content"><span class="@Tone.Badge(inventory.Item2)">@Ui.T(inventory.Item1)</span></div>

@@ -74,6 +74,7 @@ public sealed class AcreDb(DbContextOptions<AcreDb> options) : IdentityDbContext
 
         var sources = model.Entity<DirectorySource>();
         sources.HasIndex(x => x.Name).IsUnique();
+        sources.Property(x => x.BaseUrl).HasMaxLength(2048);
         sources.HasIndex(x => new { x.Enabled, x.LastAttemptAt });
         var runs = model.Entity<SyncRun>();
         runs.HasOne<DirectorySource>().WithMany().HasForeignKey(x => x.SourceId).OnDelete(DeleteBehavior.Restrict);
@@ -82,6 +83,11 @@ public sealed class AcreDb(DbContextOptions<AcreDb> options) : IdentityDbContext
         objects.HasIndex(x => new { x.SourceId, x.ExternalId }).IsUnique();
         objects.HasIndex(x => new { x.Kind, x.Missing, x.Name });
         objects.Property(x => x.Sid).HasMaxLength(184);
+        objects.Property(x => x.CopyOf).HasMaxLength(64);
+        objects.HasIndex(x => x.CopyOf).HasFilter("\"CopyOf\" IS NOT NULL");
+        objects.Property(x => x.Login).HasMaxLength(256);
+        objects.Property(x => x.Facet).HasMaxLength(16);
+        objects.Property(x => x.Detail).HasMaxLength(2000);
         objects.HasIndex(x => x.Sid).HasFilter("\"Sid\" IS NOT NULL");
         objects.HasIndex(x => x.ExternalId).HasDatabaseName("IX_Objects_Foreign_ExternalId").HasFilter("\"Foreign\"");
         objects.HasOne<DirectorySource>().WithMany().HasForeignKey(x => x.SourceId).OnDelete(DeleteBehavior.Restrict);

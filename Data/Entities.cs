@@ -2,7 +2,11 @@ using Acre.Web;
 
 namespace Acre.Data;
 
-public enum DirectoryKind { AdDs, Entra }
+/// <summary>
+/// Where accounts and access come from. <see cref="AdDs"/> and <see cref="Entra"/> are directories; <see cref="Abacus"/> and
+/// <see cref="Delinea"/> are applications whose roles, groups and permissions are reviewed like groups.
+/// </summary>
+public enum DirectoryKind { AdDs, Entra, Abacus, Delinea }
 public enum ObjectKind { Group, User, Device, ServicePrincipal, ForeignPrincipal, Other }
 public enum Recurrence { Weekly, Monthly, EveryNDays }
 public enum ReviewState { Blocked, Open, Approved, IssueReported, Expired, Cancelled }
@@ -132,6 +136,8 @@ public sealed class DirectorySource
     public bool StartTls { get; set; }
     public bool UseGlobalCatalog { get; set; } = true;
     public string? SearchBase { get; set; }
+    /// <summary>The address of an application's API, such as https://abacus.example.org or https://vault.example.org/SecretServer.</summary>
+    public string? BaseUrl { get; set; }
     public string? BindName { get; set; }
     public string? TenantId { get; set; }
     public string? ClientId { get; set; }
@@ -174,6 +180,14 @@ public sealed class DirectoryObject
     /// synchronizes from AD. An Entra group with the SID of a known AD group is that group's copy (<see cref="Acre.Directory.GroupLinks"/>).
     /// </summary>
     public string? Sid { get; set; }
+    /// <summary>The object GUID of the AD group an application group is synchronized from, such as a Secret Server AD group.</summary>
+    public string? CopyOf { get; set; }
+    /// <summary>A user's sign-in name: sAMAccountName in AD, the UPN in Entra, the user name in an application.</summary>
+    public string? Login { get; set; }
+    /// <summary>What an application "group" stands for: role, group, class, folder or secret; null for directory groups.</summary>
+    public string? Facet { get; set; }
+    /// <summary>What the source says about a group's scope, as an encoded message, such as the mandants of an Abacus role.</summary>
+    public string? Detail { get; set; }
     public bool CoverageComplete { get; set; }
     public DateTimeOffset? MembershipAt { get; set; }
     public string? CoverageError { get; set; }

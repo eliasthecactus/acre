@@ -84,5 +84,50 @@ public static class SetupGuides
             """)
     ];
 
-    public static IReadOnlyList<GuideStep> For(DirectoryKind kind) => kind == DirectoryKind.Entra ? Entra : AdDs;
+    public static readonly IReadOnlyList<GuideStep> Abacus =
+    [
+        new("abacus-user"),
+        new("abacus-rights"),
+        new("abacus-check", "Bash", """
+            ABACUS=https://abacus.example.org
+            read -r -p "Client ID: " CLIENT_ID; read -r -s -p "Client secret: " CLIENT_SECRET; echo
+            TOKEN_URL=$(curl -s "$ABACUS/.well-known/openid-configuration" | jq -r .token_endpoint)
+            TOKEN=$(curl -s -u "$CLIENT_ID:$CLIENT_SECRET" -d grant_type=client_credentials "$TOKEN_URL" | jq -r .access_token)
+            curl -s -H "Authorization: Bearer $TOKEN" "$ABACUS/api/provisioning-users/v1/roles?page_size=1" | jq .
+            """),
+        new("abacus-acre")
+    ];
+
+    public static readonly IReadOnlyList<GuideStep> Delinea =
+    [
+        new("delinea-account"),
+        new("delinea-role"),
+        new("delinea-folders"),
+        new("delinea-check", "Bash", """
+            SS=https://vault.example.org/SecretServer
+            read -r -s -p "Password of acre-reader: " PASSWORD; echo
+            TOKEN=$(curl -s -d grant_type=password --data-urlencode username=acre-reader \
+              --data-urlencode "password=$PASSWORD" "$SS/oauth2/token" | jq -r .access_token)
+            curl -s -H "Authorization: Bearer $TOKEN" "$SS/api/v1/version" | jq .
+            curl -s -H "Authorization: Bearer $TOKEN" "$SS/api/v1/folders?take=5" | jq '.records[].folderPath'
+            """),
+        new("delinea-acre")
+    ];
+
+    public static IReadOnlyList<GuideStep> For(DirectoryKind kind) => kind switch
+    {
+        DirectoryKind.Entra => Entra,
+        DirectoryKind.Abacus => Abacus,
+        DirectoryKind.Delinea => Delinea,
+        _ => AdDs
+    };
+
+    /// <summary>The prefix of a guide's resource keys and element IDs.</summary>
+    public static string Prefix(DirectoryKind kind) => kind switch
+    {
+        DirectoryKind.Entra => "entra",
+        DirectoryKind.Abacus => "abacus",
+        DirectoryKind.Delinea => "delinea",
+        _ => "ad"
+    };
 }

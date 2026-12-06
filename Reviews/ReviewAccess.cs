@@ -18,7 +18,7 @@ internal enum PortalStatus { Invalid, Fallback, Ready, Done }
 /// <summary>One group in the owner portal, with what changed since its last approved review.</summary>
 internal sealed record PortalItem(long ReviewId, int Version, string GroupName, string SourceName, ReviewState State,
     int Direct, int Effective, int? Added, int? Removed, SnapshotMember[] Preview, DateTimeOffset? Deadline,
-    string? Description = null, DateTimeOffset? ChangesFrom = null)
+    string? Description = null, DateTimeOffset? ChangesFrom = null, string? Scope = null)
 {
     public const int PreviewSize = 15;
     public bool Decidable => State == ReviewState.Open;
@@ -183,10 +183,11 @@ public sealed partial class ReviewService
                           join snapshot in db.Snapshots.AsNoTracking() on new { ReviewId = review.Id, review.Version } equals new { snapshot.ReviewId, snapshot.Version }
                           join config in db.GroupSettings.AsNoTracking() on review.GroupId equals config.GroupId into configs
                           from config in configs.DefaultIfEmpty()
+                          join groupObject in db.Objects.AsNoTracking() on review.GroupId equals groupObject.Id
                           where review.PacketId == packetId && (reviewId == null || review.Id == reviewId) && review.State != ReviewState.Expired &&
                               review.State != ReviewState.Cancelled
                           select new { review.Id, review.GroupId, review.Version, review.State, review.Deadline, snapshot.DataJson,
-                              Description = config == null ? null : config.Description, review.ChangesFrom })
+                              Description = config == null ? null : config.Description, review.ChangesFrom, Scope = groupObject.Detail })
             .ToArrayAsync(ct);
         var groups = rows.Select(r => r.GroupId).Distinct().ToArray();
         // The members each group had when it was last approved, for the change counts.
@@ -209,7 +210,7 @@ public sealed partial class ReviewService
                     removed = before.Count(id => !now.Contains(id));
                 }
                 return new PortalItem(r.Id, r.Version, data.GroupName, data.SourceName, r.State, data.Direct.Length, data.Effective.Length,
-                    added, removed, preview ? data.Direct.Take(PortalItem.PreviewSize).ToArray() : [], r.Deadline, r.Description, r.ChangesFrom);
+                    added, removed, preview ? data.Direct.Take(PortalItem.PreviewSize).ToArray() : [], r.Deadline, r.Description, r.ChangesFrom, r.Scope);
             })
             .OrderBy(i => i.State is ReviewState.Open or ReviewState.Blocked ? 0 : 1)
             .ThenBy(i => i.GroupName, StringComparer.CurrentCultureIgnoreCase).ThenBy(i => i.ReviewId).ToArray();

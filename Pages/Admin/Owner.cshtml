@@ -74,7 +74,7 @@
                                 <td>
                                     <a class="fw-medium" asp-page="Group" asp-route-id="@group.Id">@group.Name</a>
                                     <div class="text-secondary small">
-                                        <icon name="@(group.Kind == DirectoryKind.Entra ? "cloud" : "server")" class="icon-sm" /> @group.Source
+                                        <icon name="@SourceIcons.For(group.Kind)" class="icon-sm" /> @group.Source
                                         · <icon name="folder" class="icon-sm" /> @Model.Organization.Path(group.FolderId, Ui)
                                     </div>
                                 </td>

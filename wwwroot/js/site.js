@@ -169,6 +169,8 @@
       var chosen = document.querySelector('input[type=radio][name="Input.Kind"]:checked');
       document.querySelectorAll("[data-kind]").forEach(function (fieldset) {
         fieldset.hidden = !!chosen && fieldset.getAttribute("data-kind") !== chosen.value;
+        // Types share field names (client ID, account), so only the chosen type's fields may be sent.
+        if (fieldset.tagName === "FIELDSET") fieldset.disabled = fieldset.hidden;
       });
     };
     kinds.forEach(function (radio) { radio.addEventListener("change", showKind); });

@@ -17,7 +17,7 @@ internal sealed class EntraConnector(IHttpClientFactory clients, SecretBox secre
 {
     internal const string HttpClientName = "Acre.Directory.Graph";
     private const string Groups = "groups?$select=id,displayName,visibility,onPremisesSyncEnabled,onPremisesSecurityIdentifier";
-    private const string Users = "users?$select=id,displayName,accountEnabled,mail,preferredLanguage";
+    private const string Users = "users?$select=id,displayName,accountEnabled,mail,preferredLanguage,userPrincipalName";
     private const string Principals = "servicePrincipals?$select=id,displayName,accountEnabled";
     // Graph returns 100 objects per page by default; 999 is the documented maximum for these collections.
     private const string FullPage = "&$top=999";
@@ -76,7 +76,7 @@ internal sealed class EntraConnector(IHttpClientFactory clients, SecretBox secre
         {
             inventory.Observe(new(Id(value), ObjectKind.User, StringProperty(value, "displayName"),
                 DirectoryAddress.Parse(StringProperty(value, "mail")), Enabled(value), HasMetadata: true,
-                Language: StringProperty(value, "preferredLanguage")));
+                Language: StringProperty(value, "preferredLanguage"), Login: StringProperty(value, "userPrincipalName")));
         }
         inventory.EnumeratedKinds.UnionWith([ObjectKind.Group, ObjectKind.User]);
 

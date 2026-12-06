@@ -27,7 +27,7 @@ else
                 <div class="card h-100">
                     <div class="card-body">
                         <div class="d-flex align-items-center gap-3 mb-3">
-                            <span class="avatar bg-primary-lt"><icon name="@(source.Kind == DirectoryKind.Entra ? "cloud" : "server")" /></span>
+                            <span class="avatar bg-primary-lt"><icon name="@SourceIcons.For(source.Kind)" /></span>
                             <div class="flex-fill text-truncate">
                                 <a class="fw-semibold text-body text-truncate d-block" asp-page="Source" asp-route-id="@source.Id">@source.Name</a>
                                 <div class="text-secondary small">@Ui.Enum(source.Kind)</div>
@@ -85,10 +85,18 @@ else
             <li class="nav-item" role="presentation">
                 <a href="#guide-entra" class="nav-link" data-bs-toggle="tab" role="tab" aria-selected="false" tabindex="-1"><icon name="brand-azure" class="me-2" /> @Ui.Enum(DirectoryKind.Entra)</a>
             </li>
+            <li class="nav-item" role="presentation">
+                <a href="#guide-abacus" class="nav-link" data-bs-toggle="tab" role="tab" aria-selected="false" tabindex="-1"><icon name="database" class="me-2" /> @Ui.Enum(DirectoryKind.Abacus)</a>
+            </li>
+            <li class="nav-item" role="presentation">
+                <a href="#guide-delinea" class="nav-link" data-bs-toggle="tab" role="tab" aria-selected="false" tabindex="-1"><icon name="key" class="me-2" /> @Ui.Enum(DirectoryKind.Delinea)</a>
+            </li>
         </ul>
     </div>
     <div class="card-body tab-content">
         <div class="tab-pane active show" id="guide-ad" role="tabpanel"><partial name="_SetupGuide" model="DirectoryKind.AdDs" /></div>
         <div class="tab-pane" id="guide-entra" role="tabpanel"><partial name="_SetupGuide" model="DirectoryKind.Entra" /></div>
+        <div class="tab-pane" id="guide-abacus" role="tabpanel"><partial name="_SetupGuide" model="DirectoryKind.Abacus" /></div>
+        <div class="tab-pane" id="guide-delinea" role="tabpanel"><partial name="_SetupGuide" model="DirectoryKind.Delinea" /></div>
     </div>
 </div>

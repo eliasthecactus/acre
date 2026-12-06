@@ -199,11 +199,19 @@ namespace Acre.Data.Migrations
                     b.Property<string>("Address")
                         .HasColumnType("text");
 
+                    b.Property<string>("CopyOf")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
                     b.Property<bool>("CoverageComplete")
                         .HasColumnType("boolean");
 
                     b.Property<string>("CoverageError")
                         .HasColumnType("text");
+
+                    b.Property<string>("Detail")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
 
                     b.Property<bool?>("Enabled")
                         .HasColumnType("boolean");
@@ -211,6 +219,10 @@ namespace Acre.Data.Migrations
                     b.Property<string>("ExternalId")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<string>("Facet")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
 
                     b.Property<bool>("Foreign")
                         .HasColumnType("boolean");
@@ -220,6 +232,10 @@ namespace Acre.Data.Migrations
 
                     b.Property<string>("Language")
                         .HasColumnType("text");
+
+                    b.Property<string>("Login")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
 
                     b.Property<DateTimeOffset?>("MembershipAt")
                         .HasColumnType("timestamp with time zone");
@@ -239,6 +255,9 @@ namespace Acre.Data.Migrations
                         .HasColumnType("bigint");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CopyOf")
+                        .HasFilter("\"CopyOf\" IS NOT NULL");
 
                     b.HasIndex("ExternalId")
                         .HasDatabaseName("IX_Objects_Foreign_ExternalId")
@@ -262,6 +281,10 @@ namespace Acre.Data.Migrations
                         .HasColumnType("bigint");
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("BaseUrl")
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)");
 
                     b.Property<string>("BindName")
                         .HasColumnType("text");

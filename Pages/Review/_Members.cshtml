@@ -30,6 +30,25 @@ else
                                 <span class="badge bg-purple-lt">@Ui.T("members.foreign")</span>
                             }
                         </div>
+                        @if (member.Matched)
+                        {
+                            @* An application account: the directory account it belongs to, or that there is none. *@
+                            <div class="small mt-1 ms-5">
+                                @if (member.Person is not { } person)
+                                {
+                                    <span class="@Tone.Badge("yellow")" title="@Ui.T("members.person-none-title")">@Ui.T("members.person-none")</span>
+                                }
+                                else if (person.Enabled == false)
+                                {
+                                    <span class="@Tone.Badge("red")">@Ui.T("members.person-disabled", person.SourceName)</span>
+                                    <span class="text-secondary">@person.Name</span>
+                                }
+                                else
+                                {
+                                    <span class="text-secondary"><icon name="link" class="icon-sm" /> @Ui.T("members.person", person.Name, person.SourceName)</span>
+                                }
+                            </div>
+                        }
                     </td>
                     <td class="text-secondary">@Ui.Enum(member.Kind)</td>
                     <td class="text-secondary">@member.SourceName</td>

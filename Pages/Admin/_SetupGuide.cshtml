@@ -2,7 +2,7 @@
 @* Step-by-step setup of the least-privileged account for one directory type, with commands to copy. *@
 @{
     var steps = SetupGuides.For(Model);
-    var prefix = Model == DirectoryKind.Entra ? "entra" : "ad";
+    var prefix = SetupGuides.Prefix(Model);
 }
 <p class="text-secondary">@Ui.T($"guide.{prefix}.intro")</p>
 <ol class="guide-steps">

@@ -22,8 +22,24 @@ internal interface IDirectoryConnector
     Task<OwnerLookup> LookupOwnerAsync(DirectorySource source, string externalId, CancellationToken ct);
 }
 
+/// <param name="CopyOf">For an application group synchronized from AD: the AD group's object GUID.</param>
+/// <param name="Login">A user's sign-in name, used to match application accounts to directory users.</param>
+/// <param name="Facet">What an application "group" stands for (see <see cref="Facets"/>).</param>
+/// <param name="Detail">An encoded message describing the group's scope.</param>
 internal sealed record ObservedObject(string Id, ObjectKind Kind, string? Name, string? Address = null,
-    bool? Enabled = null, bool HasMetadata = false, string? Language = null, bool Foreign = false, string? Sid = null);
+    bool? Enabled = null, bool HasMetadata = false, string? Language = null, bool Foreign = false, string? Sid = null,
+    string? CopyOf = null, string? Login = null, string? Facet = null, string? Detail = null);
+
+/// <summary>The kinds of reviewable access an application source publishes as groups.</summary>
+public static class Facets
+{
+    public const string Role = "role";
+    public const string Group = "group";
+    public const string Class = "class";
+    public const string Folder = "folder";
+    public const string Secret = "secret";
+    public static readonly string[] All = [Role, Group, Class, Folder, Secret];
+}
 
 internal sealed class GroupMembership
 {

@@ -23,7 +23,7 @@ public sealed class SourceModel(AcreDb db, DirectoryService directory) : AdminPa
         {
             id = await directory.SaveSourceAsync(id, new SourceInput(input.Kind, input.Name, input.Enabled, input.SyncMinutes, input.Host,
                 input.Port, input.StartTls, input.UseGlobalCatalog, input.SearchBase, input.BindName, input.TenantId, input.ClientId,
-                input.CertificatePath, input.Secret, input.ClearSecret), Actor, ct);
+                input.CertificatePath, input.Secret, input.ClearSecret, input.BaseUrl), Actor, ct);
             Tell("notice.source-saved");
             if (test)
                 await TestSourceAsync(directory, db, id.Value, ct);
@@ -69,7 +69,7 @@ public sealed class SourceModel(AcreDb db, DirectoryService directory) : AdminPa
                 Kind = source.Kind, Name = source.Name, Enabled = source.Enabled, Host = source.Host, Port = source.Port,
                 StartTls = source.StartTls, UseGlobalCatalog = source.UseGlobalCatalog, SearchBase = source.SearchBase,
                 BindName = source.BindName, TenantId = source.TenantId, ClientId = source.ClientId,
-                CertificatePath = source.CertificatePath, SyncMinutes = source.SyncMinutes
+                CertificatePath = source.CertificatePath, SyncMinutes = source.SyncMinutes, BaseUrl = source.BaseUrl
             };
             TestError = await db.Alerts.AsNoTracking().Where(a => a.Key == $"directory:test:{source.Id}" && a.ClearedAt == null)
                 .Select(a => a.Message).SingleOrDefaultAsync(ct);
@@ -94,6 +94,7 @@ public sealed class SourceModel(AcreDb db, DirectoryService directory) : AdminPa
         [StringLength(2048, ErrorMessage = "val.length"), Display(Name = "field.certificate-path")] public string? CertificatePath { get; set; }
         [StringLength(8192, ErrorMessage = "val.length"), Display(Name = "field.secret")] public string? Secret { get; set; }
         public bool ClearSecret { get; set; }
+        [StringLength(2048, ErrorMessage = "val.length"), Display(Name = "field.base-url")] public string? BaseUrl { get; set; }
         [Range(1, 43200, ErrorMessage = "val.range"), Display(Name = "field.sync-minutes")] public int SyncMinutes { get; set; } = 60;
     }
 }

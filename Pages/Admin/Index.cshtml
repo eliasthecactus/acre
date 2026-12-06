@@ -125,7 +125,7 @@
                     {
                         <a class="list-group-item list-group-item-action" asp-page="Source" asp-route-id="@source.Id">
                             <div class="d-flex align-items-center gap-3">
-                                <span class="avatar avatar-sm bg-secondary-lt"><icon name="@(source.Kind == DirectoryKind.Entra ? "cloud" : "server")" /></span>
+                                <span class="avatar avatar-sm bg-secondary-lt"><icon name="@SourceIcons.For(source.Kind)" /></span>
                                 <div class="flex-fill text-truncate">
                                     <div class="fw-medium text-body text-truncate">@source.Name</div>
                                     <div class="text-secondary small">@Ui.Enum(source.Kind)</div>

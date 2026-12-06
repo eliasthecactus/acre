@@ -75,6 +75,8 @@ nav:
       - Directory sources: guide/directories.md
       - Active Directory: guide/active-directory.md
       - Microsoft Entra ID: guide/entra-id.md
+      - Abacus: guide/abacus.md
+      - Delinea Secret Server: guide/secret-server.md
       - Groups, folders and owners: guide/organization.md
       - Review schedules: guide/schedules.md
       - Running reviews: guide/reviews.md

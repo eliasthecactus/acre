@@ -102,7 +102,11 @@
                         </td>
                         <td>
                             <a class="fw-medium" asp-page="Group" asp-route-id="@row.Group.Id">@row.Group.Name</a>
-                            <div class="text-secondary small"><icon name="@(row.Source.Kind == DirectoryKind.Entra ? "cloud" : "server")" class="icon-sm" /> @row.Source.Name</div>
+                            @if (row.Group.Facet is { } facet)
+                            {
+                                <span class="badge bg-secondary-lt ms-1">@Ui.T($"facet.{facet}")</span>
+                            }
+                            <div class="text-secondary small"><icon name="@SourceIcons.For(row.Source.Kind)" class="icon-sm" /> @row.Source.Name</div>
                         </td>
                         <td class="text-secondary"><icon name="folder" class="icon-sm" /> @Model.Organization.Path(row.Setting?.FolderId, Ui)</td>
                         <td>

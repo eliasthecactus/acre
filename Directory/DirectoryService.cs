@@ -9,7 +9,8 @@ namespace Acre.Directory;
 
 public sealed record SourceInput(
     DirectoryKind Kind, string? Name, bool Enabled, int SyncMinutes, string? Host, int Port, bool StartTls, bool UseGlobalCatalog,
-    string? SearchBase, string? BindName, string? TenantId, string? ClientId, string? CertificatePath, string? Secret, bool ClearSecret);
+    string? SearchBase, string? BindName, string? TenantId, string? ClientId, string? CertificatePath, string? Secret, bool ClearSecret,
+    string? BaseUrl = null);
 
 /// <summary>
 /// Directory sources: their configuration, connection tests, and staged synchronization into normalized
@@ -50,6 +51,8 @@ public sealed class DirectoryService
         var tenantId = Optional(input.TenantId);
         var clientId = Optional(input.ClientId);
         var certificate = Optional(input.CertificatePath);
+        var application = input.Kind is DirectoryKind.Abacus or DirectoryKind.Delinea;
+        var baseUrl = application ? AppApi.Normalize(input.BaseUrl) : null;
         if (name is null)
             throw new UserError("err.source-name");
         if (!Enum.IsDefined(input.Kind))
@@ -76,20 +79,32 @@ public sealed class DirectoryService
             var created = source is null;
             source ??= new DirectorySource { Kind = input.Kind };
             var ad = source.Kind == DirectoryKind.AdDs;
-            if (!created && (ad ? !string.Equals(source.SearchBase, searchBase, StringComparison.OrdinalIgnoreCase) : source.TenantId != tenantId) &&
+            var entra = source.Kind == DirectoryKind.Entra;
+            // Pointing a synced source at another directory or application would turn its objects into someone else's.
+            var scopeChanged = source.Kind switch
+            {
+                DirectoryKind.AdDs => !string.Equals(source.SearchBase, searchBase, StringComparison.OrdinalIgnoreCase),
+                DirectoryKind.Entra => source.TenantId != tenantId,
+                _ => !SameHost(source.BaseUrl, baseUrl)
+            };
+            if (!created && scopeChanged &&
                 await db.SyncRuns.AnyAsync(r => r.SourceId == source.Id && r.InventoryComplete, ct))
                 throw new UserError("err.source-scope");
-            if (!ad && (source.CertificatePath is not null) != (certificate is not null) && source.Secret is not null &&
+            if (entra && (source.CertificatePath is not null) != (certificate is not null) && source.Secret is not null &&
                 string.IsNullOrEmpty(input.Secret) && !input.ClearSecret)
                 throw new UserError("err.source-auth-switch");
             if (await db.Sources.AnyAsync(s => s.Name == name && s.Id != source.Id, ct))
                 throw new UserError("err.source-duplicate");
 
             var protectedSecret = input.ClearSecret ? null : string.IsNullOrEmpty(input.Secret) ? source.Secret : secrets.Protect(input.Secret);
-            var connectionChanged = source.Secret != protectedSecret || (ad
-                ? source.Host != host || source.Port != input.Port || source.StartTls != input.StartTls ||
-                  source.SearchBase != searchBase || source.BindName != bindName || source.UseGlobalCatalog != input.UseGlobalCatalog
-                : source.TenantId != tenantId || source.ClientId != clientId || source.CertificatePath != certificate);
+            var connectionChanged = source.Secret != protectedSecret || source.Kind switch
+            {
+                DirectoryKind.AdDs => source.Host != host || source.Port != input.Port || source.StartTls != input.StartTls ||
+                    source.SearchBase != searchBase || source.BindName != bindName || source.UseGlobalCatalog != input.UseGlobalCatalog,
+                DirectoryKind.Entra => source.TenantId != tenantId || source.ClientId != clientId || source.CertificatePath != certificate,
+                DirectoryKind.Abacus => source.BaseUrl != baseUrl || source.ClientId != clientId,
+                _ => source.BaseUrl != baseUrl || source.BindName != bindName
+            };
             var toggled = !created && source.Enabled != input.Enabled;
             var changed = created || connectionChanged || toggled || source.Name != name || source.SyncMinutes != input.SyncMinutes;
             source.Name = name;
@@ -105,11 +120,19 @@ public sealed class DirectoryService
                 source.SearchBase = searchBase;
                 source.BindName = bindName;
             }
-            else
+            else if (entra)
             {
                 source.TenantId = tenantId;
                 source.ClientId = clientId;
                 source.CertificatePath = certificate;
+            }
+            else
+            {
+                source.BaseUrl = baseUrl;
+                if (source.Kind == DirectoryKind.Abacus)
+                    source.ClientId = clientId;
+                else
+                    source.BindName = bindName;
             }
 
             if (changed)
@@ -159,6 +182,10 @@ public sealed class DirectoryService
         signal.RequestSync();
         return id.Value;
     }
+
+    private static bool SameHost(string? before, string? after) =>
+        before is null || after is null || (Uri.TryCreate(before, UriKind.Absolute, out var a) && Uri.TryCreate(after, UriKind.Absolute, out var b) &&
+            string.Equals(a.Host, b.Host, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Tests the saved connection and, when it works on an enabled source, queues the initial sync. Returns the failure, if any.</summary>
     public async Task<Msg?> TestSourceAsync(long id, string actor, CancellationToken ct)
@@ -389,9 +416,15 @@ public sealed class DirectoryService
                 current.Kind = observed.Kind;
             if (!string.IsNullOrWhiteSpace(observed.Name)) current.Name = observed.Name;
             if (observed.HasMetadata && observed.Kind == ObjectKind.Group)
+            {
                 current.Sid = observed.Sid?.Trim().ToUpperInvariant() is { Length: > 0 and <= 184 } sid ? sid : null;
+                current.CopyOf = Guid.TryParse(observed.CopyOf, out var origin) && origin != Guid.Empty ? origin.ToString("D") : null;
+                current.Facet = Facets.All.Contains(observed.Facet) ? observed.Facet : null;
+                current.Detail = observed.Detail is { Length: > 0 and <= 2000 } detail ? detail : null;
+            }
             if (observed.HasMetadata && observed.Kind == ObjectKind.User)
             {
+                current.Login = observed.Login?.Trim() is { Length: > 0 and <= 256 } login ? login : null;
                 current.Address = observed.Foreign ? null : observed.Address;
                 current.Enabled = observed.Enabled;
                 current.Language = Cultures.Normalize(observed.Language) ?? (string.IsNullOrWhiteSpace(observed.Language) ? null : observed.Language.Trim()[..Math.Min(observed.Language.Trim().Length, 16)]);

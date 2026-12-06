@@ -28,10 +28,30 @@ public static class DirectoryRegistration
                 SslOptions = { RemoteCertificateValidationCallback = (_, certificate, chain, errors) => trust.Accepts(certificate, chain, errors) }
             };
         }).RemoveAllLoggers();
+        services.AddHttpClient(AppApi.HttpClientName, client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(60);
+            client.MaxResponseContentBufferSize = 64 * 1024 * 1024;
+        }).ConfigurePrimaryHttpMessageHandler(sp =>
+        {
+            // Abacus and Secret Server run on premises, usually with a certificate from the company's own authority.
+            var trust = sp.GetRequiredService<TrustStore>();
+            return new SocketsHttpHandler
+            {
+                AllowAutoRedirect = false,
+                AutomaticDecompression = DecompressionMethods.All,
+                UseCookies = false,
+                ConnectTimeout = TimeSpan.FromSeconds(10),
+                SslOptions = { RemoteCertificateValidationCallback = (_, certificate, chain, errors) => trust.Accepts(certificate, chain, errors) }
+            };
+        }).RemoveAllLoggers();
         services.AddSingleton<GraphThrottle>();
+        services.AddSingleton<AppTokens>();
         // Singletons: the connectors cache tokens and domain SIDs, the owner directory caches live lookups.
         services.AddSingleton<IDirectoryConnector, AdDsConnector>();
         services.AddSingleton<IDirectoryConnector, EntraConnector>();
+        services.AddSingleton<IDirectoryConnector, AbacusConnector>();
+        services.AddSingleton<IDirectoryConnector, DelineaConnector>();
         services.AddSingleton(sp => new OwnerDirectory(sp.GetServices<IDirectoryConnector>(), sp.GetRequiredService<TimeProvider>()));
         services.AddScoped(sp => new DirectoryService(sp.GetRequiredService<AcreDb>(), sp.GetRequiredService<AlertService>(),
             sp.GetRequiredService<AuditLog>(), sp.GetRequiredService<SecretBox>(), sp.GetRequiredService<WorkerSignal>(),

@@ -5,6 +5,10 @@
     ViewData["Title"] = source?.Name ?? Ui.T("source.new");
     var ad = source is null || source.Kind == DirectoryKind.AdDs;
     var entra = source is null || source.Kind == DirectoryKind.Entra;
+    var abacus = source is null || source.Kind == DirectoryKind.Abacus;
+    var delinea = source is null || source.Kind == DirectoryKind.Delinea;
+    var kinds = new[] { (DirectoryKind.AdDs, "secondary", "source.kind.ad-hint"), (DirectoryKind.Entra, "azure", "source.kind.entra-hint"),
+        (DirectoryKind.Abacus, "orange", "source.kind.abacus-hint"), (DirectoryKind.Delinea, "purple", "source.kind.delinea-hint") };
 }
 @section Pretitle { <a asp-page="Integrations"><icon name="arrow-left" class="icon-sm" /> @Ui.T("integrations.title")</a> }
 @section Actions {
@@ -81,21 +85,17 @@
                     {
                         <div class="col-12">
                             <div class="form-label">@Ui.T("source.kind")</div>
-                            <div class="form-selectgroup form-selectgroup-boxes d-flex flex-column flex-md-row">
-                                <label class="form-selectgroup-item flex-fill">
-                                    <input type="radio" asp-for="Input.Kind" value="AdDs" class="form-selectgroup-input" />
-                                    <span class="form-selectgroup-label d-flex align-items-center gap-3 p-3">
-                                        <span class="avatar bg-secondary-lt"><icon name="server" /></span>
-                                        <span class="text-start"><span class="d-block fw-semibold text-body">@Ui.Enum(DirectoryKind.AdDs)</span><span class="d-block small text-secondary">@Ui.T("source.kind.ad-hint")</span></span>
-                                    </span>
-                                </label>
-                                <label class="form-selectgroup-item flex-fill">
-                                    <input type="radio" asp-for="Input.Kind" value="Entra" class="form-selectgroup-input" />
-                                    <span class="form-selectgroup-label d-flex align-items-center gap-3 p-3">
-                                        <span class="avatar bg-azure-lt"><icon name="cloud" /></span>
-                                        <span class="text-start"><span class="d-block fw-semibold text-body">@Ui.Enum(DirectoryKind.Entra)</span><span class="d-block small text-secondary">@Ui.T("source.kind.entra-hint")</span></span>
-                                    </span>
-                                </label>
+                            <div class="form-selectgroup form-selectgroup-boxes row g-2">
+                                @foreach (var (kind, tone, hint) in kinds)
+                                {
+                                    <label class="form-selectgroup-item col-md-6 m-0">
+                                        <input type="radio" asp-for="Input.Kind" value="@kind" class="form-selectgroup-input" />
+                                        <span class="form-selectgroup-label d-flex align-items-center gap-3 p-3 h-100">
+                                            <span class="avatar flex-shrink-0 bg-@(tone)-lt"><icon name="@SourceIcons.For(kind)" /></span>
+                                            <span class="text-start"><span class="d-block fw-semibold text-body">@Ui.Enum(kind)</span><span class="d-block small text-secondary">@Ui.T(hint)</span></span>
+                                        </span>
+                                    </label>
+                                }
                             </div>
                             <div class="form-hint">@Ui.T("source.kind-hint")</div>
                         </div>
@@ -167,6 +167,40 @@
                         </div>
                     </fieldset>
                 }
+                @if (abacus)
+                {
+                    <fieldset class="mb-4" data-kind="Abacus">
+                        <legend class="h4 d-flex align-items-center gap-2 mb-3"><icon name="database" class="text-secondary" /> @Ui.Enum(DirectoryKind.Abacus)</legend>
+                        <div class="row g-3">
+                            <div class="col-md-7">
+                                <label class="form-label" for="abacus-url">@Ui.T("source.app.url")</label>
+                                <input id="abacus-url" name="Input.BaseUrl" value="@Model.Input.BaseUrl" class="form-control" type="url" maxlength="2048" placeholder="https://abacus.example.org" />
+                            </div>
+                            <div class="col-md-5">
+                                <label class="form-label" for="abacus-client">@Ui.T("source.abacus.client")</label>
+                                <input id="abacus-client" name="Input.ClientId" value="@Model.Input.ClientId" class="form-control" maxlength="100" autocomplete="off" />
+                            </div>
+                            <div class="col-12"><div class="form-hint">@Ui.T("source.abacus.hint")</div></div>
+                        </div>
+                    </fieldset>
+                }
+                @if (delinea)
+                {
+                    <fieldset class="mb-4" data-kind="Delinea">
+                        <legend class="h4 d-flex align-items-center gap-2 mb-3"><icon name="key" class="text-secondary" /> @Ui.Enum(DirectoryKind.Delinea)</legend>
+                        <div class="row g-3">
+                            <div class="col-md-7">
+                                <label class="form-label" for="delinea-url">@Ui.T("source.app.url")</label>
+                                <input id="delinea-url" name="Input.BaseUrl" value="@Model.Input.BaseUrl" class="form-control" type="url" maxlength="2048" placeholder="https://vault.example.org/SecretServer" />
+                            </div>
+                            <div class="col-md-5">
+                                <label class="form-label" for="delinea-user">@Ui.T("source.delinea.user")</label>
+                                <input id="delinea-user" name="Input.BindName" value="@Model.Input.BindName" class="form-control" maxlength="1024" autocomplete="off" />
+                            </div>
+                            <div class="col-12"><div class="form-hint">@Ui.T("source.delinea.hint")</div></div>
+                        </div>
+                    </fieldset>
+                }
                 <fieldset>
                     <legend class="h4 d-flex align-items-center gap-2 mb-3"><icon name="key" class="text-secondary" /> @Ui.T("source.secret")</legend>
                     <input id="Input_Secret" name="Input.Secret" class="form-control" type="password" autocomplete="new-password" maxlength="8192" aria-label="@Ui.T("source.secret")"
@@ -209,6 +243,14 @@
                     @if (source is null || source.Kind == DirectoryKind.Entra)
                     {
                         <div data-kind="Entra"><partial name="_SetupGuide" model="DirectoryKind.Entra" /></div>
+                    }
+                    @if (abacus)
+                    {
+                        <div data-kind="Abacus"><partial name="_SetupGuide" model="DirectoryKind.Abacus" /></div>
+                    }
+                    @if (delinea)
+                    {
+                        <div data-kind="Delinea"><partial name="_SetupGuide" model="DirectoryKind.Delinea" /></div>
                     }
                 </div>
             </div>
