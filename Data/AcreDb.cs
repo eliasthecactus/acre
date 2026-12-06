@@ -1,3 +1,4 @@
+using Acre.Web;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
@@ -65,6 +66,8 @@ public sealed class AcreDb(DbContextOptions<AcreDb> options) : IdentityDbContext
         settings.Property(x => x.BrandRadius).HasMaxLength(16);
         settings.Property(x => x.SupportEmail).HasMaxLength(320);
         settings.Property(x => x.ChangeMailTimes).HasMaxLength(32).HasDefaultValue(ChangeMail.DefaultTimes);
+        settings.Property(x => x.AdminNetworks).HasMaxLength(NetworkList.MaxLength);
+        settings.Property(x => x.TrustedProxies).HasMaxLength(NetworkList.MaxLength);
         model.Entity<BrandAsset>().HasKey(x => x.Kind);
         model.Entity<BrandAsset>().Property(x => x.Kind).HasMaxLength(16);
         model.Entity<BrandAsset>().Property(x => x.ContentType).HasMaxLength(64);

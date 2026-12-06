@@ -18,6 +18,9 @@
 - The session cookie is `__Host-` prefixed, `Secure`, `HttpOnly` and `SameSite=Lax`. All forms carry anti-forgery
   tokens.
 - Setup is open only until the first administrator exists. Recovery requires shell access to the Docker host.
+- Optionally, the console, its sign-in and the setup answer only from allowed networks; elsewhere they return `404`.
+  Behind a reverse proxy, `X-Forwarded-For` counts only from trusted proxies. See
+  [Administration access](../operations/admin-access.md).
 
 ## Reviewer access
 
@@ -56,7 +59,8 @@ Every response carries:
 | `Cache-Control` | `no-store` (brand assets are cached by version) |
 
 - No inline scripts or styles; all assets, fonts and icons are served by Acre itself. No external CDNs.
-- Sign-in, setup and review pages are rate limited per IP address (18 and 90 requests per minute).
+- Sign-in, setup and review pages are rate limited per client address (18 and 90 requests per minute), behind
+  trusted proxies per browser.
 - Uploaded SVG logos are parsed and rejected if they contain scripts, event handlers, embedded HTML or external
   references, and are served with a sandboxing Content Security Policy.
 - CSV exports neutralize spreadsheet formulas.

@@ -59,6 +59,10 @@ public sealed class Settings
     public string ChangeMailTimes { get; set; } = ChangeMail.DefaultTimes;
     /// <summary>The last mail time whose change summaries were queued.</summary>
     public DateTimeOffset? ChangeMailSlotAt { get; set; }
+    /// <summary>Addresses and CIDR ranges allowed to reach the administration console, one per line; null allows all.</summary>
+    public string? AdminNetworks { get; set; }
+    /// <summary>Reverse proxies whose X-Forwarded-For header names the client, one address or range per line.</summary>
+    public string? TrustedProxies { get; set; }
 }
 
 public static class GroupDescription

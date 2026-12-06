@@ -802,6 +802,10 @@ namespace Acre.Data.Migrations
                     b.Property<int>("Id")
                         .HasColumnType("integer");
 
+                    b.Property<string>("AdminNetworks")
+                        .HasMaxLength(8000)
+                        .HasColumnType("character varying(8000)");
+
                     b.Property<string>("BaseUrl")
                         .IsRequired()
                         .HasColumnType("text");
@@ -907,6 +911,10 @@ namespace Acre.Data.Migrations
                     b.Property<string>("SupportEmail")
                         .HasMaxLength(320)
                         .HasColumnType("character varying(320)");
+
+                    b.Property<string>("TrustedProxies")
+                        .HasMaxLength(8000)
+                        .HasColumnType("character varying(8000)");
 
                     b.HasKey("Id");
 

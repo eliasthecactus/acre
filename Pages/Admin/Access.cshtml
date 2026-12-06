@@ -1,0 +1,64 @@
+@page
+@model Acre.Pages.Admin.AccessModel
+@{
+    ViewData["Title"] = Ui.T("nav.settings");
+}
+@section Subtitle { @Ui.T("settings.intro") }
+<div class="card">
+    <div class="row g-0">
+        <div class="col-12 col-md-3 border-end">
+            <div class="card-body">
+                <partial name="_SettingsNav" model="@("access")" />
+            </div>
+        </div>
+        <div class="col-12 col-md-9 d-flex flex-column">
+            <div class="card-body">
+                <h2 class="mb-1">@Ui.T("access.title")</h2>
+                <p class="text-secondary mb-0">@Ui.T("access.intro")</p>
+                @if (Model.Ignored)
+                {
+                    <div class="alert alert-warning mt-3 mb-0"><div class="alert-icon"><icon name="alert-triangle" /></div><div>@Ui.T("access.ignored")</div></div>
+                }
+            </div>
+            <div class="card-body border-top">
+                <h3 class="mb-2"><icon name="device-desktop" class="me-1 text-secondary" /> @Ui.T("access.seen")</h3>
+                <div class="datagrid">
+                    <div class="datagrid-item">
+                        <div class="datagrid-title">@Ui.T("access.client")</div>
+                        <div class="datagrid-content"><code id="access-client">@(Model.Client?.ToString() ?? "?")</code></div>
+                    </div>
+                    <div class="datagrid-item">
+                        <div class="datagrid-title">@Ui.T("access.connection")</div>
+                        <div class="datagrid-content">
+                            <code id="access-connection">@(Model.Connection?.ToString() ?? "?")</code>
+                            @if (Model.Forwarded)
+                            {
+                                <span class="badge bg-green-lt ms-1">@Ui.T("access.via-proxy")</span>
+                            }
+                        </div>
+                    </div>
+                </div>
+                @if (Model.UntrustedHeader)
+                {
+                    <div class="alert alert-info mt-3 mb-0"><div class="alert-icon"><icon name="info-circle" /></div><div>@Ui.T("access.untrusted-header", Model.Connection?.ToString() ?? "?")</div></div>
+                }
+            </div>
+            <form method="post" class="card-body border-top">
+                <div class="mb-3">
+                    <label asp-for="Input.TrustedProxies" class="form-label">@Ui.T("field.trusted-proxies")</label>
+                    <textarea asp-for="Input.TrustedProxies" class="form-control font-monospace" rows="3" maxlength="@Acre.Web.NetworkList.MaxLength"
+                              spellcheck="false" autocomplete="off" placeholder="172.20.0.10"></textarea>
+                    <div class="form-hint">@Ui.T("access.proxies-hint")</div>
+                </div>
+                <div class="mb-3">
+                    <label asp-for="Input.AdminNetworks" class="form-label">@Ui.T("field.admin-networks")</label>
+                    <textarea asp-for="Input.AdminNetworks" class="form-control font-monospace" rows="5" maxlength="@Acre.Web.NetworkList.MaxLength"
+                              spellcheck="false" autocomplete="off" placeholder="10.20.0.0/16&#10;2001:db8:1200::/48"></textarea>
+                    <div class="form-hint">@Ui.T("access.networks-hint")</div>
+                </div>
+                <p class="text-secondary">@Ui.T(Model.Restricted ? "access.restricted" : "access.open")</p>
+                <button type="submit" class="btn btn-primary"><icon name="check" class="me-1" /> @Ui.T("access.save")</button>
+            </form>
+        </div>
+    </div>
+</div>

@@ -84,6 +84,7 @@ nav:
   - For reviewers: reviewers.md
   - Operations:
       - Certificates and trust: operations/certificates.md
+      - Administration access and proxies: operations/admin-access.md
       - Monitoring: operations/monitoring.md
       - Backup and restore: operations/backup-restore.md
       - Upgrades and releases: operations/upgrades.md

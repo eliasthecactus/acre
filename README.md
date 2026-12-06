@@ -32,6 +32,8 @@ audit trail of everything that happened. **It never writes to a directory.**
 - **No accounts for reviewers.** Owners open a link, see the members and choose *Approve* or *Report an issue*.
 - **Audit, alerts and export.** Append-only audit log, alert digests, and an activity log you can filter, sort and
   export as CSV.
+- **Administration only from your networks.** Optional IP allowlist for the console, also behind a reverse proxy;
+  owners still open their links from anywhere.
 - **Test buttons everywhere.** Test directory connections and send test or sample emails before going live.
 - **Your branding.** Name, colour, logo, typeface and corners for the console, review pages and emails.
 - **English and Swiss German**, light and dark mode.
@@ -54,7 +56,7 @@ audit trail of everything that happened. **It never writes to a directory.**
 You need a Linux Docker host and a DNS name. Acre creates its HTTPS certificate itself.
 
 ```sh
-ACRE_IMAGE=ghcr.io/eliasthecactus/acre:1.1.1   # or build it: docker build --pull -t acre:local .
+ACRE_IMAGE=ghcr.io/eliasthecactus/acre:1.2.0   # or build it: docker build --pull -t acre:local .
 docker volume create acre-data
 ```
 

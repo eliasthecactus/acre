@@ -114,6 +114,8 @@ builder.Services.AddRateLimiter(x =>
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<TlsCertificateStore>();
 builder.Services.AddSingleton<TrustStore>();
+builder.Services.AddSingleton<NetworkAccess>();
+builder.Services.AddScoped<AccessSettings>();
 builder.Services.AddScoped<TrustService>();
 builder.Services.AddScoped<CertificateService>();
 // Every HTTPS handshake asks the store, so a certificate changed in the console applies without a restart.
@@ -174,6 +176,7 @@ await using (var scope = app.Services.CreateAsyncScope())
 {
     await scope.ServiceProvider.GetRequiredService<CertificateService>().InitializeAsync(CancellationToken.None);
     await scope.ServiceProvider.GetRequiredService<TrustService>().LoadAsync(CancellationToken.None);
+    await scope.ServiceProvider.GetRequiredService<AccessSettings>().LoadAsync(CancellationToken.None);
 }
 
 app.UseExceptionHandler("/Error");
@@ -188,6 +191,9 @@ app.Use(async (context, next) =>
     headers["Content-Security-Policy"] = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
     await next();
 });
+// Before rate limiting, so limits apply per browser behind a reverse proxy rather than to the proxy as a whole.
+var networkAccess = app.Services.GetRequiredService<NetworkAccess>();
+app.Use((context, next) => networkAccess.InvokeAsync(context, next));
 app.UseRouting();
 app.UseAcreCulture();
 app.UseRateLimiter();
