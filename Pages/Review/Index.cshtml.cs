@@ -2,6 +2,7 @@ using Acre.Data;
 using Acre.Infrastructure;
 using Acre.Localization;
 using Acre.Reviews;
+using Acre.Web;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
@@ -43,7 +44,7 @@ public sealed class IndexModel(ReviewService reviews, ReviewSession session, Ui 
         }
         try
         {
-            var result = await reviews.DecideAsync(credential, ReviewSession.Parse(Items), ReviewDecision.Approve, null, ct);
+            var result = await reviews.DecideAsync(credential, ReviewSession.Parse(Items), ReviewDecision.Approve, null, NetworkList.Text(HttpContext.Connection.RemoteIpAddress), ct);
             if (result is not { } outcome)
             {
                 Message = ui.T("review.msg.not-current");

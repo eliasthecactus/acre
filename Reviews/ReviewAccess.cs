@@ -138,7 +138,7 @@ public sealed partial class ReviewService
     /// that changed since, or that no longer belongs to this owner, is skipped and stays open.
     /// </summary>
     internal async Task<(int Recorded, int Skipped)?> DecideAsync(ReviewCredential credential, IReadOnlyCollection<(long ReviewId, int Version)> items,
-        ReviewDecision choice, string? comment, CancellationToken ct)
+        ReviewDecision choice, string? comment, string? clientIp, CancellationToken ct)
     {
         if (items.Count == 0)
             throw new UserError("review.err.none");
@@ -168,7 +168,7 @@ public sealed partial class ReviewService
                 ++skipped;
                 continue;
             }
-            await RecordAsync(review, choice, comment, actor, time.GetUtcNow(), ct);
+            await RecordAsync(review, choice, comment, actor, clientIp, time.GetUtcNow(), ct);
             ++recorded;
         }
         await ClosePacketIfDoneAsync(packet.Id, ct);

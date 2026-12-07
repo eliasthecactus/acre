@@ -158,7 +158,11 @@
                             <icon name="@(decision.Choice == ReviewDecision.Approve ? "circle-check" : "flag")" />
                         </span>
                         <div class="flex-fill">
-                            <div>@Ui.T(decision.Late ? "review.decided-late" : "review.decided", Ui.Enum(decision.Choice), decision.Actor, decision.At)</div>
+                            <div>@Ui.T(decision.Late ? "review.decided-late" : "review.decided", Ui.Enum(decision.Choice), Model.DecidedBy ?? decision.Actor, decision.At)</div>
+                            @if (decision.ClientIp is { } clientIp)
+                            {
+                                <div class="small text-secondary">@Ui.T("review.decided-ip", clientIp)</div>
+                            }
                             <a class="small" asp-route-version="@decision.Version">@Ui.T("review.snapshot-version", decision.Version)</a>
                             @if (decision.Comment is { } comment)
                             {

@@ -63,6 +63,9 @@ public static class NetworkList
         address.AddressFamily == AddressFamily.InterNetworkV6 && address.ScopeId != 0 ? new IPAddress(address.GetAddressBytes()) :
         address;
 
+    /// <summary>The client address of a request as text, for the record of who decided what; null when unknown.</summary>
+    public static string? Text(IPAddress? address) => address is null ? null : Plain(address).ToString();
+
     private static IPNetwork ParseEntry(string entry)
     {
         var parts = entry.Split('/');

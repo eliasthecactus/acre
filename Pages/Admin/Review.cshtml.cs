@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using Acre.Data;
 using Acre.Infrastructure;
 using Acre.Reviews;
+using Acre.Web;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -20,6 +21,8 @@ public sealed class ReviewModel(AcreDb db, ReviewService reviews) : AdminPage
     public string GroupName { get; private set; } = "";
     public string SourceName { get; private set; } = "";
     public Decision? Decision { get; private set; }
+    /// <summary>Who decided, readable: the owner's name and address or the administrator's sign-in.</summary>
+    public string? DecidedBy { get; private set; }
     public SnapshotData? Membership { get; private set; }
     public SnapshotVersion[] Versions { get; private set; } = [];
     public Delivery[] Mail { get; private set; } = [];
@@ -58,7 +61,7 @@ public sealed class ReviewModel(AcreDb db, ReviewService reviews) : AdminPage
             return await ShowAsync(id, ct);
         try
         {
-            var (recorded, _) = await reviews.DecideAsAdminAsync([(id, DecisionVersion)], Choice!.Value, Comment, Actor, ct);
+            var (recorded, _) = await reviews.DecideAsAdminAsync([(id, DecisionVersion)], Choice!.Value, Comment, Actor, NetworkList.Text(HttpContext.Connection.RemoteIpAddress), ct);
             if (recorded == 0)
                 throw new UserError("err.decision-stale");
         }
@@ -108,6 +111,8 @@ public sealed class ReviewModel(AcreDb db, ReviewService reviews) : AdminPage
         GroupName = detail.Group;
         SourceName = detail.Source;
         Decision = await db.Decisions.AsNoTracking().SingleOrDefaultAsync(d => d.ReviewId == id, ct);
+        if (Decision is { } decided)
+            DecidedBy = await DeciderAsync(decided.Actor, ct);
         Description = await db.GroupSettings.AsNoTracking().Where(g => g.GroupId == Review.GroupId).Select(g => g.Description).SingleOrDefaultAsync(ct);
         if (Review.ChangesFrom is { } changesFrom)
             Changes = await reviews.ReviewChangesAsync(id, changesFrom, PortalChange.Limit, ct);
@@ -135,4 +140,16 @@ public sealed class ReviewModel(AcreDb db, ReviewService reviews) : AdminPage
 
     public sealed record SnapshotVersion(int Number, DateTimeOffset CapturedAt);
     public sealed record Delivery(JobKind Kind, JobState State, int Attempts, string? LastError, DateTimeOffset? AcceptedAt);
+
+    private async Task<string> DeciderAsync(string actor, CancellationToken ct)
+    {
+        const string owner = "directory-user:";
+        if (actor.StartsWith(owner, StringComparison.Ordinal) && long.TryParse(actor[owner.Length..], out var ownerId))
+        {
+            var person = await db.Objects.AsNoTracking().Where(o => o.Id == ownerId).Select(o => new { o.Name, o.Address }).SingleOrDefaultAsync(ct);
+            if (person is not null)
+                return person.Address is { Length: > 0 } address && address != person.Name ? $"{person.Name} <{address}>" : person.Name;
+        }
+        return await db.Users.AsNoTracking().Where(u => u.Id == actor).Select(u => u.Email).SingleOrDefaultAsync(ct) ?? actor;
+    }
 }

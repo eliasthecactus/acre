@@ -356,6 +356,8 @@ public sealed class Decision
     public string Actor { get; set; } = "";
     public DateTimeOffset At { get; set; }
     public bool Late { get; set; }
+    /// <summary>The address the decision came from, as the app saw it behind trusted proxies.</summary>
+    public string? ClientIp { get; set; }
 }
 
 public sealed class Invitation

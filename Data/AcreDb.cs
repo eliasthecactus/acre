@@ -158,6 +158,7 @@ public sealed class AcreDb(DbContextOptions<AcreDb> options) : IdentityDbContext
         snapshots.Property(x => x.DataJson).HasColumnType("jsonb");
         var decisions = model.Entity<Decision>();
         decisions.HasKey(x => x.ReviewId);
+        decisions.Property(x => x.ClientIp).HasMaxLength(64);
         decisions.HasOne<Snapshot>().WithMany().HasForeignKey(x => new { x.ReviewId, x.Version }).OnDelete(DeleteBehavior.Cascade);
         var invitations = model.Entity<Invitation>();
         invitations.HasOne<Snapshot>().WithMany().HasForeignKey(x => new { x.ReviewId, x.Version }).OnDelete(DeleteBehavior.Cascade);

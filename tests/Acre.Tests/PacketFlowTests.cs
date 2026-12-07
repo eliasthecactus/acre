@@ -140,14 +140,16 @@ public sealed class PacketFlowTests : IAsyncLifetime
             Assert.Equal(6, view.Items.Length);
             var items = view.Items.Select(i => (i.ReviewId, i.Version)).ToList();
             items[0] = (items[0].ReviewId, items[0].Version + 1);
-            var first = await reviews.DecideAsync(credential, items.Take(5).ToArray(), ReviewDecision.Approve, null, default);
+            var first = await reviews.DecideAsync(credential, items.Take(5).ToArray(), ReviewDecision.Approve, null, "203.0.113.7", default);
             Assert.Equal((4, 1), first);
             var rest = view.Items.Where(i => i.ReviewId == items[0].ReviewId || i.ReviewId == items[5].ReviewId).Select(i => (i.ReviewId, i.Version)).ToArray();
-            Assert.Equal((2, 0), await reviews.DecideAsync(credential, rest, ReviewDecision.Issue, "Remove the intern.", default));
+            Assert.Equal((2, 0), await reviews.DecideAsync(credential, rest, ReviewDecision.Issue, "Remove the intern.", null, default));
             Assert.Equal(PortalStatus.Done, (await reviews.PortalAsync(credential, default)).Status);
         });
         // Each decided item remembers when it was last reviewed.
         Assert.Equal(6, await CountAsync(db => db.GroupSettings.CountAsync(g => g.LastReviewedAt == clock.GetUtcNow())));
+        // Each decision keeps the address it came from.
+        Assert.Equal(4, await CountAsync(db => db.Decisions.CountAsync(d => d.ClientIp == "203.0.113.7")));
 
         // Only owner B is still waiting: one reminder, never a second one.
         clock.Advance(TimeSpan.FromDays(5));
@@ -166,7 +168,7 @@ public sealed class PacketFlowTests : IAsyncLifetime
             .OrderBy(r => r.Id).Take(50).Select(r => new { r.Id, r.Version }).ToArrayAsync());
         await WithReviewsAsync(async reviews =>
             Assert.Equal((50, 0), await reviews.DecideAsAdminAsync(fallbackItems.Select(r => (r.Id, r.Version)).ToArray(),
-                ReviewDecision.Approve, null, "admin:test", default)));
+                ReviewDecision.Approve, null, "admin:test", null, default)));
         Assert.Equal(6, transport.Sent.Count);
 
         // The administrator can also decide owner B's reviews, and cancels everything else; nothing is mailed.
@@ -174,7 +176,8 @@ public sealed class PacketFlowTests : IAsyncLifetime
             .OrderBy(r => r.Id).Select(r => new { r.Id, r.Version }).ToArrayAsync());
         await WithReviewsAsync(async reviews =>
             Assert.Equal((1, 0), await reviews.DecideAsAdminAsync([(ownerB[0].Id, ownerB[0].Version)], ReviewDecision.Issue,
-                "Wrong members.", "admin:test", default)));
+                "Wrong members.", "admin:test", "2001:db8::5", default)));
+        Assert.Equal("2001:db8::5", await CountAsync(db => db.Decisions.Where(d => d.ReviewId == ownerB[0].Id).Select(d => d.ClientIp).SingleAsync()));
         var active = await CountAsync(db => db.Reviews.Where(r => r.State == ReviewState.Open || r.State == ReviewState.Blocked)
             .Select(r => r.Id).ToArrayAsync());
         await WithReviewsAsync(async reviews =>
@@ -220,7 +223,7 @@ public sealed class PacketFlowTests : IAsyncLifetime
         var ownerReview = await CountAsync(db => db.Reviews.Where(r => r.RoutedEmail == "a@example.test").OrderBy(r => r.Id)
             .Select(r => new { r.Id, r.Version }).FirstAsync());
         await WithReviewsAsync(async reviews => Assert.Equal((0, 1),
-            await reviews.DecideAsAdminAsync([(ownerReview.Id, ownerReview.Version)], ReviewDecision.Approve, null, "admin:test", default)));
+            await reviews.DecideAsAdminAsync([(ownerReview.Id, ownerReview.Version)], ReviewDecision.Approve, null, "admin:test", null, default)));
 
         // After the grace period the owners' reviews wait as blocked; they keep their packet and the alert stays single.
         clock.Advance(TimeSpan.FromHours(25));

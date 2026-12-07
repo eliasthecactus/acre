@@ -396,6 +396,7 @@
   "review.reissue-hint": "Erneut senden prüft die Zustellung und schickt der empfangenden Person eine Mail mit neuem Link für alle Prüfobjekte ihres Pakets. Beim Verschieben an das Fallback-Postfach wird das Prüfobjekt mit der nächsten Zusammenfassung angekündigt, höchstens einmal pro Tag.",
   "review.decided": "{0} von {1} am {2}",
   "review.decided-late": "{0} von {1} am {2} (nach Ablauf der Frist)",
+  "review.decided-ip": "IP-Adresse: {0}",
   "review.snapshot-version": "Snapshot {0:N0}",
   "review.resolution": "Lösung",
   "review.request-new": "Neue Überprüfung anfordern",

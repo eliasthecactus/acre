@@ -172,6 +172,10 @@ namespace Acre.Data.Migrations
                     b.Property<int>("Choice")
                         .HasColumnType("integer");
 
+                    b.Property<string>("ClientIp")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
                     b.Property<string>("Comment")
                         .HasColumnType("text");
 

@@ -44,6 +44,8 @@
 - Graph private keys and mounted HTTPS files stay in the read-only input directory on the host and are staged to a
   private tmpfs. They are never stored in the database.
 - The audit log is append-only: the database rejects updates to audit rows.
+- Each decision stores the client IP address it came from, as evidence of who decided. It is deleted with the review
+  after the retention period.
 - Closed reviews, snapshots and audit events are deleted after the retention period.
 
 ## HTTP hardening

@@ -1,6 +1,7 @@
 using Acre.Data;
 using Acre.Infrastructure;
 using Acre.Reviews;
+using Acre.Web;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -44,7 +45,7 @@ public sealed class ReviewsModel(AcreDb db, ReviewService reviewService) : Admin
                     "issue" => ReviewDecision.Issue,
                     _ => throw new UserError("review.err.choice")
                 };
-                var (recorded, skipped) = await reviewService.DecideAsAdminAsync(selected, decision, comment, Actor, ct);
+                var (recorded, skipped) = await reviewService.DecideAsAdminAsync(selected, decision, comment, Actor, NetworkList.Text(HttpContext.Connection.RemoteIpAddress), ct);
                 var key = decision == ReviewDecision.Approve ? "notice.bulk-approved" : "notice.bulk-issue";
                 if (skipped > 0)
                     Warn(key + "-skipped", recorded, skipped);

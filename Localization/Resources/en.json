@@ -396,6 +396,7 @@
   "review.reissue-hint": "Sending again checks the routing and mails the recipient one message with a new link for all review items of their packet. Moving to the fallback mailbox announces the review item with the next summary, at most once a day.",
   "review.decided": "{0} by {1} at {2}",
   "review.decided-late": "{0} by {1} at {2} (after the deadline)",
+  "review.decided-ip": "IP address: {0}",
   "review.snapshot-version": "Snapshot {0:N0}",
   "review.resolution": "Resolution",
   "review.request-new": "Request a fresh review",

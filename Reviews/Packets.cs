@@ -157,13 +157,14 @@ public sealed partial class ReviewService
     }
 
     /// <summary>Records a decision and closes the review. Call with the write lock held, after reconciling it.</summary>
-    private async Task RecordAsync(Review review, ReviewDecision choice, string? comment, string actor, DateTimeOffset now, CancellationToken ct)
+    private async Task RecordAsync(Review review, ReviewDecision choice, string? comment, string actor, string? clientIp, DateTimeOffset now, CancellationToken ct)
     {
         var issue = choice == ReviewDecision.Issue;
         db.Decisions.Add(new Decision
         {
             ReviewId = review.Id, Version = review.Version, Choice = choice, Actor = actor, At = now,
-            Comment = string.IsNullOrWhiteSpace(comment) ? null : comment.Trim(), Late = review.Deadline is { } deadline && now >= deadline
+            Comment = string.IsNullOrWhiteSpace(comment) ? null : comment.Trim(), Late = review.Deadline is { } deadline && now >= deadline,
+            ClientIp = clientIp
         });
         var setting = await db.GroupSettings.FindAsync([review.GroupId], ct);
         if (setting is null)
@@ -179,7 +180,7 @@ public sealed partial class ReviewService
     /// administrator saw; a review that changed since is skipped. Returns how many were recorded and skipped.
     /// </summary>
     public async Task<(int Recorded, int Skipped)> DecideAsAdminAsync(IReadOnlyCollection<(long ReviewId, int Version)> items,
-        ReviewDecision choice, string? comment, string actor, CancellationToken ct)
+        ReviewDecision choice, string? comment, string actor, string? clientIp, CancellationToken ct)
     {
         if (items.Count == 0)
             throw new UserError("err.bulk-none");
@@ -207,7 +208,7 @@ public sealed partial class ReviewService
             }
             if (review.PacketId is { } packetId)
                 packets.Add(packetId);
-            await RecordAsync(review, choice, comment, actor, time.GetUtcNow(), ct);
+            await RecordAsync(review, choice, comment, actor, clientIp, time.GetUtcNow(), ct);
             ++recorded;
         }
         foreach (var packetId in packets)

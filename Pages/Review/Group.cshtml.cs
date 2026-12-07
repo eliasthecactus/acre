@@ -2,6 +2,7 @@ using Acre.Data;
 using Acre.Infrastructure;
 using Acre.Localization;
 using Acre.Reviews;
+using Acre.Web;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
@@ -35,7 +36,7 @@ public sealed class GroupModel(ReviewService reviews, ReviewSession session, Ui 
             return await ShowAsync(id, ct);
         try
         {
-            var result = await reviews.DecideAsync(credential, [(id, Version)], Choice!.Value, Comment, ct);
+            var result = await reviews.DecideAsync(credential, [(id, Version)], Choice!.Value, Comment, NetworkList.Text(HttpContext.Connection.RemoteIpAddress), ct);
             if (result is not { } outcome)
                 return LocalRedirect(ReviewSession.CleanPath);
             return LocalRedirect($"{ReviewSession.CleanPath}?saved={outcome.Recorded}&skipped={outcome.Skipped}");

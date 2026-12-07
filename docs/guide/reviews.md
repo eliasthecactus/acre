@@ -66,7 +66,10 @@ The page of a review shows:
 
 - **Status**: when it was opened, its scheduled occurrence (or *Manual review*), the deadline, where it was routed and
   why, its packet and when it was announced by mail.
-- **Decision**: who decided, when, whether it was after the deadline, and the comment.
+- **Decision**: who decided, when, from which IP address, whether it was after the deadline, and the comment. Behind a
+  reverse proxy the address is the browser's only if the proxy is listed under
+  [trusted proxies](../operations/admin-access.md); otherwise it is the proxy's. Decisions from releases before 1.8.0
+  have no address.
 - **Membership snapshots**: every snapshot version with direct and effective members. A new version is taken when the
   membership changes while the review is open; the owner sees it on the review page and gets it in the next follow-up.
 - **Recent delivery jobs**: the invitation, follow-up and reminder emails of its packet, their state, attempts and
