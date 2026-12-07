@@ -19,10 +19,10 @@ public class MailTests
     public void Owner_mail_lists_every_group_once_in_German()
     {
         var mail = Templates.Packet(Owner(), Cultures.Formatting("de", Zurich));
-        Assert.Equal("Zugriffsüberprüfung: 2 Prüfobjekt(e) zu prüfen", mail.Subject);
+        Assert.Equal("Zugriffsprüfung: Bitte prüfen Sie 2 Prüfobjekte", mail.Subject);
         Assert.Contains("- Finance (corp.example)", mail.Body);
         Assert.Contains("- HR (corp.example)", mail.Body);
-        Assert.Contains("innert 7 Tag(en)", mail.Body);
+        Assert.Contains("innert 7 Tagen ab.", mail.Body);
         Assert.Contains("https://acre.example/Review?token=abc", mail.Body);
     }
 
@@ -35,15 +35,15 @@ public class MailTests
         var mail = Templates.Packet(content, Cultures.Formatting("de", Zurich));
         Assert.Contains("Group 25", mail.Body);
         Assert.DoesNotContain("Group 26", mail.Body);
-        Assert.Contains("und 1'175 weitere.", mail.Body);
+        Assert.Contains("und 1'175 weitere", mail.Body);
     }
 
     [Fact]
     public void Follow_up_names_the_new_groups_and_the_total()
     {
         var mail = Templates.Packet(Owner(PacketMailKind.Update), Cultures.Formatting("en", Zurich));
-        Assert.Equal("Access review: 2 more review item(s) to check", mail.Subject);
-        Assert.Contains("3 review item(s) are open in total", mail.Body);
+        Assert.Equal("Access review: 2 more review items for you", mail.Subject);
+        Assert.Contains("3 review items are now open in total", mail.Body);
     }
 
     [Fact]
@@ -62,9 +62,9 @@ public class MailTests
             [new PacketMailReason(new Msg("route.unowned").Encode(), 2990), new PacketMailReason(new Msg("route.disabled").Encode(), 10)],
             "https://acre.example");
         var mail = Templates.Packet(content, Cultures.Formatting("de", Zurich));
-        Assert.Equal("Acre: 3'000 Prüfobjekt(e) ohne erreichbare verantwortliche Person", mail.Subject);
+        Assert.Equal("Acre: 3'000 Prüfobjekte ohne erreichbare verantwortliche Person", mail.Subject);
         Assert.Contains("- Keine verantwortliche Person zugewiesen: 2'990", mail.Body);
-        Assert.Contains("- Verantwortliche Person deaktiviert: 10", mail.Body);
+        Assert.Contains("- Konto der verantwortlichen Person deaktiviert: 10", mail.Body);
         Assert.Contains("https://acre.example/Admin/Groups?unowned=true", mail.Body);
         Assert.Contains("https://acre.example/Admin/Reviews?status=fallback", mail.Body);
         Assert.DoesNotContain("token=", mail.Body);
@@ -203,6 +203,18 @@ public class BrandedMailTests
         var plainNone = none with { Template = MailDesign.Plain };
         Assert.DoesNotContain("Max", Templates.Packet(For(new MailRecipient("Max", "Muster", "Max Muster")), de, none).Body);
         Assert.DoesNotContain("Max", Templates.Packet(For(new MailRecipient("Max", "Muster", "Max Muster")), de, plainNone).Html);
+    }
+
+    [Fact]
+    public void A_single_review_item_reads_in_the_singular()
+    {
+        var de = Templates.Packet(Invitation, Cultures.Formatting("de", TimeZoneInfo.Utc));
+        Assert.Equal("Zugriffsprüfung: Bitte prüfen Sie ein Prüfobjekt", de.Subject);
+        Assert.Contains("Sie sind für das folgende Prüfobjekt verantwortlich", de.Body);
+        var en = Templates.Packet(Invitation with { Kind = PacketMailKind.Reminder, Link = null }, Cultures.Formatting("en", TimeZoneInfo.Utc));
+        Assert.Equal("Reminder: one review item is still open", en.Subject);
+        Assert.DoesNotContain("(s)", en.Body);
+        Assert.DoesNotContain("(e)", de.Body);
     }
 
     [Fact]

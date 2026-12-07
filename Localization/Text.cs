@@ -87,6 +87,14 @@ public sealed class Text
         catch (FormatException) { return template; }
     }
 
+    /// <summary>Formats a text that depends on a count: "key.one" when the count is 1 and the language has that form.</summary>
+    public string Count(Formatting formatting, string key, long count, params object?[] args)
+    {
+        var one = key + ".one";
+        var useOne = count == 1 && tables.TryGetValue(formatting.Language, out var table) && table.ContainsKey(one);
+        return Format(formatting, useOne ? one : key, args);
+    }
+
     public string Render(Formatting formatting, Msg message) => Format(formatting, message.Key, [.. message.Args]);
 
     /// <summary>Renders a stored value: an encoded <see cref="Msg"/> is localized, anything else is shown as written.</summary>

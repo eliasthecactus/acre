@@ -81,8 +81,8 @@ public sealed class MailTemplates(Text text)
             PacketMailKind.Reminder => ("mail.packet.reminder-subject", "mail.packet.reminder-intro"),
             _ => ("mail.packet.subject", "mail.packet.intro")
         };
-        var subject = Truncate(text.Format(f, subjectKey, mail.Count, brand.Name));
-        var intro = text.Format(f, introKey, mail.Count, mail.Open);
+        var subject = Truncate(text.Count(f, subjectKey, mail.Count, mail.Count, brand.Name));
+        var intro = text.Count(f, introKey, introKey == "mail.packet.update-intro" ? mail.Open : mail.Count, mail.Count, mail.Open);
         var privacy = text.Format(f, "mail.review.privacy", brand.Name);
         var greeting = Greeting(brand, f, mail.Recipient);
         var lines = Opening(greeting, intro);
@@ -99,7 +99,7 @@ public sealed class MailTemplates(Text text)
 
         var window = mail.Deadline is { } deadline
             ? text.Format(f, "mail.review.deadline", deadline)
-            : text.Format(f, "mail.packet.window", mail.ResponseDays);
+            : text.Count(f, "mail.packet.window", mail.ResponseDays, mail.ResponseDays);
         lines.Add(window);
         html.Paragraph(window);
         var how = text.Format(f, "mail.packet.how");
@@ -127,8 +127,8 @@ public sealed class MailTemplates(Text text)
 
     private MailMessageText Fallback(PacketMailContent mail, Formatting f, MailBrand brand)
     {
-        var subject = Truncate(text.Format(f, "mail.fallback.subject", mail.Open, brand.Name));
-        var intro = text.Format(f, mail.Kind == PacketMailKind.Update ? "mail.fallback.update-intro" : "mail.fallback.intro", mail.Open, mail.Count);
+        var subject = Truncate(text.Count(f, "mail.fallback.subject", mail.Open, mail.Open, brand.Name));
+        var intro = text.Count(f, mail.Kind == PacketMailKind.Update ? "mail.fallback.update-intro" : "mail.fallback.intro", mail.Open, mail.Open, mail.Count);
         var greeting = Greeting(brand, f, null);
         var lines = Opening(greeting, intro);
         var html = Html(brand, f, greeting);
@@ -175,7 +175,7 @@ public sealed class MailTemplates(Text text)
     public MailMessageText Digest(IReadOnlyList<Alert> alerts, string baseUrl, Formatting f, MailBrand? brand = null)
     {
         brand ??= MailBrand.Default;
-        var intro = text.Format(f, "mail.digest.intro", alerts.Count, brand.Name);
+        var intro = text.Count(f, "mail.digest.intro", alerts.Count, alerts.Count, brand.Name);
         var greeting = Greeting(brand, f, null);
         var lines = Opening(greeting, intro);
         var html = Html(brand, f, greeting);
@@ -212,7 +212,7 @@ public sealed class MailTemplates(Text text)
         MailRecipient? recipient = null)
     {
         brand ??= MailBrand.Default;
-        var subject = Truncate(text.Format(f, fallback ? "mail.changes.fallback-subject" : "mail.changes.subject", groups.Count, brand.Name));
+        var subject = Truncate(text.Count(f, fallback ? "mail.changes.fallback-subject" : "mail.changes.subject", groups.Count, groups.Count, brand.Name));
         var intro = text.Format(f, fallback ? "mail.changes.fallback-intro" : "mail.changes.intro", groups.Count, total);
         var greeting = Greeting(brand, f, fallback ? null : recipient);
         var lines = Opening(greeting, intro);

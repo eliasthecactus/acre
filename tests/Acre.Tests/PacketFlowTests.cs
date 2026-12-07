@@ -128,7 +128,7 @@ public sealed class PacketFlowTests : IAsyncLifetime
         var followUp = transport.To(Fallback).Last();
         Assert.Equal(5, transport.Sent.Count);
         Assert.Contains("290", followUp.Message.Subject);
-        Assert.Contains("2 more review item(s)", followUp.Message.Body, StringComparison.Ordinal);
+        Assert.Contains("2 more reviews came to this mailbox", followUp.Message.Body, StringComparison.Ordinal);
 
         // Owner A decides through the portal: a stale version is skipped, the rest is recorded and the packet closes.
         var token = Regex.Match(transport.To("a@example.test").Single().Message.Body, @"token=([A-Za-z0-9_\-]{43})").Groups[1].Value;
@@ -547,7 +547,7 @@ public sealed class PacketFlowTests : IAsyncLifetime
         await PlanAsync();
         await DeliverAsync();
         Assert.Single(transport.Sent);
-        Assert.Contains("2 more review item(s)", transport.Sent[0].Message.Body, StringComparison.Ordinal);
+        Assert.Contains("2 more reviews came to this mailbox", transport.Sent[0].Message.Body, StringComparison.Ordinal);
     }
 
     private static ScheduleRule Rule() => new(Recurrence.Monthly, new DateOnly(2026, 11, 1), new TimeOnly(9, 0), "UTC", 1, 1, 7, 5);
