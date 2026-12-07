@@ -319,6 +319,11 @@ internal sealed class EntraConnector(IHttpClientFactory clients, SecretBox secre
         { throw new DirectoryFailure("graph.invalid-response"); }
     }
 
+    /// <summary>How often a request that timed out, lost its connection or met a Graph gateway error is tried again.</summary>
+    internal const int TransientRetries = 2;
+    /// <summary>The pause before the first retry; the second waits twice as long.</summary>
+    internal static readonly TimeSpan TransientPause = TimeSpan.FromSeconds(3);
+
     private sealed class GraphSession(HttpClient client, Func<CancellationToken, Task<string>> token, Guid tenant, TimeProvider clock, GraphThrottle throttle)
     {
         public async IAsyncEnumerable<JsonElement> ListAsync(string path,
@@ -347,13 +352,32 @@ internal sealed class EntraConnector(IHttpClientFactory clients, SecretBox secre
 
         private async Task<JsonDocument?> ReadPageAsync(Uri uri, CancellationToken ct, bool allowMissing)
         {
+            var transient = 0;
             for (var attempt = 0; ; attempt++)
             {
                 await throttle.WaitAsync(tenant, ct);
                 using var request = new HttpRequestMessage(HttpMethod.Get, uri);
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await token(ct));
-                using var response = await SendAsync(client, request, ct);
+                HttpResponseMessage sent;
+                try { sent = await client.SendAsync(request, ct); }
+                catch (Exception error) when (error is HttpRequestException || error is OperationCanceledException && !ct.IsCancellationRequested)
+                {
+                    // A slow page or a dropped connection is usually gone on the next try; one of them must not fail the sync.
+                    if (transient++ < TransientRetries)
+                    {
+                        await Task.Delay(TransientPause * transient, clock, ct);
+                        continue;
+                    }
+                    throw new DirectoryFailure(error is HttpRequestException ? "graph.unreachable" : "graph.timeout");
+                }
+                using var response = sent;
                 if (response.IsSuccessStatusCode) return await ReadJsonAsync(response, ct);
+                if (response.StatusCode is HttpStatusCode.InternalServerError or HttpStatusCode.BadGateway or HttpStatusCode.GatewayTimeout &&
+                    transient++ < TransientRetries)
+                {
+                    await Task.Delay(TransientPause * transient, clock, ct);
+                    continue;
+                }
                 if (response.StatusCode is HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable)
                 {
                     var now = clock.GetUtcNow();

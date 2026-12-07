@@ -339,7 +339,13 @@ public sealed class DirectoryService
             {
                 var error = failure ?? new Msg("dir.inventory-incomplete");
                 source.LastError = run.Error = error.Encode();
-                await alerts.SetAsync(key + ":sync", new Msg("alert.source-sync", source.Name, error), link, ct);
+                // One failed run between good ones (a slow Graph page, a restarting server) is shown on the source and
+                // in the sync history; it becomes an alert when the run before failed too, or the source never synced.
+                var previous = await db.SyncRuns.AsNoTracking()
+                    .Where(r => r.SourceId == source.Id && r.Id != run.Id && r.CompletedAt != null)
+                    .OrderByDescending(r => r.Id).Select(r => (bool?)r.InventoryComplete).FirstOrDefaultAsync(ct);
+                if (previous != true || source.LastSuccessAt is null)
+                    await alerts.SetAsync(key + ":sync", new Msg("alert.source-sync", source.Name, error), link, ct);
             }
             else
             {

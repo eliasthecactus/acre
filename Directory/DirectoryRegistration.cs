@@ -13,7 +13,8 @@ public static class DirectoryRegistration
     {
         services.AddHttpClient(EntraConnector.HttpClientName, client =>
         {
-            client.Timeout = TimeSpan.FromSeconds(20);
+            // Large member pages can take Graph well over 20 seconds; a request that still times out is retried.
+            client.Timeout = TimeSpan.FromSeconds(60);
             client.MaxResponseContentBufferSize = 16 * 1024 * 1024;
         }).ConfigurePrimaryHttpMessageHandler(sp =>
         {

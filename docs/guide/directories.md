@@ -48,6 +48,11 @@ tenant, client, certificate or secret requires a new test.
 is staged: a run that fails or is interrupted does not replace the last good inventory. The history of all runs is
 under **Activity → Directory sync**.
 
+A single failed run between good ones, for example a Microsoft Graph page that took too long, is shown on the source
+card and in the history but raises no alert: the next run usually succeeds. Acre raises an alert when two runs in a
+row fail, or when a source that never synchronized fails. A Graph request that times out (after 60 seconds), loses its
+connection or meets a gateway error is tried twice more before it fails the run.
+
 ## Coverage and incomplete membership
 
 Acre never treats "could not read" as "empty". A group whose members cannot be read completely is marked

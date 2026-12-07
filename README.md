@@ -59,7 +59,7 @@ audit trail of everything that happened. **It never writes to a directory.**
 You need a Linux Docker host and a DNS name. Acre creates its HTTPS certificate itself.
 
 ```sh
-ACRE_IMAGE=ghcr.io/eliasthecactus/acre:1.4.0   # or build it: docker build --pull -t acre:local .
+ACRE_IMAGE=ghcr.io/eliasthecactus/acre:1.4.1   # or build it: docker build --pull -t acre:local .
 docker volume create acre-data
 ```
 

@@ -100,6 +100,40 @@ public sealed class OrganizationTests : IAsyncLifetime
     }
 
     [DatabaseFact]
+    public async Task A_single_failed_sync_between_good_ones_raises_no_alert()
+    {
+        var source = await SeedSourceAsync();
+        var key = $"directory:{source}:sync";
+        async Task<bool> AlertOpenAsync() => await CountAsync(db => db.Alerts.CountAsync(a => a.Key == key && a.ClearedAt == null)) > 0;
+
+        directory.Next = Inventory(("g1", ["u1"]));
+        await SyncAsync(source);
+
+        // One slow Graph page: shown on the source, no alert.
+        directory.Failure = new DirectoryFailure("graph.timeout");
+        clock.Advance(TimeSpan.FromMinutes(20));
+        await SyncAsync(source);
+        Assert.False(await AlertOpenAsync());
+        Assert.Equal(1, await CountAsync(db => db.Sources.CountAsync(s => s.Id == source && s.LastError != null)));
+
+        // The second failure in a row is an alert; the next good run clears it.
+        clock.Advance(TimeSpan.FromMinutes(20));
+        await SyncAsync(source);
+        Assert.True(await AlertOpenAsync());
+        directory.Failure = null;
+        clock.Advance(TimeSpan.FromMinutes(20));
+        await SyncAsync(source);
+        Assert.False(await AlertOpenAsync());
+
+        // A source that never synchronized alerts at once.
+        var fresh = await SeedSourceAsync("fresh");
+        directory.Failure = new DirectoryFailure("graph.timeout");
+        await SyncAsync(fresh);
+        Assert.Equal(1, await CountAsync(db => db.Alerts.CountAsync(a => a.Key == $"directory:{fresh}:sync" && a.ClearedAt == null)));
+        directory.Failure = null;
+    }
+
+    [DatabaseFact]
     public async Task Syncs_record_membership_changes_after_the_baseline()
     {
         var source = await SeedSourceAsync();
@@ -270,12 +304,12 @@ public sealed class OrganizationTests : IAsyncLifetime
         Assert.Equal(2, await db.Audit.CountAsync(a => a.Action.StartsWith("group.description.")));
     }
 
-    private async Task<long> SeedSourceAsync()
+    private async Task<long> SeedSourceAsync(string name = "corp")
     {
         long id = 0;
         await WithDbAsync(async db =>
         {
-            var source = new DirectorySource { Kind = DirectoryKind.AdDs, Name = "corp", Host = "dc.test", Enabled = true, ConnectionTestedAt = Start };
+            var source = new DirectorySource { Kind = DirectoryKind.AdDs, Name = name, Host = "dc.test", Enabled = true, ConnectionTestedAt = Start };
             db.Sources.Add(source);
             await db.SaveChangesAsync();
             id = source.Id;
@@ -338,7 +372,9 @@ public sealed class OrganizationTests : IAsyncLifetime
         public DirectoryInventory Next { get; set; } = new();
         public DirectoryKind Kind => DirectoryKind.AdDs;
         public Task TestAsync(DirectorySource source, CancellationToken ct) => Task.CompletedTask;
-        public Task<DirectoryInventory> ReadAsync(DirectorySource source, CancellationToken ct) => Task.FromResult(Next);
+        public DirectoryFailure? Failure { get; set; }
+        public Task<DirectoryInventory> ReadAsync(DirectorySource source, CancellationToken ct) =>
+            Failure is { } failure ? Task.FromException<DirectoryInventory>(failure) : Task.FromResult(Next);
         public Task<OwnerLookup> LookupOwnerAsync(DirectorySource source, string externalId, CancellationToken ct) =>
             Task.FromResult(new OwnerLookup(OwnerStatus.Enabled, $"{externalId}@example.test"));
     }
