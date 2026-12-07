@@ -27,8 +27,9 @@ console, the sign-in and review pages and the HTML emails.
 - Formats: PNG, JPEG, WebP or SVG, at most 1 MB each.
 - SVG files must not contain scripts, event handlers, embedded HTML or external references; Acre rejects them
   otherwise. Images are served with a restrictive Content Security Policy.
-- Emails embed raster logos (PNG, JPEG, WebP). With an SVG logo, emails show the application name instead, because
-  many mail clients do not display SVG.
+- Emails embed PNG and JPEG logos only, because many mail clients show neither SVG nor WebP. Upload separate mail
+  logos under [Mail design](email.md#mail-design); without them, emails use this logo if it is a PNG or JPEG, or show
+  the name.
 - Without an icon, Acre generates one from the first letter of the name on the brand colour.
 
 Images and the generated stylesheet are cached by browsers and refreshed automatically after every change.

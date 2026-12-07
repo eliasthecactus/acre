@@ -66,6 +66,10 @@ public sealed class AcreDb(DbContextOptions<AcreDb> options) : IdentityDbContext
         settings.Property(x => x.BrandFont).HasMaxLength(16);
         settings.Property(x => x.BrandRadius).HasMaxLength(16);
         settings.Property(x => x.SupportEmail).HasMaxLength(320);
+        settings.Property(x => x.MailTemplate).HasMaxLength(16).HasDefaultValue(MailDesign.Standard);
+        settings.Property(x => x.MailHeader).HasMaxLength(16).HasDefaultValue(MailDesign.HeaderLogo);
+        settings.Property(x => x.MailSignatureDe).HasMaxLength(MailDesign.SignatureLength);
+        settings.Property(x => x.MailSignatureEn).HasMaxLength(MailDesign.SignatureLength);
         settings.Property(x => x.ChangeMailTimes).HasMaxLength(32).HasDefaultValue(ChangeMail.DefaultTimes);
         settings.Property(x => x.AdminNetworks).HasMaxLength(NetworkList.MaxLength);
         settings.Property(x => x.TrustedProxies).HasMaxLength(NetworkList.MaxLength);

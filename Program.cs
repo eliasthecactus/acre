@@ -188,7 +188,7 @@ app.Use(async (context, next) =>
     headers["Referrer-Policy"] = "no-referrer";
     headers["X-Content-Type-Options"] = "nosniff";
     // The component library draws form controls with data: SVGs; scripts and styles only come from this origin.
-    headers["Content-Security-Policy"] = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+    headers["Content-Security-Policy"] = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
     await next();
 });
 // Before rate limiting, so limits apply per browser behind a reverse proxy rather than to the proxy as a whole.

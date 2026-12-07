@@ -48,6 +48,13 @@ public sealed class Settings
     public string? SupportEmail { get; set; }
     /// <summary>Bumped on every branding change so stylesheet and image URLs change with it.</summary>
     public int BrandVersion { get; set; } = 1;
+    /// <summary>The layout of every mail, one of <see cref="MailDesign.Templates"/>.</summary>
+    public string MailTemplate { get; set; } = MailDesign.Standard;
+    /// <summary>What the mail header shows, one of <see cref="MailDesign.Headers"/>.</summary>
+    public string MailHeader { get; set; } = MailDesign.HeaderLogo;
+    /// <summary>The closing lines of every mail, per language; none when empty.</summary>
+    public string? MailSignatureDe { get; set; }
+    public string? MailSignatureEn { get; set; }
     /// <summary>When set, the outbox sends nothing until an administrator resumes it.</summary>
     public bool MailPaused { get; set; }
     /// <summary>Why mail is paused, as an encoded message.</summary>
@@ -98,6 +105,21 @@ public static class ChangeMail
 
     public static string Write(IEnumerable<TimeOnly> times) =>
         string.Join(',', times.Order().Select(t => t.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture)));
+}
+
+/// <summary>The choices for how mails look.</summary>
+public static class MailDesign
+{
+    public const string Standard = "standard";
+    public const string Plain = "plain";
+    public const string Bold = "bold";
+    public static readonly IReadOnlyList<string> Templates = [Standard, Plain, Bold];
+    /// <summary>The logo, or the name when there is no logo for mails.</summary>
+    public const string HeaderLogo = "logo";
+    public const string HeaderName = "name";
+    public const string HeaderBoth = "both";
+    public static readonly IReadOnlyList<string> Headers = [HeaderLogo, HeaderName, HeaderBoth];
+    public const int SignatureLength = 500;
 }
 
 public static class MailLimits

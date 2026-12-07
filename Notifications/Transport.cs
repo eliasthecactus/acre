@@ -12,7 +12,7 @@ using MimeKit;
 namespace Acre.Notifications;
 
 /// <summary>A message to send: the plain-text body, and optionally an HTML alternative with an inline logo.</summary>
-public sealed record MailMessageText(string Subject, string Body, string? Html = null, MailImage? Logo = null);
+public sealed record MailMessageText(string Subject, string Body, string? Html = null, MailImage? Logo = null, MailImage? DarkLogo = null);
 
 public interface IMailTransport
 {
@@ -33,9 +33,9 @@ public sealed class SmtpTransport(SecretBox secrets, TrustStore trust) : IMailTr
         if (text.Html is null)
             return new TextPart("plain") { Text = text.Body };
         var builder = new BodyBuilder { TextBody = text.Body, HtmlBody = text.Html };
-        if (text.Logo is { } logo)
+        foreach (var logo in new[] { text.Logo, text.DarkLogo }.OfType<MailImage>())
         {
-            var image = builder.LinkedResources.Add("logo" + Extension(logo.ContentType), logo.Data, ContentType.Parse(logo.ContentType));
+            var image = builder.LinkedResources.Add(logo.ContentId + Extension(logo.ContentType), logo.Data, ContentType.Parse(logo.ContentType));
             image.ContentId = logo.ContentId;
         }
         return builder.ToMessageBody();

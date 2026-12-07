@@ -66,6 +66,8 @@ html:not([data-bs-theme=dark]) .brand-logo-dark, html[data-bs-theme=dark] .brand
 .image-slot img { max-block-size: 4.5rem; max-inline-size: 85%; object-fit: contain; }
 .image-slot.dark { background: #182433; }
 .image-slot.square img { max-block-size: 4rem; max-inline-size: 4rem; }
+.template-choice { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: .5rem; }
+.mail-preview { display: block; inline-size: 100%; block-size: 46rem; border: 1px solid var(--tblr-border-color); border-radius: var(--tblr-border-radius-lg); background: #f1f3f7; }
 
 /* Data */
 .datagrid-content code, td code { font-size: .8125rem; }

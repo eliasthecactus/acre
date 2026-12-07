@@ -16,7 +16,7 @@ public sealed class SettingsModel(AcreDb db, AdministrationService administratio
     SmtpSettings smtpSettings, Branding branding, CertificateService certificates, MailControl mailControl) : AdminPage
 {
     public static readonly IReadOnlyList<(string Key, string Icon)> Tabs =
-        [("general", "building"), ("schedule", "calendar"), ("email", "mail"), ("branding", "palette"), ("certificate", "certificate"), ("trust", "shield-lock"), ("access", "lock"), ("exports", "table-export")];
+        [("general", "building"), ("schedule", "calendar"), ("email", "mail"), ("mails", "mail-cog"), ("branding", "palette"), ("certificate", "certificate"), ("trust", "shield-lock"), ("access", "lock"), ("exports", "table-export")];
     /// <summary>Tabs with a page of their own.</summary>
     public static readonly IReadOnlyDictionary<string, string> TabPages = new Dictionary<string, string> { ["certificate"] = "Certificate", ["trust"] = "Trust", ["access"] = "Access", ["exports"] = "Exports" };
 
@@ -35,6 +35,9 @@ public sealed class SettingsModel(AcreDb db, AdministrationService administratio
     public DateTimeOffset? SmtpTestedAt { get; private set; }
     public string? SmtpTestError { get; private set; }
     public MailTestForm MailTest { get; private set; } = null!;
+    public MailDesignForm MailDesign { get; private set; } = null!;
+    /// <summary>Whether mails can show a logo: a PNG or JPEG mail logo, page logo or icon.</summary>
+    public bool MailLogoAvailable { get; private set; }
     public bool SmtpConfigured { get; private set; }
     public int MailDailyLimit { get; private set; }
     public bool MailPaused { get; private set; }
@@ -78,6 +81,18 @@ public sealed class SettingsModel(AcreDb db, AdministrationService administratio
     public Task<IActionResult> OnPostBrandingAsync(BrandForm appearance, CancellationToken ct) =>
         SaveAsync(async () => await branding.SaveAsync(new BrandInput(appearance.Name, appearance.Color, appearance.Base, appearance.Font,
             appearance.Radius, appearance.SupportEmail), Actor, ct) ? "notice.branding-saved" : "notice.no-changes", ct);
+
+    public Task<IActionResult> OnPostMailDesignAsync(MailDesignForm mailDesign, CancellationToken ct) =>
+        SaveAsync(async () => await branding.SaveMailAsync(new MailDesignInput(mailDesign.Template, mailDesign.Header,
+            mailDesign.SignatureDe, mailDesign.SignatureEn), Actor, ct) ? "notice.mail-design-saved" : "notice.no-changes", ct);
+
+    /// <summary>A sample review mail for the preview frame. It may only be framed by Acre and can neither run script nor load anything.</summary>
+    public async Task<IActionResult> OnGetMailPreviewAsync(string? template, string? header, string? scheme, string? language, CancellationToken ct)
+    {
+        var html = await smtpSettings.PreviewAsync(template, header, scheme == "dark", language ?? Ui.Language, ct);
+        Response.Headers.ContentSecurityPolicy = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; frame-ancestors 'self'; sandbox";
+        return Content(html, "text/html; charset=utf-8");
+    }
 
     public Task<IActionResult> OnPostUploadAsync(string kind, IFormFile? file, CancellationToken ct) =>
         SaveAsync(async () =>
@@ -152,6 +167,11 @@ public sealed class SettingsModel(AcreDb db, AdministrationService administratio
         MailPaused = settings.MailPaused || HttpContext.RequestServices.GetRequiredService<MailPolicy>().ForcedPause;
         SmtpConfigured = settings.SmtpHost is not null && settings.SmtpSender is not null;
         MailTest = new MailTestForm { Recipient = settings.FallbackEmail, Language = Ui.Language };
+        MailDesign = new MailDesignForm
+        {
+            Template = settings.MailTemplate, Header = settings.MailHeader, SignatureDe = settings.MailSignatureDe, SignatureEn = settings.MailSignatureEn
+        };
+        MailLogoAvailable = (await MailBrand.LoadAsync(db, settings, ct)).Logo is not null;
         SmtpTestError = await db.Alerts.AsNoTracking().Where(a => a.Key == AlertService.SmtpTest && a.ClearedAt == null)
             .Select(a => a.Message).SingleOrDefaultAsync(ct);
         return Page();
@@ -174,6 +194,14 @@ public sealed class SettingsModel(AcreDb db, AdministrationService administratio
         public string? Font { get; set; }
         public string? Radius { get; set; }
         [StringLength(320, ErrorMessage = "val.length"), Display(Name = "field.support-email")] public string? SupportEmail { get; set; }
+    }
+
+    public sealed class MailDesignForm
+    {
+        [StringLength(16, ErrorMessage = "val.length")] public string? Template { get; set; }
+        [StringLength(16, ErrorMessage = "val.length")] public string? Header { get; set; }
+        [StringLength(Data.MailDesign.SignatureLength, ErrorMessage = "val.length"), Display(Name = "field.signature-de")] public string? SignatureDe { get; set; }
+        [StringLength(Data.MailDesign.SignatureLength, ErrorMessage = "val.length"), Display(Name = "field.signature-en")] public string? SignatureEn { get; set; }
     }
 
     public sealed class MailTestForm

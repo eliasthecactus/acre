@@ -9,6 +9,11 @@
         (Brand.DarkLogo, "branding.logo-dark", "branding.logo-dark-hint", "dark"),
         (Brand.Icon, "branding.icon", "branding.icon-hint", "square"),
     ];
+    (string Kind, string Title, string Hint, string Slot)[] mailImages =
+    [
+        (Brand.MailLogo, "maildesign.logo", "maildesign.logo-fallback", ""),
+        (Brand.MailDarkLogo, "maildesign.logo-dark", "maildesign.logo-dark-fallback", "dark"),
+    ];
 }
 @section Subtitle { @Ui.T("settings.intro") }
 <div class="card">
@@ -240,6 +245,111 @@
                     </div>
                     <div class="form-hint">@Ui.T("settings.mail-limit-hint")</div>
                 </form>
+            }
+            else if (Model.Tab == "mails")
+            {
+                var preview = Url.Page("Settings", "MailPreview")!;
+                <form method="post" asp-page-handler="MailDesign" class="d-flex flex-column">
+                    <input type="hidden" name="tab" value="mails" />
+                    <div class="card-body">
+                        <h2 class="mb-1">@Ui.T("maildesign.title")</h2>
+                        <p class="text-secondary mb-4">@Ui.T("maildesign.intro")</p>
+                        <div class="form-label">@Ui.T("maildesign.template")</div>
+                        <div class="form-selectgroup form-selectgroup-boxes template-choice mb-4">
+                            @foreach (var template in MailDesign.Templates)
+                            {
+                                <label class="form-selectgroup-item m-0">
+                                    <input type="radio" name="MailDesign.Template" value="@template" class="form-selectgroup-input" checked="@(Model.MailDesign.Template == template ? "checked" : null)" data-mail-option="template" />
+                                    <span class="form-selectgroup-label d-flex align-items-start p-3 text-start h-100">
+                                        <span class="me-3 pt-1"><span class="form-selectgroup-check"></span></span>
+                                        <span>
+                                            <span class="fw-medium d-block">@Ui.T($"maildesign.template.{template}")</span>
+                                            <span class="text-secondary small">@Ui.T($"maildesign.template.{template}-hint")</span>
+                                        </span>
+                                    </span>
+                                </label>
+                            }
+                        </div>
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label class="form-label" for="MailDesign_Header">@Ui.T("maildesign.header")</label>
+                                <select id="MailDesign_Header" name="MailDesign.Header" class="form-select" data-mail-option="header">
+                                    @foreach (var header in MailDesign.Headers)
+                                    {
+                                        <option value="@header" selected="@(Model.MailDesign.Header == header ? "selected" : null)">@Ui.T($"maildesign.header.{header}")</option>
+                                    }
+                                </select>
+                                @if (!Model.MailLogoAvailable)
+                                {
+                                    <div class="form-hint text-warning">@Ui.T("maildesign.no-logo")</div>
+                                }
+                            </div>
+                            <div class="col-md-6"></div>
+                            <div class="col-md-6">
+                                <label class="form-label" for="MailDesign_SignatureDe">@Ui.T("field.signature-de")</label>
+                                <textarea id="MailDesign_SignatureDe" name="MailDesign.SignatureDe" class="form-control" rows="3" maxlength="@MailDesign.SignatureLength" placeholder="@Ui.T("maildesign.signature-placeholder-de")">@Model.MailDesign.SignatureDe</textarea>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label" for="MailDesign_SignatureEn">@Ui.T("field.signature-en")</label>
+                                <textarea id="MailDesign_SignatureEn" name="MailDesign.SignatureEn" class="form-control" rows="3" maxlength="@MailDesign.SignatureLength" placeholder="@Ui.T("maildesign.signature-placeholder-en")">@Model.MailDesign.SignatureEn</textarea>
+                            </div>
+                        </div>
+                        <div class="form-hint mt-2">@Ui.T("maildesign.signature-hint")</div>
+                    </div>
+                    <div class="card-footer bg-transparent text-end">
+                        <button type="submit" class="btn btn-primary">@Ui.T("maildesign.save")</button>
+                    </div>
+                </form>
+                <div class="card-body border-top">
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                        <div>
+                            <h3 class="h4 mb-1">@Ui.T("maildesign.preview")</h3>
+                            <p class="text-secondary small mb-0">@Ui.T("maildesign.preview-hint")</p>
+                        </div>
+                        <div class="btn-group" role="group" aria-label="@Ui.T("maildesign.preview")">
+                            <a class="btn" href="@preview&amp;scheme=light" target="mail-preview" data-preview-scheme="light"><icon name="sun" class="me-1" /> @Ui.T("maildesign.light")</a>
+                            <a class="btn" href="@preview&amp;scheme=dark" target="mail-preview" data-preview-scheme="dark"><icon name="moon" class="me-1" /> @Ui.T("maildesign.dark")</a>
+                        </div>
+                    </div>
+                    <iframe name="mail-preview" class="mail-preview" src="@preview&amp;scheme=light" sandbox="" title="@Ui.T("maildesign.preview")" data-mail-preview="@preview"></iframe>
+                </div>
+                <div class="card-body border-top">
+                    <h3 class="h4 mb-1">@Ui.T("maildesign.logos")</h3>
+                    <p class="text-secondary mb-3">@Ui.T("maildesign.logos-hint")</p>
+                    <div class="row g-3">
+                        @foreach (var image in mailImages)
+                        {
+                            var uploaded = brand.Assets.Contains(image.Kind);
+                            <div class="col-md-6">
+                                <div class="fw-medium mb-1">@Ui.T(image.Title)</div>
+                                <div class="image-slot @image.Slot mb-2">
+                                    @if (uploaded)
+                                    {
+                                        <img src="@brand.AssetUrl(image.Kind)" alt="@Ui.T(image.Title)" />
+                                    }
+                                    else
+                                    {
+                                        <span class="text-secondary small"><icon name="photo" /> @Ui.T(image.Hint)</span>
+                                    }
+                                </div>
+                                <form method="post" asp-page-handler="Upload" enctype="multipart/form-data" class="d-flex gap-2 mb-2">
+                                    <input type="hidden" name="tab" value="mails" />
+                                    <input type="hidden" name="kind" value="@image.Kind" />
+                                    <input type="file" name="file" class="form-control form-control-sm" accept="image/png,image/jpeg" required aria-label="@Ui.T(image.Title)" />
+                                    <button type="submit" class="btn btn-sm btn-primary" aria-label="@Ui.T("branding.upload")"><icon name="upload" /></button>
+                                </form>
+                                @if (uploaded)
+                                {
+                                    <form method="post" asp-page-handler="RemoveImage" data-confirm="@Ui.T("branding.remove-confirm")">
+                                        <input type="hidden" name="tab" value="mails" />
+                                        <input type="hidden" name="kind" value="@image.Kind" />
+                                        <button type="submit" class="btn btn-sm btn-ghost-danger"><icon name="trash" class="me-1" /> @Ui.T("branding.remove")</button>
+                                    </form>
+                                }
+                            </div>
+                        }
+                    </div>
+                </div>
             }
             else
             {

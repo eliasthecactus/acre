@@ -13,7 +13,11 @@ public sealed record Brand(string Name, string Color, string Base, string Font, 
     public const string Logo = "logo";
     public const string DarkLogo = "logo-dark";
     public const string Icon = "icon";
-    public static readonly IReadOnlyList<string> AssetKinds = [Logo, DarkLogo, Icon];
+    /// <summary>PNG or JPEG logos for mails, which cannot show SVG; the page logo is used when they are missing.</summary>
+    public const string MailLogo = "mail-logo";
+    public const string MailDarkLogo = "mail-logo-dark";
+    public static readonly IReadOnlyList<string> AssetKinds = [Logo, DarkLogo, Icon, MailLogo, MailDarkLogo];
+    public static readonly IReadOnlyList<string> MailAssetKinds = [MailLogo, MailDarkLogo];
     public static readonly IReadOnlyList<string> Bases = ["neutral", "slate", "gray", "zinc", "stone", "mist"];
     public static readonly IReadOnlyList<string> Fonts = ["inter", "system", "serif", "mono"];
     public static readonly IReadOnlyList<string> Radii = ["sharp", "default", "round"];

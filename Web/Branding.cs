@@ -7,6 +7,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Acre.Web;
 
+public sealed record MailDesignInput(string? Template, string? Header, string? SignatureDe, string? SignatureEn);
+
 public sealed record BrandInput(string? Name, string? Color, string? Base, string? Font, string? Radius, string? SupportEmail);
 
 /// <summary>Changes to the organization's branding. Every change bumps the version so cached styles and images refresh.</summary>
@@ -48,6 +50,39 @@ public sealed class Branding(AcreDb db, AuditLog audit, SiteDefaults defaults, T
         return true;
     }
 
+    /// <summary>Saves the mail template, what the header shows and the closing lines. Mails already queued use it when they are sent.</summary>
+    public async Task<bool> SaveMailAsync(MailDesignInput input, string actor, CancellationToken ct)
+    {
+        if (!MailDesign.Templates.Contains(input.Template) || !MailDesign.Headers.Contains(input.Header))
+            throw new UserError("err.brand-option");
+        var de = Signature(input.SignatureDe);
+        var en = Signature(input.SignatureEn);
+        await using var tx = await db.WriteAsync(ct);
+        var settings = await db.Settings.SingleAsync(ct);
+        if (settings.MailTemplate == input.Template && settings.MailHeader == input.Header &&
+            settings.MailSignatureDe == de && settings.MailSignatureEn == en)
+            return false;
+        settings.MailTemplate = input.Template!;
+        settings.MailHeader = input.Header!;
+        settings.MailSignatureDe = de;
+        settings.MailSignatureEn = en;
+        audit.Record(actor, "settings.mail-design.update", "organization");
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return true;
+    }
+
+    /// <summary>Trimmed, with Unix line breaks and no blank lines at either end; null when empty.</summary>
+    private static string? Signature(string? value)
+    {
+        var text = value?.Replace("\r\n", "\n").Replace('\r', '\n').Trim();
+        if (string.IsNullOrEmpty(text))
+            return null;
+        if (text.Length > MailDesign.SignatureLength)
+            throw new UserError("err.mail-signature", MailDesign.SignatureLength);
+        return text;
+    }
+
     public async Task UploadAsync(string kind, IFormFile? file, string actor, CancellationToken ct)
     {
         if (!Brand.AssetKinds.Contains(kind))
@@ -60,6 +95,9 @@ public sealed class Branding(AcreDb db, AuditLog audit, SiteDefaults defaults, T
         await file.CopyToAsync(buffer, ct);
         var data = buffer.ToArray();
         var type = Sniff(data) ?? throw new UserError("err.image-type");
+        // Many mail clients show neither SVG nor WebP.
+        if (Brand.MailAssetKinds.Contains(kind) && type is not ("image/png" or "image/jpeg"))
+            throw new UserError("err.mail-image-type");
 
         await using var tx = await db.WriteAsync(ct);
         var asset = await db.BrandAssets.SingleOrDefaultAsync(a => a.Kind == kind, ct);

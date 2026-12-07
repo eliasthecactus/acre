@@ -56,8 +56,38 @@ SMTP acceptance does not prove inbox delivery. Check spam filters, SPF, DKIM and
 | Alert digest | The fallback mailbox | Organization language |
 | Test emails | The chosen recipient | The chosen language |
 
-See [Review mails](reviews.md#review-mails) for when they are sent. Emails are sent as HTML with a plain-text alternative. PNG, JPEG and WebP logos are embedded; with an SVG logo the
-emails show the name instead.
+See [Review mails](reviews.md#review-mails) for when they are sent. Emails are sent as HTML with a plain-text alternative.
+
+## Mail design
+
+**Settings → Mail design** sets how every mail looks: reviews, reminders, change summaries, the fallback mailbox and
+alerts. The name, colour and support contact come from [Branding](branding.md).
+
+| Template | Looks like | Good for |
+|---|---|---|
+| **Standard** | A card with the logo on top, the items in a box and a button. | Most organizations. |
+| **Plain** | A letter: "Hello", the text, a list, a link and the closing lines, without a card or button. | Classic Outlook for Windows, and recipients who distrust formatted mails. |
+| **Bold** | A header band in the brand colour with the logo and title, and a wide button. | Making review mails stand out in the inbox. |
+
+- **Header**: the logo (the name when there is no logo), only the name, or both.
+- **Closing lines**: optional text at the end of every mail, in German and English; each recipient gets their
+  language. The plain template closes with "Kind regards" and the name when it is empty.
+- **Logos for mails**: mail clients show neither SVG nor WebP, so mails use PNG or JPEG only. Upload a *mail logo*
+  (transparent background, about 400 × 120 pixels) and optionally a *mail logo for dark mode* with light lettering.
+  Without a mail logo, Acre uses the branding logo or icon if it is a PNG or JPEG; otherwise the header shows the name.
+  Logos are embedded in the mail, so Outlook shows them without "download pictures".
+- **Preview**: shows a sample review mail in the chosen template, light and dark, before you save. For a final check,
+  send a sample under *Test emails* and open it in Outlook in both modes.
+
+### Dark mode
+
+Mails carry a light design and a dark one. Apple Mail, Outlook on the web, the new Outlook for Windows and Outlook
+for Mac, iOS and Android switch to the dark design and to the dark logo. Without a dark logo, the light logo keeps a
+small white frame in dark mode so dark lettering stays readable.
+
+Classic Outlook for Windows and Gmail recolour mails themselves; a mail cannot turn that off. The templates are built to
+survive it: buttons have a border in the brand colour and logos should have a transparent background. If mails look
+wrong in classic Outlook, the *Plain* template is the most robust choice.
 
 ## Delivery and retries
 

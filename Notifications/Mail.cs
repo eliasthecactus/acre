@@ -78,7 +78,7 @@ public sealed class MailTemplates(Text text)
         var intro = text.Format(f, introKey, mail.Count, mail.Open);
         var privacy = text.Format(f, "mail.review.privacy", brand.Name);
         var lines = new List<string> { intro, "" };
-        var html = new MailHtml(brand, f.Language);
+        var html = Html(brand, f);
         html.Heading(subject);
         html.Paragraph(intro);
 
@@ -114,7 +114,7 @@ public sealed class MailTemplates(Text text)
             html.Paragraph(text.Format(f, "mail.packet.reminder-link"));
         }
         lines.Add(privacy);
-        return new MailMessageText(subject, string.Join('\n', lines), html.Render(subject, privacy, Support(f, brand)), brand.Logo);
+        return Finish(subject, lines, html, privacy, f, brand);
     }
 
     private MailMessageText Fallback(PacketMailContent mail, Formatting f, MailBrand brand)
@@ -122,7 +122,7 @@ public sealed class MailTemplates(Text text)
         var subject = Truncate(text.Format(f, "mail.fallback.subject", mail.Open, brand.Name));
         var intro = text.Format(f, mail.Kind == PacketMailKind.Update ? "mail.fallback.update-intro" : "mail.fallback.intro", mail.Open, mail.Count);
         var lines = new List<string> { intro, "" };
-        var html = new MailHtml(brand, f.Language);
+        var html = Html(brand, f);
         html.Heading(subject);
         html.Paragraph(intro);
         var reasons = mail.Reasons.Select(r => text.Format(f, "mail.fallback.reason", ReasonLabel(f, r.Reason), r.Count)).ToList();
@@ -151,7 +151,7 @@ public sealed class MailTemplates(Text text)
         var signIn = text.Format(f, "mail.fallback.sign-in");
         lines.Add(signIn);
         html.Small(signIn);
-        return new MailMessageText(subject, string.Join('\n', lines), html.Render(subject, null, Support(f, brand)), brand.Logo);
+        return Finish(subject, lines, html, null, f, brand);
     }
 
     /// <summary>A short label for a routing reason; reasons from older releases fall back to their full text.</summary>
@@ -168,7 +168,7 @@ public sealed class MailTemplates(Text text)
         brand ??= MailBrand.Default;
         var intro = text.Format(f, "mail.digest.intro", alerts.Count, brand.Name);
         var lines = new List<string> { intro, "" };
-        var html = new MailHtml(brand, f.Language);
+        var html = Html(brand, f);
         html.Paragraph(intro);
         var items = new List<(string Text, string Url)>();
         foreach (var alert in alerts.Take(AlertService.DigestLimit))
@@ -194,7 +194,7 @@ public sealed class MailTemplates(Text text)
             ? text.Format(f, "mail.digest.subject-one", text.Render(f, alerts[0].Message), brand.Name)
             : text.Format(f, "mail.digest.subject", alerts.Count, brand.Name);
         subject = Truncate(subject);
-        return new MailMessageText(subject, string.Join('\n', lines), html.Render(subject, null, Support(f, brand)), brand.Logo);
+        return Finish(subject, lines, html, null, f, brand);
     }
 
     /// <summary>The summary of membership changes for one owner, or for the fallback mailbox when groups have no usable owner.</summary>
@@ -204,7 +204,7 @@ public sealed class MailTemplates(Text text)
         var subject = Truncate(text.Format(f, fallback ? "mail.changes.fallback-subject" : "mail.changes.subject", groups.Count, brand.Name));
         var intro = text.Format(f, fallback ? "mail.changes.fallback-intro" : "mail.changes.intro", groups.Count, total);
         var lines = new List<string> { intro, "" };
-        var html = new MailHtml(brand, f.Language);
+        var html = Html(brand, f);
         html.Heading(subject);
         html.Paragraph(intro);
         var listed = 0;
@@ -245,7 +245,7 @@ public sealed class MailTemplates(Text text)
             lines.Add(hint);
             html.Paragraph(hint);
         }
-        return new MailMessageText(subject, string.Join('\n', lines), html.Render(subject, null, Support(f, brand)), brand.Logo);
+        return Finish(subject, lines, html, null, f, brand);
     }
 
     public MailMessageText SmtpTest(Formatting f, MailBrand? brand = null)
@@ -253,11 +253,31 @@ public sealed class MailTemplates(Text text)
         brand ??= MailBrand.Default;
         var subject = text.Format(f, "mail.test.subject", brand.Name);
         var body = text.Format(f, "mail.test.body", brand.Name);
-        var html = new MailHtml(brand, f.Language);
+        var html = Html(brand, f);
         html.Heading(subject);
         html.Paragraph(body);
-        return new MailMessageText(subject, body, html.Render(subject, null, Support(f, brand)), brand.Logo);
+        return Finish(subject, [body], html, null, f, brand);
     }
+
+    private MailHtml Html(MailBrand brand, Formatting f) =>
+        new(brand, f.Language, text.Format(f, "mail.greeting"), text.Format(f, "mail.closing"));
+
+    /// <summary>The message with the closing lines in both parts and only the logos the HTML shows.</summary>
+    private MailMessageText Finish(string subject, List<string> lines, MailHtml html, string? note, Formatting f, MailBrand brand)
+    {
+        if (brand.Signature(f.Language) is { } signature)
+        {
+            while (lines.Count > 0 && lines[^1].Length == 0)
+                lines.RemoveAt(lines.Count - 1);
+            lines.Add("");
+            lines.Add(signature);
+        }
+        var rendered = html.Render(subject, note, Support(f, brand), PreviewDark);
+        return new MailMessageText(subject, string.Join('\n', lines), rendered, html.UsedLogo, html.UsedDarkLogo);
+    }
+
+    /// <summary>Set only for the settings preview: renders the dark design unconditionally.</summary>
+    internal bool PreviewDark { get; init; }
 
     private string? Support(Formatting f, MailBrand brand) =>
         brand.SupportEmail is { } support ? text.Format(f, "mail.support", support) : null;

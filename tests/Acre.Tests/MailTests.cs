@@ -118,6 +118,97 @@ public class BrandedMailTests
         Assert.Contains(parts, p => p.ContentType.MimeType == "image/png" && p.ContentId == "brand-logo");
     }
 
+    private static readonly PacketMailContent Invitation = new(PacketMailKind.Invitation, false, 1, 1, [new PacketMailGroup("Finance", "corp")],
+        null, 7, "https://acre.example/Review?token=abc", [], "https://acre.example");
+
+    [Theory]
+    [InlineData(MailDesign.Standard)]
+    [InlineData(MailDesign.Plain)]
+    [InlineData(MailDesign.Bold)]
+    public void Every_template_has_a_dark_design_and_swaps_to_the_dark_logo(string template)
+    {
+        var brand = new MailBrand("Contoso", "#0f766e", null, new MailImage([1], "image/png"), new MailImage([2], "image/png", MailBrand.DarkLogoId),
+            template);
+        var mail = Templates.Packet(Invitation, Cultures.Formatting("de", TimeZoneInfo.Utc), brand);
+        Assert.Contains("prefers-color-scheme:dark", mail.Html);
+        Assert.Contains("[data-ogsc] .x-tx", mail.Html);
+        Assert.Contains("[data-ogsb] .x-page", mail.Html);
+        Assert.Contains("name=\"color-scheme\" content=\"light dark\"", mail.Html);
+        Assert.Contains("https://acre.example/Review?token=abc", mail.Html);
+        if (template == MailDesign.Bold)
+        {
+            // The band is dark teal, so it shows the logo made for dark backgrounds and needs no swap.
+            Assert.Contains("cid:" + MailBrand.DarkLogoId, mail.Html);
+            Assert.DoesNotContain("cid:brand-logo\"", mail.Html);
+            Assert.Null(mail.Logo);
+            Assert.NotNull(mail.DarkLogo);
+        }
+        else
+        {
+            Assert.Contains("class=\"x-lgt\" src=\"cid:brand-logo\"", mail.Html);
+            Assert.Contains("class=\"x-ldk\"", mail.Html);
+            Assert.NotNull(mail.Logo);
+            Assert.NotNull(mail.DarkLogo);
+        }
+    }
+
+    [Fact]
+    public void Plain_template_reads_like_a_letter()
+    {
+        var brand = new MailBrand("Contoso", "#0f766e", null, null, Template: MailDesign.Plain);
+        var mail = Templates.Packet(Invitation, Cultures.Formatting("de", TimeZoneInfo.Utc), brand);
+        Assert.DoesNotContain("<h1", mail.Html);
+        Assert.Contains(">Guten Tag</p>", mail.Html);
+        Assert.Contains("Freundliche Grüsse&#xA;Contoso", mail.Html);
+        Assert.Contains("text-decoration:underline", mail.Html);
+        Assert.Null(mail.Logo);
+    }
+
+    [Fact]
+    public void Closing_lines_follow_the_language_and_unused_logos_are_not_sent()
+    {
+        var brand = new MailBrand("Contoso", "#0f766e", null, new MailImage([1], "image/png"), Header: MailDesign.HeaderName,
+            SignatureDe: "Freundliche Grüsse\nIhre Informatik", SignatureEn: "Kind regards\nIT");
+        var german = Templates.Packet(Invitation, Cultures.Formatting("de", TimeZoneInfo.Utc), brand);
+        var english = Templates.Packet(Invitation, Cultures.Formatting("en", TimeZoneInfo.Utc), brand);
+        Assert.EndsWith("\n\nFreundliche Grüsse\nIhre Informatik", german.Body);
+        Assert.Contains("Freundliche Grüsse&#xA;Ihre Informatik", german.Html);
+        Assert.EndsWith("\n\nKind regards\nIT", english.Body);
+        // The header shows only the name, so the logo is neither referenced nor attached.
+        Assert.DoesNotContain("cid:", german.Html);
+        Assert.Null(german.Logo);
+    }
+
+    [Fact]
+    public void A_logo_without_dark_variant_keeps_a_light_frame_in_dark_mode()
+    {
+        var brand = new MailBrand("Contoso", "#0f766e", null, new MailImage([1], "image/png"));
+        var mail = Templates.Packet(Invitation, Cultures.Formatting("en", TimeZoneInfo.Utc), brand);
+        Assert.Contains("class=\"x-frame\"", mail.Html);
+        Assert.DoesNotContain("x-ldk\"", mail.Html);
+        Assert.Null(mail.DarkLogo);
+        var dark = new MailTemplates(new Text()) { PreviewDark = true }.Packet(Invitation, Cultures.Formatting("en", TimeZoneInfo.Utc), brand);
+        Assert.DoesNotContain("prefers-color-scheme", dark.Html);
+        Assert.Contains(".x-card{background:#1d2024!important", dark.Html);
+    }
+
+    [Fact]
+    public void Message_carries_both_logos_inline()
+    {
+        var message = new MailMessageText("s", "plain", "<p>html</p>", new MailImage([0x89, 0x50], "image/png"),
+            new MailImage([0x89, 0x51], "image/png", MailBrand.DarkLogoId));
+        var entity = SmtpTransport.Compose(message);
+        var parts = entity is MimeKit.Multipart multipart ? Flatten(multipart).ToList() : [entity];
+        Assert.Contains(parts, p => p.ContentId == "brand-logo");
+        Assert.Contains(parts, p => p.ContentId == MailBrand.DarkLogoId);
+    }
+
+    [Theory]
+    [InlineData("#0f766e", 0.45, "#7bb4af")]
+    [InlineData("#000000", 0.5, "#808080")]
+    public void Links_are_lightened_for_dark_mode(string color, double amount, string expected) =>
+        Assert.Equal(expected, MailHtml.Lighten(color, amount));
+
     [Theory]
     [InlineData("#ffffff", "#182433")]
     [InlineData("#facc15", "#182433")]

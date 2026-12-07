@@ -127,6 +127,28 @@ public sealed class SmtpSettings(AcreDb db, AlertService alerts, AuditLog audit,
         return (problem is null ? TestOutcome.Accepted : TestOutcome.Failed, problem, to);
     }
 
+    /// <summary>
+    /// The HTML of a sample review mail for the settings preview, with the logos inlined as data URLs. The template and
+    /// header may be ones not saved yet; <paramref name="dark"/> shows the dark design.
+    /// </summary>
+    public async Task<string> PreviewAsync(string? template, string? header, bool dark, string? language, CancellationToken ct)
+    {
+        var settings = await db.Settings.AsNoTracking().SingleAsync(ct);
+        var f = SiteDefaults.For(settings, language is null ? null : Cultures.Normalize(language));
+        var brand = await MailBrand.LoadAsync(db, settings, ct);
+        brand = brand with
+        {
+            Template = MailDesign.Templates.Contains(template) ? template! : brand.Template,
+            Header = MailDesign.Headers.Contains(header) ? header! : brand.Header
+        };
+        var message = new MailTemplates(text) { PreviewDark = dark }.Packet(await SamplePacketAsync(settings, f, ct), f, brand);
+        var html = message.Html!;
+        // The dark logo first: its id starts with the light logo's.
+        foreach (var image in new[] { message.DarkLogo, message.Logo }.OfType<MailImage>())
+            html = html.Replace("cid:" + image.ContentId + "\"", $"data:{image.ContentType};base64,{Convert.ToBase64String(image.Data)}\"", StringComparison.Ordinal);
+        return html;
+    }
+
     private MailMessageText Sample(MailMessageText message, Formatting f) =>
         message with { Subject = text.Format(f, "mail.sample.subject", message.Subject) };
 

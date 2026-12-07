@@ -927,6 +927,13 @@ namespace Acre.Data.Migrations
                     b.Property<int>("MailDailyLimit")
                         .HasColumnType("integer");
 
+                    b.Property<string>("MailHeader")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("logo");
+
                     b.Property<string>("MailPauseReason")
                         .HasColumnType("text");
 
@@ -938,6 +945,21 @@ namespace Acre.Data.Migrations
 
                     b.Property<DateTimeOffset?>("MailResumedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("MailSignatureDe")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("MailSignatureEn")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("MailTemplate")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("standard");
 
                     b.Property<int>("RetentionDays")
                         .HasColumnType("integer");

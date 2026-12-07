@@ -209,6 +209,27 @@
   });
 
   // Branding: keep the colour picker and hex field in step, apply swatches and preview the colour live.
+  // Mail preview: follows the template and header chosen in the form before it is saved.
+  document.querySelectorAll("iframe[data-mail-preview]").forEach(function (frame) {
+    var scheme = "light";
+    var update = function () {
+      var params = new URLSearchParams({ scheme: scheme });
+      var template = document.querySelector('[data-mail-option="template"]:checked');
+      var header = document.querySelector('[data-mail-option="header"]');
+      if (template) params.set("template", template.value);
+      if (header) params.set("header", header.value);
+      frame.src = frame.getAttribute("data-mail-preview") + "&" + params.toString();
+    };
+    document.querySelectorAll("[data-preview-scheme]").forEach(function (link) {
+      link.addEventListener("click", function (event) {
+        event.preventDefault();
+        scheme = link.getAttribute("data-preview-scheme");
+        update();
+      });
+    });
+    document.querySelectorAll("[data-mail-option]").forEach(function (input) { input.addEventListener("change", update); });
+  });
+
   document.querySelectorAll("[data-color-field]").forEach(function (group) {
     var text = group.querySelector("input[type=text]");
     var picker = group.querySelector("input[type=color]");
