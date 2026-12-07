@@ -44,6 +44,7 @@ public static class SourceIcons
         Acre.Data.DirectoryKind.Entra => "cloud",
         Acre.Data.DirectoryKind.Abacus => "database",
         Acre.Data.DirectoryKind.Delinea => "key",
+        Acre.Data.DirectoryKind.DVelop => "file-text",
         _ => "server"
     };
 }

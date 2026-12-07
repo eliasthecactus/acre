@@ -51,7 +51,7 @@ public sealed class DirectoryService
         var tenantId = Optional(input.TenantId);
         var clientId = Optional(input.ClientId);
         var certificate = Optional(input.CertificatePath);
-        var application = input.Kind is DirectoryKind.Abacus or DirectoryKind.Delinea;
+        var application = input.Kind is DirectoryKind.Abacus or DirectoryKind.Delinea or DirectoryKind.DVelop;
         var baseUrl = application ? AppApi.Normalize(input.BaseUrl) : null;
         if (name is null)
             throw new UserError("err.source-name");
@@ -103,7 +103,8 @@ public sealed class DirectoryService
                     source.SearchBase != searchBase || source.BindName != bindName || source.UseGlobalCatalog != input.UseGlobalCatalog,
                 DirectoryKind.Entra => source.TenantId != tenantId || source.ClientId != clientId || source.CertificatePath != certificate,
                 DirectoryKind.Abacus => source.BaseUrl != baseUrl || source.ClientId != clientId,
-                _ => source.BaseUrl != baseUrl || source.BindName != bindName
+                DirectoryKind.Delinea => source.BaseUrl != baseUrl || source.BindName != bindName,
+                _ => source.BaseUrl != baseUrl
             };
             var toggled = !created && source.Enabled != input.Enabled;
             var changed = created || connectionChanged || toggled || source.Name != name || source.SyncMinutes != input.SyncMinutes;
@@ -131,7 +132,7 @@ public sealed class DirectoryService
                 source.BaseUrl = baseUrl;
                 if (source.Kind == DirectoryKind.Abacus)
                     source.ClientId = clientId;
-                else
+                else if (source.Kind == DirectoryKind.Delinea)
                     source.BindName = bindName;
             }
 
@@ -422,6 +423,8 @@ public sealed class DirectoryService
                 current.Facet = Facets.All.Contains(observed.Facet) ? observed.Facet : null;
                 current.Detail = observed.Detail is { Length: > 0 and <= 2000 } detail ? detail : null;
             }
+            else if (observed.Kind == ObjectKind.Group && current.Facet is null && Facets.All.Contains(observed.Facet))
+                current.Facet = observed.Facet; // a group known only from a grant still shows what kind of group it is
             if (observed.HasMetadata && observed.Kind == ObjectKind.User)
             {
                 current.Login = observed.Login?.Trim() is { Length: > 0 and <= 256 } login ? login : null;

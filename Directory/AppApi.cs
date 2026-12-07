@@ -9,7 +9,7 @@ using Acre.Infrastructure;
 namespace Acre.Directory;
 
 /// <summary>
-/// The HTTP side of the application connectors (Abacus, Secret Server): the configured base address, bearer tokens,
+/// The HTTP side of the application connectors (Abacus, Secret Server, d.velop): the configured base address, bearer tokens,
 /// retries on 429 and errors as localizable <see cref="DirectoryFailure"/>s. Only GET requests go to the API; the token
 /// request is the only POST. Responses are never followed to another host.
 /// </summary>
@@ -98,7 +98,8 @@ internal static class AppApi
 }
 
 /// <summary>A signed-in API session with automatic token renewal and polite retries.</summary>
-internal sealed class AppSession(HttpClient client, Uri root, Func<bool, CancellationToken, Task<string>> token, TimeProvider clock)
+internal sealed class AppSession(HttpClient client, Uri root, Func<bool, CancellationToken, Task<string>> token, TimeProvider clock,
+    Action<HttpRequestHeaders>? headers = null)
 {
     public Uri Root => root;
 
@@ -112,6 +113,7 @@ internal sealed class AppSession(HttpClient client, Uri root, Func<bool, Cancell
             using var request = new HttpRequestMessage(HttpMethod.Get, uri);
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await token(false, ct));
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+            headers?.Invoke(request.Headers);
             using var response = await AppApi.SendAsync(client, request, ct);
             if (response.IsSuccessStatusCode)
                 return (await AppApi.ReadJsonAsync(response, ct), response.Headers);

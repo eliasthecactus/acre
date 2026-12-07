@@ -5,7 +5,7 @@ hide:
 
 # Acre
 
-**Self-hosted access reviews for Active Directory and Microsoft Entra ID groups, Abacus and Delinea Secret Server.**
+**Self-hosted access reviews for Active Directory and Microsoft Entra ID groups, Abacus, Delinea Secret Server and d.velop.**
 
 Acre asks the people who own a group whether its members are still right. It reads group membership from your
 directories, sends each owner a personal review link on a schedule you choose, records their decision and
@@ -27,8 +27,8 @@ keeps an audit trail of everything that happened. It never writes to a directory
 
     ---
 
-    Step-by-step guides for a least-privilege account in Active Directory, Microsoft Entra ID, Abacus or Secret
-    Server.
+    Step-by-step guides for a least-privilege account in Active Directory, Microsoft Entra ID, Abacus, Secret
+    Server or d.velop.
 
     [:octicons-arrow-right-24: Directory sources](guide/directories.md)
 

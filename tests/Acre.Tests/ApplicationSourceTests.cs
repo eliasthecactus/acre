@@ -14,7 +14,7 @@ using Xunit;
 namespace Acre.Tests;
 
 /// <summary>
-/// The Abacus and Secret Server connectors against recorded API shapes (from the published OpenAPI documents), and how
+/// The Abacus, Secret Server and d.velop connectors against recorded API shapes (from the published OpenAPI documents), and how
 /// their accounts and groups relate to the directories.
 /// </summary>
 public sealed class ApplicationSourceTests : IAsyncLifetime
@@ -228,6 +228,109 @@ public sealed class ApplicationSourceTests : IAsyncLifetime
         Assert.Equal(["POST"], api.Methods.Where(m => m != "GET").Distinct());
     }
 
+    // ---------------------------------------------------------------- d.velop
+
+    private const string AdGroupGuid = "5b6d2f43-0000-0000-0000-000000000022";
+
+    private sealed class DVelopApi : FakeApi
+    {
+        public bool Cloud;
+
+        protected override (HttpStatusCode, string) Answer(HttpRequestMessage request, string path, string query)
+        {
+            Assert.Equal("Bearer api-key", request.Headers.Authorization?.ToString());
+            Assert.Equal("https://dms.example.test", request.Headers.GetValues("Origin").Single());
+            var start = int.Parse(Query(query, "startIndex") ?? "1", System.Globalization.CultureInfo.InvariantCulture);
+            // The server sends at most two entries per page, whatever count asks for.
+            static string Page(string key, int start, params object[] all) => JsonSerializer.Serialize(new Dictionary<string, object>
+            {
+                ["totalResults"] = all.Length, ["startIndex"] = start, [key] = all.Skip(start - 1).Take(2).ToArray()
+            });
+            return path switch
+            {
+                "/identityprovider/validate" => (HttpStatusCode.OK, """{"id":"u9","userName":"acre-reader"}"""),
+                "/identityprovider/scim/users" => (HttpStatusCode.OK, Page("resources", start,
+                    new { id = "u1", userName = "mmuster", displayName = "Max Muster", emails = new object[] { new { value = "old@example.test" }, new { value = "max@example.test", primary = true } },
+                        groups = new object[] { new { value = AdGroupGuid } } },
+                    new { id = "u2", userName = "CORP\\pfrei", name = new { givenName = "Petra", familyName = "Frei" }, preferredLanguage = "de-CH",
+                        groups = new object[] { new { value = "loc" } } },
+                    new { id = "u3", userName = "admin", displayName = "Admin", groups = Array.Empty<object>() })),
+                "/identityprovider/scim/groups" => (HttpStatusCode.OK, Page("Resources", start,
+                    new { id = AdGroupGuid.ToUpperInvariant(), displayName = "IT-Admins", members = new object[] { new { value = "u1", type = "user" } } },
+                    new { id = "loc", displayName = "Rechnungsfreigabe" })),
+                "/identityprovider/scim/groups/loc" => (HttpStatusCode.OK, JsonSerializer.Serialize(new
+                {
+                    id = "loc", displayName = "Rechnungsfreigabe",
+                    members = new object[] { new { value = "u2" }, new { value = AdGroupGuid.ToUpperInvariant(), type = "group" } }
+                })),
+                "/identityprovider/scim/groups/dc4885ef-a72c-4489-95a1-f37269d6e48d" => (HttpStatusCode.OK, JsonSerializer.Serialize(new
+                {
+                    id = "DC4885EF-A72C-4489-95A1-F37269D6E48D", displayName = "Administrators", members = new object[] { new { value = "u3", type = "user" } }
+                })),
+                "/dmsconfig/r" when Cloud => (HttpStatusCode.OK, """{"_embedded":{"repositories":[{"id":"R1","name":"Archiv"}]}}"""),
+                "/dmsconfig/r/R1/permissions" when Cloud => (HttpStatusCode.OK, $$$"""
+                    {"_embedded":{"permissions":[{"id":"p1","name":"Kreditoren","restrictions":[{"key":"CATEGORY","value":"invoice"}],
+                      "assignments":[
+                        {"subject":"loc","type":"GROUP","read":"ALLOWED","write":"ALLOWED","delete":"DENIED"},
+                        {"subject":"{{{AdGroupGuid}}}","type":"GROUP","read":"INHERITED","write":"DENIED","delete":"DENIED"},
+                        {"subject":"app-x","type":"APP","read":"ALLOWED","write":"ALLOWED","delete":"ALLOWED"},
+                        {"subject":"nobody","type":"GROUP","read":"DENIED","write":"DENIED","delete":"DENIED"}]}]}}
+                    """),
+                _ => (HttpStatusCode.NotFound, "{}")
+            };
+        }
+    }
+
+    [Fact]
+    public async Task DVelop_groups_and_administrators_become_reviewable_groups_and_cloud_permissions_are_read()
+    {
+        var source = new DirectorySource
+        {
+            Id = 9, Kind = DirectoryKind.DVelop, Name = "DMS", BaseUrl = "https://dms.example.test", Secret = secrets.Protect("api-key")
+        };
+        var onPremises = new DVelopApi();
+        var connector = new DVelopConnector(onPremises, secrets, TimeProvider.System);
+        await connector.TestAsync(source, CancellationToken.None);
+        var inventory = await connector.ReadAsync(source, CancellationToken.None);
+
+        // Pages follow totalResults even when the server returns fewer entries than asked for.
+        Assert.Equal(["u1", "u2", "u3"], inventory.Objects.Values.Where(o => o.Kind == ObjectKind.User).Select(o => o.Id).Order());
+        Assert.Contains(onPremises.Requests, r => r.EndsWith("/scim/users?startIndex=3&count=500", StringComparison.Ordinal));
+        var max = inventory.Objects["u1"];
+        Assert.Equal(("Max Muster", "max@example.test", "mmuster", (bool?)null), (max.Name, max.Address, max.Login, max.Enabled));
+        Assert.Equal(("Petra Frei", "CORP\\pfrei"), (inventory.Objects["u2"].Name, inventory.Objects["u2"].Login));
+
+        // A group read from AD keeps its GUID for the link to the AD group; a d.velop group's members are read on their own.
+        var adCopy = inventory.Objects[DVelopConnector.GroupId(AdGroupGuid.ToUpperInvariant())];
+        Assert.Equal((AdGroupGuid.ToUpperInvariant(), Facets.Group), (adCopy.CopyOf, adCopy.Facet));
+        Assert.Equal(["u1"], inventory.Groups[adCopy.Id].Members);
+        Assert.Equal(["group:" + AdGroupGuid.ToUpperInvariant(), "u2"], inventory.Groups["group:loc"].Members.Order(StringComparer.Ordinal));
+
+        // The administrator group is read even though the list leaves it out, and is never linked to AD.
+        var admins = inventory.Objects["group:DC4885EF-A72C-4489-95A1-F37269D6E48D"];
+        Assert.Equal(("Administrators (d.velop)", Facets.Role, (string?)null), (admins.Name, admins.Facet, admins.CopyOf));
+        Assert.True(Msg.TryDecode(admins.Detail, out var scope));
+        Assert.Equal("dvelop.admins", scope!.Key);
+        Assert.Equal(["u3"], inventory.Groups[admins.Id].Members);
+
+        // On premises there is no DmsConfig: nothing is missing, nothing fails.
+        Assert.DoesNotContain(inventory.Objects.Keys, k => k.StartsWith("permission:", StringComparison.Ordinal));
+        Assert.All(inventory.Groups.Values, g => Assert.Null(g.Error));
+        Assert.Equal(["GET"], onPremises.Methods.Distinct());
+
+        var cloud = new DVelopApi { Cloud = true };
+        inventory = await new DVelopConnector(cloud, secrets, TimeProvider.System).ReadAsync(source, CancellationToken.None);
+        var write = inventory.Objects[DVelopConnector.PermissionId("R1", "p1", "rw")];
+        Assert.Equal(("Archiv: Kreditoren (Read, Write)", Facets.Permission), (write.Name, write.Facet));
+        Assert.True(Msg.TryDecode(write.Detail, out var limit));
+        Assert.Equal(("dvelop.permission-scope", "CATEGORY = invoice"), (limit!.Key, limit.Args[0]));
+        Assert.Equal(["group:loc"], inventory.Groups[write.Id].Members);
+        Assert.Equal(["group:" + AdGroupGuid], inventory.Groups[DVelopConnector.PermissionId("R1", "p1", "r")].Members);
+        // Apps are part of d.velop, and an assignment that grants nothing is no access.
+        Assert.False(inventory.Objects.ContainsKey(DVelopConnector.PermissionId("R1", "p1", "rwd")));
+        Assert.Equal(["GET"], cloud.Methods.Distinct());
+    }
+
     // ---------------------------------------------------------------- Directory relations
 
     [DatabaseFact]
@@ -240,7 +343,8 @@ public sealed class ApplicationSourceTests : IAsyncLifetime
         var ad = new DirectorySource { Kind = DirectoryKind.AdDs, Name = "corp" };
         var entra = new DirectorySource { Kind = DirectoryKind.Entra, Name = "tenant" };
         var vault = new DirectorySource { Kind = DirectoryKind.Delinea, Name = "vault" };
-        db.Sources.AddRange(ad, entra, vault);
+        var dms = new DirectorySource { Kind = DirectoryKind.DVelop, Name = "dms" };
+        db.Sources.AddRange(ad, entra, vault, dms);
         await db.SaveChangesAsync();
         DirectoryObject User(DirectorySource source, string id, string name, string? mail, string? login, bool enabled = true) => new()
         {
@@ -256,7 +360,9 @@ public sealed class ApplicationSourceTests : IAsyncLifetime
         var vaultLocal = User(vault, "12", "Local Admin", null, "local-admin");
         var adGroup = new DirectoryObject { SourceId = ad.Id, ExternalId = "5b6d2f43-0000-0000-0000-000000000022", Kind = ObjectKind.Group, Name = "IT-Admins" };
         var vaultGroup = new DirectoryObject { SourceId = vault.Id, ExternalId = "group:22", Kind = ObjectKind.Group, Name = "IT-Admins", CopyOf = "5b6d2f43-0000-0000-0000-000000000022" };
-        db.Objects.AddRange(adMax, adOld, entraMax, entraOnly, vaultMax, vaultOld, vaultCloud, vaultLocal, adGroup, vaultGroup);
+        var dmsGroup = new DirectoryObject { SourceId = dms.Id, ExternalId = "group:" + AdGroupGuid.ToUpperInvariant(), Kind = ObjectKind.Group, Name = "IT-Admins", CopyOf = AdGroupGuid };
+        var dmsLocal = new DirectoryObject { SourceId = dms.Id, ExternalId = "group:loc", Kind = ObjectKind.Group, Name = "Rechnungsfreigabe" };
+        db.Objects.AddRange(adMax, adOld, entraMax, entraOnly, vaultMax, vaultOld, vaultCloud, vaultLocal, adGroup, vaultGroup, dmsGroup, dmsLocal);
         await db.SaveChangesAsync();
 
         var people = await PersonMatch.FindAsync(db, new[] { vaultMax, vaultOld, vaultCloud, vaultLocal }
@@ -284,8 +390,9 @@ public sealed class ApplicationSourceTests : IAsyncLifetime
         Assert.True(shown[vaultLocal.Id].Matched);
         Assert.Null(shown[vaultLocal.Id].Person);
 
-        var link = await GroupLinks.Query(db).SingleAsync();
-        Assert.Equal((vaultGroup.Id, adGroup.Id), (link.CopyId, link.OriginalId));
+        var links = await GroupLinks.Query(db).OrderBy(l => l.CopyId).Select(l => new { l.CopyId, l.OriginalId }).ToListAsync();
+        // The Secret Server and d.velop copies of the AD group are covered by its review; the d.velop group of its own is not.
+        Assert.Equal([new { CopyId = vaultGroup.Id, OriginalId = adGroup.Id }, new { CopyId = dmsGroup.Id, OriginalId = adGroup.Id }], links);
         Assert.True(await db.Objects.AnyAsync(o => o.Id == vaultGroup.Id && GroupLinks.Query(db).Any(l => l.CopyId == o.Id)));
     }
 

@@ -7,14 +7,14 @@ namespace Acre.Directory;
 public sealed record DirectoryPerson(long Id, string Name, string SourceName, DirectoryKind SourceKind, bool? Enabled);
 
 /// <summary>
-/// Matches application accounts (Abacus, Secret Server) to users of the enabled AD and Entra sources: first by mail
+/// Matches application accounts (Abacus, Secret Server, d.velop) to users of the enabled AD and Entra sources: first by mail
 /// address, then by sign-in name (an AD sAMAccountName, with "DOMAIN\" or "@domain" removed, or an Entra UPN). AD wins
 /// over Entra when both match, because Entra usually holds a copy of the same AD account. No match is a finding too:
 /// an application account nobody in the directory owns.
 /// </summary>
 public static class PersonMatch
 {
-    public static bool Applies(DirectoryKind kind) => kind is DirectoryKind.Abacus or DirectoryKind.Delinea;
+    public static bool Applies(DirectoryKind kind) => kind is DirectoryKind.Abacus or DirectoryKind.Delinea or DirectoryKind.DVelop;
 
     public sealed record Account(long Id, string? Address, string? Login);
 

@@ -77,6 +77,7 @@ nav:
       - Microsoft Entra ID: guide/entra-id.md
       - Abacus: guide/abacus.md
       - Delinea Secret Server: guide/secret-server.md
+      - d.velop documents: guide/dvelop.md
       - Groups, folders and owners: guide/organization.md
       - Review schedules: guide/schedules.md
       - Running reviews: guide/reviews.md

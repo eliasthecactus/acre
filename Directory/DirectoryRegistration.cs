@@ -34,7 +34,7 @@ public static class DirectoryRegistration
             client.MaxResponseContentBufferSize = 64 * 1024 * 1024;
         }).ConfigurePrimaryHttpMessageHandler(sp =>
         {
-            // Abacus and Secret Server run on premises, usually with a certificate from the company's own authority.
+            // Abacus, Secret Server and d.velop often run on premises, usually with a certificate from the company's own authority.
             var trust = sp.GetRequiredService<TrustStore>();
             return new SocketsHttpHandler
             {
@@ -52,6 +52,7 @@ public static class DirectoryRegistration
         services.AddSingleton<IDirectoryConnector, EntraConnector>();
         services.AddSingleton<IDirectoryConnector, AbacusConnector>();
         services.AddSingleton<IDirectoryConnector, DelineaConnector>();
+        services.AddSingleton<IDirectoryConnector, DVelopConnector>();
         services.AddSingleton(sp => new OwnerDirectory(sp.GetServices<IDirectoryConnector>(), sp.GetRequiredService<TimeProvider>()));
         services.AddScoped(sp => new DirectoryService(sp.GetRequiredService<AcreDb>(), sp.GetRequiredService<AlertService>(),
             sp.GetRequiredService<AuditLog>(), sp.GetRequiredService<SecretBox>(), sp.GetRequiredService<WorkerSignal>(),

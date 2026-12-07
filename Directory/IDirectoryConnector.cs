@@ -38,7 +38,8 @@ public static class Facets
     public const string Class = "class";
     public const string Folder = "folder";
     public const string Secret = "secret";
-    public static readonly string[] All = [Role, Group, Class, Folder, Secret];
+    public const string Permission = "permission";
+    public static readonly string[] All = [Role, Group, Class, Folder, Secret, Permission];
 }
 
 internal sealed class GroupMembership

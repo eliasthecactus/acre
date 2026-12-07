@@ -91,6 +91,9 @@ else
             <li class="nav-item" role="presentation">
                 <a href="#guide-delinea" class="nav-link" data-bs-toggle="tab" role="tab" aria-selected="false" tabindex="-1"><icon name="key" class="me-2" /> @Ui.Enum(DirectoryKind.Delinea)</a>
             </li>
+            <li class="nav-item" role="presentation">
+                <a href="#guide-dvelop" class="nav-link" data-bs-toggle="tab" role="tab" aria-selected="false" tabindex="-1"><icon name="file-text" class="me-2" /> @Ui.Enum(DirectoryKind.DVelop)</a>
+            </li>
         </ul>
     </div>
     <div class="card-body tab-content">
@@ -98,5 +101,6 @@ else
         <div class="tab-pane" id="guide-entra" role="tabpanel"><partial name="_SetupGuide" model="DirectoryKind.Entra" /></div>
         <div class="tab-pane" id="guide-abacus" role="tabpanel"><partial name="_SetupGuide" model="DirectoryKind.Abacus" /></div>
         <div class="tab-pane" id="guide-delinea" role="tabpanel"><partial name="_SetupGuide" model="DirectoryKind.Delinea" /></div>
+        <div class="tab-pane" id="guide-dvelop" role="tabpanel"><partial name="_SetupGuide" model="DirectoryKind.DVelop" /></div>
     </div>
 </div>

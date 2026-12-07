@@ -3,10 +3,10 @@ using Acre.Web;
 namespace Acre.Data;
 
 /// <summary>
-/// Where accounts and access come from. <see cref="AdDs"/> and <see cref="Entra"/> are directories; <see cref="Abacus"/> and
-/// <see cref="Delinea"/> are applications whose roles, groups and permissions are reviewed like groups.
+/// Where accounts and access come from. <see cref="AdDs"/> and <see cref="Entra"/> are directories; <see cref="Abacus"/>,
+/// <see cref="Delinea"/> and <see cref="DVelop"/> are applications whose roles, groups and permissions are reviewed like groups.
 /// </summary>
-public enum DirectoryKind { AdDs, Entra, Abacus, Delinea }
+public enum DirectoryKind { AdDs, Entra, Abacus, Delinea, DVelop }
 public enum ObjectKind { Group, User, Device, ServicePrincipal, ForeignPrincipal, Other }
 public enum Recurrence { Weekly, Monthly, EveryNDays }
 public enum ReviewState { Blocked, Open, Approved, IssueReported, Expired, Cancelled }

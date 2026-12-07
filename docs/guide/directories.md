@@ -10,15 +10,15 @@ Acre supports two kinds of directory sources:
 | Scope | One domain per source | One tenant per source |
 | Guide | [Active Directory](active-directory.md) | [Microsoft Entra ID](entra-id.md) |
 
-It also reads the permissions of two applications, so owners review who may use them:
+It also reads the permissions of three applications, so owners review who may use them:
 
-| | Abacus | Delinea Secret Server |
-| --- | --- | --- |
-| Protocol | User management REST API over HTTPS | REST API over HTTPS (on premises) |
-| Account | A service user with the user provisioning interface | An application account with a read-only role |
-| Credential | Client ID and client secret | Password |
-| Reviewed as groups | Roles, user groups, administrative user classes | Groups, roles, folder permissions, secret permissions |
-| Guide | [Abacus](abacus.md) | [Secret Server](secret-server.md) |
+| | Abacus | Delinea Secret Server | d.velop documents (d.3) |
+| --- | --- | --- | --- |
+| Protocol | User management REST API over HTTPS | REST API over HTTPS (on premises) | Identity provider SCIM over HTTPS (on premises or cloud) |
+| Account | A service user with the user provisioning interface | An application account with a read-only role | A technical user without administrator rights |
+| Credential | Client ID and client secret | Password | API key |
+| Reviewed as groups | Roles, user groups, administrative user classes | Groups, roles, folder permissions, secret permissions | Groups, administrators, repository permissions (cloud) |
+| Guide | [Abacus](abacus.md) | [Secret Server](secret-server.md) | [d.velop](dvelop.md) |
 
 ![Directory sources](../assets/screens/integrations.png)
 
@@ -59,7 +59,7 @@ Acre never treats "could not read" as "empty". A group whose members cannot be r
 
 ## Account matching for applications
 
-Accounts in Abacus and Secret Server belong to people who also have an Active Directory or Entra ID account. Acre
+Accounts in Abacus, Secret Server and d.velop belong to people who also have an Active Directory or Entra ID account. Acre
 matches them so a reviewer sees who an application account belongs to and whether that person still works there:
 
 1. By mail address, against users in enabled AD and Entra sources.

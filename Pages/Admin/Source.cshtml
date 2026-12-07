@@ -7,8 +7,10 @@
     var entra = source is null || source.Kind == DirectoryKind.Entra;
     var abacus = source is null || source.Kind == DirectoryKind.Abacus;
     var delinea = source is null || source.Kind == DirectoryKind.Delinea;
+    var dvelop = source is null || source.Kind == DirectoryKind.DVelop;
     var kinds = new[] { (DirectoryKind.AdDs, "secondary", "source.kind.ad-hint"), (DirectoryKind.Entra, "azure", "source.kind.entra-hint"),
-        (DirectoryKind.Abacus, "orange", "source.kind.abacus-hint"), (DirectoryKind.Delinea, "purple", "source.kind.delinea-hint") };
+        (DirectoryKind.Abacus, "orange", "source.kind.abacus-hint"), (DirectoryKind.Delinea, "purple", "source.kind.delinea-hint"),
+        (DirectoryKind.DVelop, "cyan", "source.kind.dvelop-hint") };
 }
 @section Pretitle { <a asp-page="Integrations"><icon name="arrow-left" class="icon-sm" /> @Ui.T("integrations.title")</a> }
 @section Actions {
@@ -201,6 +203,19 @@
                         </div>
                     </fieldset>
                 }
+                @if (dvelop)
+                {
+                    <fieldset class="mb-4" data-kind="DVelop">
+                        <legend class="h4 d-flex align-items-center gap-2 mb-3"><icon name="file-text" class="text-secondary" /> @Ui.Enum(DirectoryKind.DVelop)</legend>
+                        <div class="row g-3">
+                            <div class="col-md-7">
+                                <label class="form-label" for="dvelop-url">@Ui.T("source.app.url")</label>
+                                <input id="dvelop-url" name="Input.BaseUrl" value="@Model.Input.BaseUrl" class="form-control" type="url" maxlength="2048" placeholder="https://dms.example.org" />
+                            </div>
+                            <div class="col-12"><div class="form-hint">@Ui.T("source.dvelop.hint")</div></div>
+                        </div>
+                    </fieldset>
+                }
                 <fieldset>
                     <legend class="h4 d-flex align-items-center gap-2 mb-3"><icon name="key" class="text-secondary" /> @Ui.T("source.secret")</legend>
                     <input id="Input_Secret" name="Input.Secret" class="form-control" type="password" autocomplete="new-password" maxlength="8192" aria-label="@Ui.T("source.secret")"
@@ -251,6 +266,10 @@
                     @if (delinea)
                     {
                         <div data-kind="Delinea"><partial name="_SetupGuide" model="DirectoryKind.Delinea" /></div>
+                    }
+                    @if (dvelop)
+                    {
+                        <div data-kind="DVelop"><partial name="_SetupGuide" model="DirectoryKind.DVelop" /></div>
                     }
                 </div>
             </div>

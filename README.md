@@ -2,7 +2,7 @@
 
 # Acre
 
-**Self-hosted access reviews for Active Directory and Microsoft Entra ID groups, Abacus and Delinea Secret Server.**
+**Self-hosted access reviews for Active Directory and Microsoft Entra ID groups, Abacus, Delinea Secret Server and d.velop.**
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-0f766e.svg)](LICENSE)
 [![Documentation](https://img.shields.io/badge/docs-eliasthecactus.github.io%2Facre-0f766e.svg)](https://eliasthecactus.github.io/acre/)
@@ -24,8 +24,9 @@ audit trail of everything that happened. **It never writes to a directory.**
 
 - **Read-only directory sync.** AD DS over LDAPS or StartTLS, and Microsoft Entra ID through Microsoft Graph
   application permissions. Built-in step-by-step guides create a least-privilege account for each.
-- **Application permissions too.** Abacus roles, user groups and administrators, and Delinea Secret Server groups,
-  roles, folder and secret permissions, with each account matched to its AD or Entra person.
+- **Application permissions too.** Abacus roles, user groups and administrators, Delinea Secret Server groups,
+  roles, folder and secret permissions, and d.velop groups, administrators and repository permissions, with each
+  account matched to its AD or Entra person.
 - **The right reviewer.** Owners are set per group or inherited from platform folders, verified live before every
   invitation, with a fallback mailbox for unowned groups.
 - **Honest snapshots.** Reviews show direct and nested membership as captured. Incomplete data blocks a review
@@ -58,7 +59,7 @@ audit trail of everything that happened. **It never writes to a directory.**
 You need a Linux Docker host and a DNS name. Acre creates its HTTPS certificate itself.
 
 ```sh
-ACRE_IMAGE=ghcr.io/eliasthecactus/acre:1.3.0   # or build it: docker build --pull -t acre:local .
+ACRE_IMAGE=ghcr.io/eliasthecactus/acre:1.4.0   # or build it: docker build --pull -t acre:local .
 docker volume create acre-data
 ```
 
@@ -77,7 +78,8 @@ The full documentation lives at **<https://eliasthecactus.github.io/acre/>**:
 - [Active Directory](https://eliasthecactus.github.io/acre/guide/active-directory/) and
   [Microsoft Entra ID](https://eliasthecactus.github.io/acre/guide/entra-id/) setup with least privilege
 - [Abacus](https://eliasthecactus.github.io/acre/guide/abacus/) and
-  [Delinea Secret Server](https://eliasthecactus.github.io/acre/guide/secret-server/) as review sources
+  [Delinea Secret Server](https://eliasthecactus.github.io/acre/guide/secret-server/) and
+  [d.velop documents](https://eliasthecactus.github.io/acre/guide/dvelop/) as review sources
 - [Running reviews](https://eliasthecactus.github.io/acre/guide/reviews/) and the
   [reviewer guide](https://eliasthecactus.github.io/acre/reviewers/)
 - [Backup and restore](https://eliasthecactus.github.io/acre/operations/backup-restore/),

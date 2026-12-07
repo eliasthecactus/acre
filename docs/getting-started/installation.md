@@ -13,8 +13,8 @@ Acre, its background worker and PostgreSQL 16 run in **one Linux container**. No
 
 - Use a Docker host with reliable storage, DNS and time synchronization.
 - Allow outbound traffic from Acre to your domain controllers (636/3269 or 389/3268), to
-  `login.microsoftonline.com` and `graph.microsoft.com`, to your SMTP relay, and over HTTPS to Abacus and Secret
-  Server if you connect them.
+  `login.microsoftonline.com` and `graph.microsoft.com`, to your SMTP relay, and over HTTPS to Abacus, Secret
+  Server and d.velop if you connect them.
 - Create a DNS name that owners will use to open their review links. Acre issues its HTTPS certificate for it, or
   you upload one later in the console (see [Certificates](../operations/certificates.md)).
 - Limit inbound traffic to the intended users and networks. Acre can also limit its administration to your networks,
@@ -25,7 +25,7 @@ Acre, its background worker and PostgreSQL 16 run in **one Linux container**. No
 Pick an exact version or digest from the [GitHub Releases](https://github.com/eliasthecactus/acre/releases) page.
 
 ```sh
-ACRE_IMAGE=ghcr.io/eliasthecactus/acre:1.3.0
+ACRE_IMAGE=ghcr.io/eliasthecactus/acre:1.4.0
 ACRE_VOLUME=acre-data
 
 docker pull "$ACRE_IMAGE"
@@ -34,11 +34,11 @@ docker volume create "$ACRE_VOLUME"
 
 | Tag | Points to |
 | --- | --- |
-| `1.3.0` (also `v1.3.0`) | Exactly this release. Recommended. |
-| `1.3` | The newest patch release of 1.3. |
+| `1.4.0` (also `v1.4.0`) | Exactly this release. Recommended. |
+| `1.4` | The newest patch release of 1.4. |
 | `latest` | The newest release. Only for tests. |
 
-!!! warning "Do not run `latest` or `1.3` in production"
+!!! warning "Do not run `latest` or `1.4` in production"
     Every new version can migrate the database, and a migrated database cannot go back to the old version. With a
     moving tag, a `docker pull` or an update tool upgrades Acre without the backup an upgrade needs. Pin an exact
     version and upgrade as described in [Upgrades](../operations/upgrades.md).

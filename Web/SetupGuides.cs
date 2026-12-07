@@ -114,11 +114,26 @@ public static class SetupGuides
         new("delinea-acre")
     ];
 
+    public static readonly IReadOnlyList<GuideStep> DVelop =
+    [
+        new("dvelop-user"),
+        new("dvelop-key"),
+        new("dvelop-check", "Bash", """
+            DV=https://dms.example.org
+            read -r -s -p "API key of acre-reader: " KEY; echo
+            curl -s -H "Authorization: Bearer $KEY" -H "Accept: application/json" "$DV/identityprovider/validate" | jq '{userName, displayName}'
+            curl -s -H "Authorization: Bearer $KEY" -H "Accept: application/json" \
+              "$DV/identityprovider/scim/groups?startIndex=1&count=5" | jq '.totalResults, [(.resources // .Resources)[].displayName]'
+            """),
+        new("dvelop-acre")
+    ];
+
     public static IReadOnlyList<GuideStep> For(DirectoryKind kind) => kind switch
     {
         DirectoryKind.Entra => Entra,
         DirectoryKind.Abacus => Abacus,
         DirectoryKind.Delinea => Delinea,
+        DirectoryKind.DVelop => DVelop,
         _ => AdDs
     };
 
@@ -128,6 +143,7 @@ public static class SetupGuides
         DirectoryKind.Entra => "entra",
         DirectoryKind.Abacus => "abacus",
         DirectoryKind.Delinea => "delinea",
+        DirectoryKind.DVelop => "dvelop",
         _ => "ad"
     };
 }
