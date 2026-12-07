@@ -28,7 +28,7 @@
 - Links are revoked when a review is reissued, rerouted, superseded or closed, and when a new snapshot version is
   sent.
 - Links to the fallback mailbox only work for an administrator signed in with two factors.
-- A reviewer sees only the group and snapshot of their own review.
+- A reviewer sees only the review item and snapshot of their own review.
 
 ## Data protection
 

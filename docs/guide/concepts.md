@@ -5,7 +5,7 @@ This page explains the terms used throughout Acre and how they fit together.
 ```mermaid
 flowchart TD
   D[(AD DS / Entra ID)] -- read-only sync --> S[Directory source]
-  S --> G[Groups and members]
+  S --> G[Review items and members]
   G --> F[Platform folders]
   F -- inherited owner --> O[Owner]
   G -- explicit owner --> O
@@ -28,28 +28,30 @@ catalog and followed through that domain's own source.
 
 See [Directory sources](directories.md).
 
-## Group
+## Review item
 
-Every group a source lists becomes a group in Acre. Its page shows the inventory status, its direct membership, its
+A **review item** is anything Acre reviews: an AD or Entra group, an Abacus role or user class, a Secret Server folder or
+secret permission, a d.velop repository permission and so on. Every such object a source lists becomes a review item
+in Acre, and all kinds are reviewed the same way; a badge shows the kind. Its page shows the inventory status, its direct membership, its
 effective owner, its placement in a folder and its schedule. Groups that only appear as members of another
 directory's group (foreign groups) are shown, but cannot be placed, owned or reviewed.
 
 Membership that cannot be read completely (for example because the account lacks permission, or the group hides its
-members) is marked **incomplete**. Reviews of such groups wait instead of showing a misleading empty list.
+members) is marked **incomplete**. Reviews of such review items wait instead of showing a misleading empty list.
 
 ## Platform folder
 
-Folders organize imported groups across sources, for example by department or application. They exist only in Acre:
-they do not change directory membership or nesting. A folder can have an owner; groups and subfolders without a
-closer assignment inherit it.
+Folders organize imported review items across sources, for example by department or application. They exist only in Acre:
+they do not change directory membership or nesting. A folder can have an owner; review items and subfolders without
+a closer assignment inherit it.
 
 ## Owner
 
-The **owner** receives the review invitations for a group. Acre resolves the **effective owner** like this:
+The **owner** receives the review invitations for a review item. Acre resolves the **effective owner** like this:
 
-1. the owner assigned to the group itself, otherwise
+1. the owner assigned to the review item itself, otherwise
 2. the owner of the nearest ancestor folder that has one, otherwise
-3. nobody: the group is **unowned** and its reviews go to the fallback mailbox.
+3. nobody: the review item is **unowned** and its reviews go to the fallback mailbox.
 
 Owners are directory users from enabled, successfully synchronized sources. Before each invitation Acre checks the
 owner **live** in the directory: a missing or disabled account, an unknown status or a missing mail address routes the
@@ -63,7 +65,7 @@ owners or decide in the console under *Reviews → Fallback*.
 
 ## Review
 
-A **review** asks the owner to confirm a group's membership. It is started by the schedule or manually by an
+A **review** asks the owner to confirm a review item's membership. It is started by the schedule or manually by an
 administrator. Its states:
 
 | State | Meaning |
@@ -73,13 +75,13 @@ administrator. Its states:
 | **Approved** | The owner confirmed the membership. |
 | **Issue reported** | The owner reported that someone should be added or removed. An administrator records a resolution. |
 | **Expired** | Superseded by the next scheduled occurrence before a decision was made. |
-| **Cancelled** | The group was removed from the directory, its source was disabled, or an administrator cancelled the review. |
+| **Cancelled** | The review item was removed from the directory, its source was disabled, or an administrator cancelled the review. |
 
-A group has at most one active (blocked or open) review at a time.
+A review item has at most one active (blocked or open) review at a time.
 
 ## Snapshot
 
-A **snapshot** is the membership of the group when the review was prepared: direct members and effective members
+A **snapshot** is the membership of the review item when the review was prepared: direct members and effective members
 including nested groups. *Settings → General → Maximum snapshot age* defines how old the underlying data may be. If
 the membership changes while a review is open, Acre takes a new snapshot version. The owner always sees and decides
 about the current version; a decision about an older one is not saved.
@@ -87,13 +89,13 @@ about the current version; a decision about an older one is not saved.
 ## Packet and review mail
 
 A **packet** collects the reviews of one recipient and one occurrence. The recipient gets one invitation for the
-whole packet, at most one follow-up a day when groups are added, and one reminder. Owner mails carry a personal link
-(`/Review?token=...`) to a page listing all groups of the packet. The token is random, stored only as a hash and
+whole packet, at most one follow-up a day when review items are added, and one reminder. Owner mails carry a personal link
+(`/Review?token=...`) to a page listing all review items of the packet. The token is random, stored only as a hash and
 expires one day after the last deadline or when a new link is sent. See [Review mails](reviews.md#review-mails).
 
 ## Alert
 
-An **alert** is a condition that needs an administrator: a failed synchronization, an unowned group, an unusable
+An **alert** is a condition that needs an administrator: a failed synchronization, an unowned review item, an unusable
 owner, an overdue review, a reported issue, failing mail delivery and similar. Alerts appear on the dashboard and in
 the activity log and are mailed to the fallback mailbox as a digest. They clear themselves when the condition is
 resolved.

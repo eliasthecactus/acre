@@ -127,7 +127,7 @@ public partial class LocalizationTests
 
         var german = Text.Render(Cultures.Formatting("de", Zurich), stored);
         Assert.Contains("Überprüfung #42", german);
-        Assert.Contains("1'200 Gruppe(n)", german);
+        Assert.Contains("1'200 Prüfobjekt(en)", german);
         var english = Text.Render(Cultures.Formatting("en", Zurich), stored);
         Assert.Contains("1,200", english);
     }

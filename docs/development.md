@@ -78,7 +78,7 @@ Icons are used with the tag helper `<icon name="..."/>`; only icons listed in `b
 | `Infrastructure/` | Background worker, secret encryption, recovery command |
 | `Localization/` | Text lookup, cultures and resource files |
 | `Notifications/` | SMTP transport, mail templates and outbox |
-| `Organization/` | Groups, owners, schedules |
+| `Organization/` | Review items, owners, schedules |
 | `Pages/` | Razor Pages: console (`Admin/`), review, setup, account |
 | `Reviews/` | Review lifecycle, snapshots and decisions |
 | `Web/` | Branding, icons, time zones, setup guides, UI helpers |

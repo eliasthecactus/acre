@@ -304,6 +304,91 @@ public sealed class OrganizationTests : IAsyncLifetime
         Assert.Equal(2, await db.Audit.CountAsync(a => a.Action.StartsWith("group.description.")));
     }
 
+    [DatabaseFact]
+    public async Task The_item_list_filters_by_type_source_folder_owner_and_review_and_sorts()
+    {
+        var (alice, bob) = await SeedPeopleAsync();
+        var ids = new Dictionary<string, long>();
+        await WithDbAsync(async db =>
+        {
+            var corp = await db.Sources.FirstAsync();
+            var docs = new DirectorySource { Kind = DirectoryKind.DVelop, Name = "docs", Host = "https://dms.test", Enabled = true };
+            db.Sources.Add(docs);
+            await db.SaveChangesAsync();
+            DirectoryObject Item(DirectorySource source, string name, string? facet = null, bool missing = false) =>
+                new() { SourceId = source.Id, ExternalId = name.ToLowerInvariant(), Kind = ObjectKind.Group, Name = name, Facet = facet, Missing = missing };
+            var items = new[]
+            {
+                Item(corp, "Alpha"), Item(corp, "Beta", Facets.Role), Item(corp, "Gamma"), Item(corp, "Delta"),
+                Item(corp, "Removed", missing: true), Item(docs, "Perm", Facets.Permission)
+            };
+            db.Objects.AddRange(items);
+            await db.SaveChangesAsync();
+            foreach (var item in items)
+                ids[item.Name] = item.Id;
+            db.Edges.AddRange(new MembershipEdge { GroupId = ids["Delta"], MemberId = alice }, new MembershipEdge { GroupId = ids["Delta"], MemberId = bob });
+            // The last decision is kept on the item, also after old reviews are deleted.
+            db.GroupSettings.AddRange(new GroupSetting { GroupId = ids["Alpha"], LastReviewedAt = Start.AddDays(-400) },
+                new GroupSetting { GroupId = ids["Beta"], LastReviewedAt = Start.AddDays(-10) });
+            db.Reviews.Add(new Review { GroupId = ids["Beta"], OpenedAt = Start.AddDays(-5), State = ReviewState.Open, Overdue = true });
+            await db.SaveChangesAsync();
+        });
+        await using var scope = services.CreateAsyncScope();
+        var organization = scope.ServiceProvider.GetRequiredService<OrganizationService>();
+        var db = scope.ServiceProvider.GetRequiredService<AcreDb>();
+        var it = await organization.CreateFolderAsync("IT", null, alice, Actor, default);
+        var apps = await organization.CreateFolderAsync("Apps", it, bob, Actor, default);
+        Assert.True(await organization.SetGroupOwnerAsync(ids["Alpha"], bob, Actor, default));
+        Assert.True(await organization.MoveGroupAsync(ids["Beta"], it, Actor, default));
+        Assert.True(await organization.MoveGroupAsync(ids["Gamma"], apps, Actor, default));
+
+        async Task<string> ListAsync(Action<Pages.Admin.GroupsModel> filter)
+        {
+            var model = new Pages.Admin.GroupsModel(db, organization, scope.ServiceProvider.GetRequiredService<AuditLog>(), clock);
+            filter(model);
+            var all = await Pages.Admin.Organization.LoadAsync(db, [], default);
+            return string.Join(',', await model.Matching(all).Select(r => r.Row.Group.Name).ToArrayAsync());
+        }
+
+        Assert.Equal("Alpha,Beta,Delta,Gamma,Perm", await ListAsync(_ => { }));
+        Assert.Equal("Alpha,Beta,Delta,Gamma,Perm,Removed", await ListAsync(m => m.IncludeRemoved = true));
+        // Type: "group" also covers items without a facet; a source kind narrows to its sources.
+        Assert.Equal("Alpha,Delta,Gamma", await ListAsync(m => m.Type = "group"));
+        Assert.Equal("Beta", await ListAsync(m => m.Type = Facets.Role));
+        Assert.Equal("Perm", await ListAsync(m => m.Kind = DirectoryKind.DVelop));
+        // A folder alone, with its subfolders, and the root.
+        Assert.Equal("Beta", await ListAsync(m => m.FolderId = it));
+        Assert.Equal("Beta,Gamma", await ListAsync(m => { m.FolderId = it; m.Sub = true; }));
+        Assert.Equal("Alpha,Delta,Perm", await ListAsync(m => m.FolderId = 0));
+        // Assignment and the effective owner, direct or inherited from the closest folder owner.
+        Assert.Equal("Alpha", await ListAsync(m => m.Assignment = "direct"));
+        Assert.Equal("Beta,Gamma", await ListAsync(m => m.Assignment = "inherited"));
+        Assert.Equal("Delta,Perm", await ListAsync(m => m.Assignment = "none"));
+        Assert.Equal("Delta,Perm", await ListAsync(m => m.Unowned = true));
+        Assert.Equal("Beta", await ListAsync(m => m.OwnerId = alice));
+        Assert.Equal("Alpha,Gamma", await ListAsync(m => m.OwnerId = bob));
+        // Review state: open and overdue reviews, never decided, and no decision in the last days.
+        Assert.Equal("Beta", await ListAsync(m => m.Review = "open"));
+        Assert.Equal("Beta", await ListAsync(m => m.Review = "overdue"));
+        Assert.Equal("Delta,Gamma,Perm", await ListAsync(m => m.Review = "never"));
+        Assert.Equal("Alpha,Delta,Gamma,Perm", await ListAsync(m => m.Review = "older"));
+        Assert.Equal("Delta,Gamma,Perm", await ListAsync(m => { m.Review = "older"; m.Days = 500; }));
+        // Sorting; never reviewed counts as the oldest review.
+        Assert.StartsWith("Delta,", await ListAsync(m => m.Sort = "-members"));
+        Assert.Equal("Perm,Gamma,Delta,Beta,Alpha", await ListAsync(m => m.Sort = "-name"));
+        Assert.Equal("Delta,Gamma,Perm,Alpha,Beta", await ListAsync(m => m.Sort = "reviewed"));
+        Assert.Equal("Beta,Alpha,Delta,Gamma,Perm", await ListAsync(m => m.Sort = "-reviewed"));
+        Assert.Equal("Alpha,Beta,Delta,Gamma,Perm", await ListAsync(m => m.Sort = "bogus"));
+
+        // A saved view keeps only what differs from the defaults.
+        var saved = new Pages.Admin.GroupsModel(db, organization, scope.ServiceProvider.GetRequiredService<AuditLog>(), clock)
+        {
+            Type = Facets.Role, FolderId = it, Sub = true, Review = "older", Sort = "-reviewed", P = 3
+        };
+        Assert.Equal("type=role&folderId=" + it + "&sub=true&review=older&days=365&sort=-reviewed",
+            Pages.Admin.GroupsModel.QueryString(saved.Route(withPage: false)));
+    }
+
     private async Task<long> SeedSourceAsync(string name = "corp")
     {
         long id = 0;

@@ -1,7 +1,7 @@
 # Running reviews
 
 **Reviews** lists all reviews with filter tabs (*Actionable*, *Fallback*, *Blocked*, *Overdue*, *Unresolved issues*,
-*All reviews*) and links to each group's history.
+*All reviews*) and links to each review item's history.
 
 ## Lifecycle
 
@@ -14,8 +14,8 @@ stateDiagram-v2
   Open --> IssueReported: owner reports an issue
   Open --> Expired: next occurrence supersedes it
   Blocked --> Expired: next occurrence supersedes it
-  Open --> Cancelled: group removed or source disabled
-  Blocked --> Cancelled: group removed or source disabled
+  Open --> Cancelled: review item removed or source disabled
+  Blocked --> Cancelled: review item removed or source disabled
   Approved --> [*]
   IssueReported --> [*]: resolution recorded
   Expired --> [*]
@@ -24,20 +24,20 @@ stateDiagram-v2
 
 ## Review mails
 
-Acre never sends one email per group. Reviews are collected in **packets**: one packet per recipient and schedule
+Acre never sends one email per review item. Reviews are collected in **packets**: one packet per recipient and schedule
 occurrence. Each recipient gets:
 
 | Email | When |
 | --- | --- |
-| **Invitation** | Once per occurrence, 15 minutes after the first review of the packet is ready, so that all groups of the same run arrive together. If some groups of the run are still blocked, Acre waits for them up to two hours. |
-| **Follow-up** | Only if groups were added to the packet afterwards (new reviews, rerouting, new snapshots). At most one a day. |
-| **Reminder** | Once, after the configured number of days, if groups are still open. Owners only. |
+| **Invitation** | Once per occurrence, 15 minutes after the first review of the packet is ready, so that all review items of the same run arrive together. If some review items of the run are still blocked, Acre waits for them up to two hours. |
+| **Follow-up** | Only if review items were added to the packet afterwards (new reviews, rerouting, new snapshots). At most one a day. |
+| **Reminder** | Once, after the configured number of days, if review items are still open. Owners only. |
 
-The **owner mail** is an overview: the number of groups, a few names, the deadline and one link to the
-[review page](../reviewers.md). The owner confirms the correct groups together and opens a single group to report a
-problem.
+The **owner mail** is an overview: the number of review items, a few names, the deadline and one link to the
+[review page](../reviewers.md). The owner confirms the correct review items together and opens a single review item to
+report a problem.
 
-The **fallback mail** contains no link. It summarizes why groups have no reachable owner (no owner assigned, owner
+The **fallback mail** contains no link. It summarizes why review items have no reachable owner (no owner assigned, owner
 disabled, no usable address and so on) and links to the console. Administrators then either assign owners, so the
 reviews go to them, or decide themselves (see below).
 
@@ -53,10 +53,10 @@ to 500 with *Rows per page*) and choose:
 - **Cancel reviews** for open or blocked reviews. Owners are not notified; their links stop working.
 
 **Cancel all in this view** below the list cancels every open and blocked review of the current tab and filter, on
-all pages. Cancelled groups get their next review at the next scheduled date; *Start a manual review* on a group starts
-one earlier. Every decision and cancellation is recorded in **Activity**.
+all pages. Cancelled review items get their next review at the next scheduled date; *Start a manual review* on a review item
+starts one earlier. Every decision and cancellation is recorded in **Activity**.
 
-For groups in the **Fallback** tab you can instead **assign owners** under *Groups* or *Owners*: open reviews are
+For review items in the **Fallback** tab you can instead **assign owners** under *Review items* or *Owners*: open reviews are
 rerouted to the owner and announced in their next mail. A single review can also be decided under **Decide as
 administrator** or cancelled with **Cancel review** on its page.
 
@@ -77,7 +77,7 @@ The page of a review shows:
 While a review is open or blocked, these actions are available:
 
 - **Send the review mail again** checks the routing and sends the recipient one email with a new link for all open
-  groups of their packet. The old link stops working. Use it when an owner lost the email.
+  review items of their packet. The old link stops working. Use it when an owner lost the email.
 - **Move to the fallback mailbox** routes the review to the fallback instead, for example when the owner is on leave.
   It appears in the *Fallback* tab and in the next fallback summary, at most once a day.
 - **Cancel review** closes it without a decision. The owner is not notified.

@@ -2,7 +2,7 @@
 
 Acre reads d.velop documents through the SCIM interface of the **identity provider** with the API key of a technical
 user. It only sends read requests and never reads documents. Groups and the administrators of d.velop become
-reviewable groups. In the d.velop cloud, Acre also reads the **repository permissions** when the key may see them.
+review items. In the d.velop cloud, Acre also reads the **repository permissions** when the key may see them.
 
 The same source works on premises and in the cloud: Acre recognises the cloud by the answers it gets.
 
@@ -18,13 +18,13 @@ The same source works on premises and in the cloud: Acre recognises the cloud by
 
 Lists are read in pages of 500 (`startIndex`, `count`). The API key is sent as `Authorization: Bearer`.
 
-## What becomes a group in Acre
+## What becomes a review item in Acre
 
 | In d.velop | In Acre | Members |
 | --- | --- | --- |
-| Group of the identity provider | Group marked **Group** | Its users and nested groups |
-| Built-in administrator group | Group marked **Role**, for example *Administrators (d.velop)* | Users with administrative rights |
-| Repository permission (cloud) | Group marked **Repository permission**, one per permission and combination of rights, for example *Archiv: Kreditoren (Read, Write)*, with its restrictions as scope | The groups it is assigned to |
+| Group of the identity provider | Review item marked **Group** | Its users and nested groups |
+| Built-in administrator group | Review item marked **Role**, for example *Administrators (d.velop)* | Users with administrative rights |
+| Repository permission (cloud) | Review item marked **Repository permission**, one per permission and combination of rights, for example *Archiv: Kreditoren (Read, Write)*, with its restrictions as scope | The groups it is assigned to |
 
 Assignments to apps are not reviewed: apps are part of d.velop, not people. A permission assignment that denies every
 right is no access and does not appear.

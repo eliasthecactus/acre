@@ -165,6 +165,10 @@ public sealed partial class ReviewService
             ReviewId = review.Id, Version = review.Version, Choice = choice, Actor = actor, At = now,
             Comment = string.IsNullOrWhiteSpace(comment) ? null : comment.Trim(), Late = review.Deadline is { } deadline && now >= deadline
         });
+        var setting = await db.GroupSettings.FindAsync([review.GroupId], ct);
+        if (setting is null)
+            db.GroupSettings.Add(setting = new GroupSetting { GroupId = review.GroupId });
+        setting.LastReviewedAt = now;
         await CloseAsync(review, issue ? ReviewState.IssueReported : ReviewState.Approved, new Msg(issue ? "close.issue" : "close.approved"), actor, now, ct);
         if (issue)
             await AlertAsync(review, "issue", new Msg("review.issue-alert"), ct);

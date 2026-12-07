@@ -2,7 +2,7 @@
 
 Acre reads Abacus through the user management REST API (*provisioning users*, `api/provisioning-users/v1`) with a
 service user. It only sends read requests. Each Abacus **role**, **user group** and administrative **user class**
-becomes a reviewable group in Acre, so owners confirm who may use which part of Abacus.
+becomes a review item in Acre, so owners confirm who may use which part of Abacus.
 
 ## What Acre reads
 
@@ -17,13 +17,13 @@ becomes a reviewable group in Acre, so owners confirm who may use which part of 
 All lists are read page by page. Abacus allows 200 requests per minute; Acre waits when Abacus asks it to
 (HTTP 429 with `Retry-After`).
 
-## What becomes a group in Acre
+## What becomes a review item in Acre
 
 | In Abacus | In Acre | Members |
 | --- | --- | --- |
-| Role | Group marked **Role**, with the menu set and mandants as scope | Users that have the role |
-| User group | Group marked **Group** | Its users and nested user groups |
-| User class main administrator, administrator, supervisor | Group marked **User class**, for example *Abacus main administrators* | Users with that class |
+| Role | Review item marked **Role**, with the menu set and mandants as scope | Users that have the role |
+| User group | Review item marked **Group** | Its users and nested user groups |
+| User class main administrator, administrator, supervisor | Review item marked **User class**, for example *Abacus main administrators* | Users with that class |
 
 The scope of a role (for example *Menu set 3, mandants 7000-7099*) is shown to the owner on the review page, so they
 know what membership means. Disabled Abacus users stay in the snapshot and are marked disabled.

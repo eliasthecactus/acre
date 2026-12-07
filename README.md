@@ -16,8 +16,8 @@
 
 </div>
 
-Acre asks the people who own a group whether its members are still right. It reads group membership from your
-directories, sends each owner a personal review link on a schedule you choose, records the decision and keeps an
+Acre asks the people who own a review item (a group, a role or a permission) whether its members are still right.
+It reads membership from your directories and applications, sends each owner a personal review link on a schedule you choose, records the decision and keeps an
 audit trail of everything that happened. **It never writes to a directory.**
 
 ## Features
@@ -27,11 +27,11 @@ audit trail of everything that happened. **It never writes to a directory.**
 - **Application permissions too.** Abacus roles, user groups and administrators, Delinea Secret Server groups,
   roles, folder and secret permissions, and d.velop groups, administrators and repository permissions, with each
   account matched to its AD or Entra person.
-- **The right reviewer.** Owners are set per group or inherited from platform folders, verified live before every
-  invitation, with a fallback mailbox for unowned groups.
+- **The right reviewer.** Owners are set per review item or inherited from platform folders, verified live before
+  every invitation, with a fallback mailbox for unowned review items.
 - **Honest snapshots.** Reviews show direct and nested membership as captured. Incomplete data blocks a review
-  instead of showing an empty group.
-- **Schedules and reminders.** Weekly, monthly or every N days, with per-group overrides, pauses and manual reviews.
+  instead of showing an empty member list.
+- **Schedules and reminders.** Weekly, monthly or every N days, with per-item overrides, pauses and manual reviews.
 - **No accounts for reviewers.** Owners open a link, see the members and choose *Approve* or *Report an issue*.
 - **Audit, alerts and export.** Append-only audit log, alert digests, and an activity log you can filter, sort and
   export as CSV.
@@ -49,7 +49,7 @@ audit trail of everything that happened. **It never writes to a directory.**
     <td><img src="docs/assets/screens/activity.png" alt="Activity log with filters and CSV export"></td>
   </tr>
   <tr>
-    <td><img src="docs/assets/screens/groups.png" alt="Group inventory with effective owners"></td>
+    <td><img src="docs/assets/screens/groups.png" alt="Review items with effective owners"></td>
     <td><img src="docs/assets/screens/dashboard-dark.png" alt="Dashboard in dark mode"></td>
   </tr>
 </table>
@@ -59,7 +59,7 @@ audit trail of everything that happened. **It never writes to a directory.**
 You need a Linux Docker host and a DNS name. Acre creates its HTTPS certificate itself.
 
 ```sh
-ACRE_IMAGE=ghcr.io/eliasthecactus/acre:1.4.1   # or build it: docker build --pull -t acre:local .
+ACRE_IMAGE=ghcr.io/eliasthecactus/acre:1.5.0   # or build it: docker build --pull -t acre:local .
 docker volume create acre-data
 ```
 

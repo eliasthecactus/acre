@@ -128,7 +128,7 @@ public sealed class PacketFlowTests : IAsyncLifetime
         var followUp = transport.To(Fallback).Last();
         Assert.Equal(5, transport.Sent.Count);
         Assert.Contains("290", followUp.Message.Subject);
-        Assert.Contains("2 more group(s)", followUp.Message.Body, StringComparison.Ordinal);
+        Assert.Contains("2 more review item(s)", followUp.Message.Body, StringComparison.Ordinal);
 
         // Owner A decides through the portal: a stale version is skipped, the rest is recorded and the packet closes.
         var token = Regex.Match(transport.To("a@example.test").Single().Message.Body, @"token=([A-Za-z0-9_\-]{43})").Groups[1].Value;
@@ -146,6 +146,8 @@ public sealed class PacketFlowTests : IAsyncLifetime
             Assert.Equal((2, 0), await reviews.DecideAsync(credential, rest, ReviewDecision.Issue, "Remove the intern.", default));
             Assert.Equal(PortalStatus.Done, (await reviews.PortalAsync(credential, default)).Status);
         });
+        // Each decided item remembers when it was last reviewed.
+        Assert.Equal(6, await CountAsync(db => db.GroupSettings.CountAsync(g => g.LastReviewedAt == clock.GetUtcNow())));
 
         // Only owner B is still waiting: one reminder, never a second one.
         clock.Advance(TimeSpan.FromDays(5));
@@ -284,7 +286,7 @@ public sealed class PacketFlowTests : IAsyncLifetime
         var csv = System.Text.Encoding.UTF8.GetString(await Acre.Administration.MembershipExports.ReadAsync(export, default));
         var lines = csv.TrimStart('\uFEFF').Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
         Assert.Equal(4, lines.Length);
-        Assert.StartsWith("Group,Group source,Group ID,Folder,Owner assignment,Owner,Owner mail", lines[0]);
+        Assert.StartsWith("Review item,Review item source,Review item ID,Folder,Owner assignment,Owner,Owner mail", lines[0]);
         Assert.Equal("Group 0001,corp,group-1,,Direct,Owner A,owner-a@example.test,corp,Member,User,member@example.test,corp,member", lines[1]);
         Assert.Equal(1, await CountAsync(db => db.Audit.CountAsync(a => a.Action == "export.create")));
     }
@@ -545,7 +547,7 @@ public sealed class PacketFlowTests : IAsyncLifetime
         await PlanAsync();
         await DeliverAsync();
         Assert.Single(transport.Sent);
-        Assert.Contains("2 more group(s)", transport.Sent[0].Message.Body, StringComparison.Ordinal);
+        Assert.Contains("2 more review item(s)", transport.Sent[0].Message.Body, StringComparison.Ordinal);
     }
 
     private static ScheduleRule Rule() => new(Recurrence.Monthly, new DateOnly(2026, 11, 1), new TimeOnly(9, 0), "UTC", 1, 1, 7, 5);

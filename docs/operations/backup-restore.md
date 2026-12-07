@@ -17,8 +17,8 @@ Always back up `postgres/` **and** `keys/` together, from the same moment.
 
 ## Membership exports
 
-Independently of the volume backup, Acre saves a CSV of every group with its effective owner and direct members every
-night after 02.00 in the organization's time zone (the time zone of the global schedule). Find them under
+Independently of the volume backup, Acre saves a CSV of every review item with its effective owner and direct members
+every night after 02.00 in the organization's time zone (the time zone of the global schedule). Find them under
 *Settings → Exports*, where **Export now** makes one on demand and every export can be downloaded. Downloads are
 recorded in **Activity**.
 
@@ -29,8 +29,8 @@ recorded in **Activity**.
 | Last six months | One every two weeks |
 | Last two years | One a month |
 
-The file has one row per group and direct member (a group without members gets one row without a member) with these
-columns: group, group source, group ID, folder, owner assignment (direct, inherited from a folder or none), owner,
+The file has one row per review item and direct member (a review item without members gets one row without a member)
+with these columns: review item, review item source, review item ID, folder, owner assignment (direct, inherited from a folder or none), owner,
 owner mail, owner source, member, member type, member mail, member source and member ID. It is UTF-8 with a byte
 order mark and uses the separator of the organization language (`;` for German), so it opens directly in Excel.
 

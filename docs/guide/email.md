@@ -33,9 +33,9 @@ The **Send a test email** box sends with the **saved** settings:
 | Email | What it is |
 | --- | --- |
 | **Test message** | A short message confirming that delivery works. |
-| **Review invitation** | A sample owner mail with example groups. |
+| **Review invitation** | A sample owner mail with example review items. |
 | **Review reminder** | The same as a reminder. |
-| **Summary for the fallback mailbox** | A sample of the summary for groups without a reachable owner. |
+| **Summary for the fallback mailbox** | A sample of the summary for review items without a reachable owner. |
 | **Alert summary** | A digest of the currently open alerts, or two examples if there are none. |
 
 Choose the recipient and the language. Samples carry `[Sample]` in the subject and use your branding.
@@ -51,8 +51,8 @@ SMTP acceptance does not prove inbox delivery. Check spam filters, SPF, DKIM and
 
 | Email | Recipient | Language |
 | --- | --- | --- |
-| Invitation, follow-up and reminder | The effective owner: one mail for all its groups per occurrence | The owner's `preferredLanguage` from the directory if supported, otherwise the organization language |
-| Fallback summary | The fallback mailbox: one mail for all groups without a reachable owner | Organization language |
+| Invitation, follow-up and reminder | The effective owner: one mail for all its review items per occurrence | The owner's `preferredLanguage` from the directory if supported, otherwise the organization language |
+| Fallback summary | The fallback mailbox: one mail for all review items without a reachable owner | Organization language |
 | Alert digest | The fallback mailbox | Organization language |
 | Test emails | The chosen recipient | The chosen language |
 

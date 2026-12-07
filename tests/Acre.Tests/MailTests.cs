@@ -19,7 +19,7 @@ public class MailTests
     public void Owner_mail_lists_every_group_once_in_German()
     {
         var mail = Templates.Packet(Owner(), Cultures.Formatting("de", Zurich));
-        Assert.Equal("Zugriffsüberprüfung: 2 Gruppe(n) zu prüfen", mail.Subject);
+        Assert.Equal("Zugriffsüberprüfung: 2 Prüfobjekt(e) zu prüfen", mail.Subject);
         Assert.Contains("- Finance (corp.example)", mail.Body);
         Assert.Contains("- HR (corp.example)", mail.Body);
         Assert.Contains("innert 7 Tag(en)", mail.Body);
@@ -42,8 +42,8 @@ public class MailTests
     public void Follow_up_names_the_new_groups_and_the_total()
     {
         var mail = Templates.Packet(Owner(PacketMailKind.Update), Cultures.Formatting("en", Zurich));
-        Assert.Equal("Access review: 2 more group(s) to check", mail.Subject);
-        Assert.Contains("3 group(s) are open in total", mail.Body);
+        Assert.Equal("Access review: 2 more review item(s) to check", mail.Subject);
+        Assert.Contains("3 review item(s) are open in total", mail.Body);
     }
 
     [Fact]
@@ -62,7 +62,7 @@ public class MailTests
             [new PacketMailReason(new Msg("route.unowned").Encode(), 2990), new PacketMailReason(new Msg("route.disabled").Encode(), 10)],
             "https://acre.example");
         var mail = Templates.Packet(content, Cultures.Formatting("de", Zurich));
-        Assert.Equal("Acre: 3'000 Gruppe(n) ohne erreichbare verantwortliche Person", mail.Subject);
+        Assert.Equal("Acre: 3'000 Prüfobjekt(e) ohne erreichbare verantwortliche Person", mail.Subject);
         Assert.Contains("- Keine verantwortliche Person zugewiesen: 2'990", mail.Body);
         Assert.Contains("- Verantwortliche Person deaktiviert: 10", mail.Body);
         Assert.Contains("https://acre.example/Admin/Groups?unowned=true", mail.Body);
@@ -82,7 +82,7 @@ public class MailTests
         Assert.Equal("Acre: 2 Meldungen brauchen Ihre Aufmerksamkeit", mail.Subject);
         Assert.Contains("https://acre.example/Admin/Groups", mail.Body);
         Assert.DoesNotContain("evil.example", mail.Body);
-        Assert.Contains("3 importierte Gruppe(n)", mail.Body);
+        Assert.Contains("3 importierte Prüfobjekt(e)", mail.Body);
     }
 }
 

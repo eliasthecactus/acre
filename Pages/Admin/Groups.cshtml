@@ -2,15 +2,43 @@
 @model Acre.Pages.Admin.GroupsModel
 @{
     ViewData["Title"] = Ui.T("groups.title");
-    var pager = new Pager(Model.P, Model.HasNext, Url.Page("Groups")!, new Dictionary<string, string?>
+    var filters = Model.Route(withPage: false);
+    var pager = new Pager(Model.P, Model.HasNext, Url.Page("Groups")!, filters, Model.Size);
+    var assignment = Model.Unowned ? "none" : Model.Assignment;
+    var sorted = Model.SortOrDefault != "name";
+
+    async Task Th(string key, string label, string? css = null)
     {
-        ["q"] = Model.Q, ["folderId"] = Model.FolderId?.ToString(), ["sourceId"] = Model.SourceId?.ToString(),
-        ["unowned"] = Model.Unowned ? "true" : null, ["includeRemoved"] = Model.IncludeRemoved ? "true" : null
-    }, Model.Size);
-    var filtered = Model.Q is not null || Model.FolderId is not null || Model.SourceId is not null || Model.Unowned || Model.IncludeRemoved;
+        var active = Model.SortKey == key;
+        <th scope="col" class="@css" aria-sort="@(active ? Model.Descending ? "descending" : "ascending" : null)">
+            <a class="table-sort-link @(active ? "active" : null)" href="@Model.SortLink(key)">
+                @Ui.T(label)
+                <icon name="@(active ? Model.Descending ? "sort-descending" : "sort-ascending" : "arrows-sort")" class="icon-sm" />
+            </a>
+        </th>
+    }
 }
 @section Subtitle { @Ui.T("groups.intro") }
 @section Actions {
+    <div class="dropdown">
+        <button type="button" class="btn dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false"><icon name="adjustments-horizontal" class="me-1" /> @Ui.T("views.title")</button>
+        <div class="dropdown-menu dropdown-menu-end">
+            @if (Model.Views.Length == 0)
+            {
+                <span class="dropdown-item-text text-secondary small">@Ui.T("views.none")</span>
+            }
+            @foreach (var view in Model.Views)
+            {
+                <div class="d-flex align-items-center">
+                    <a class="dropdown-item flex-fill" href="@(Url.Page("Groups") + "?" + view.Query)">@view.Name</a>
+                    <form method="post" asp-page-handler="DeleteView" asp-all-route-data="@filters" data-confirm="@Ui.T("views.delete-confirm", view.Name)">
+                        <input type="hidden" name="viewId" value="@view.Id" />
+                        <button type="submit" class="btn btn-ghost-danger btn-icon btn-sm me-2" title="@Ui.T("views.delete", view.Name)" aria-label="@Ui.T("views.delete", view.Name)"><icon name="trash" class="icon-sm" /></button>
+                    </form>
+                </div>
+            }
+        </div>
+    </div>
     <a class="btn" asp-page="Folders"><icon name="folders" class="me-1" /> @Ui.T("groups.browse-folders")</a>
 }
 <div class="card">
@@ -20,6 +48,10 @@
             {
                 <input type="hidden" name="size" value="@size" />
             }
+            @if (sorted)
+            {
+                <input type="hidden" name="sort" value="@Model.SortOrDefault" />
+            }
             <div class="col-12 col-lg-4">
                 <label class="form-label" for="Q">@Ui.T("groups.filter.query")</label>
                 <div class="input-icon">
@@ -27,7 +59,27 @@
                     <input asp-for="Q" class="form-control" maxlength="200" placeholder="@Ui.T("groups.filter.placeholder")" />
                 </div>
             </div>
-            <div class="col-6 col-lg-3">
+            <div class="col-6 col-lg-2">
+                <label class="form-label" for="Type">@Ui.T("groups.filter.type")</label>
+                <select id="Type" name="type" class="form-select">
+                    <option value="">@Ui.T("groups.filter.all-types")</option>
+                    @foreach (var type in GroupsModel.Types)
+                    {
+                        <option value="@type" selected="@(Model.Type == type ? "selected" : null)">@Ui.T($"facet.{type}")</option>
+                    }
+                </select>
+            </div>
+            <div class="col-6 col-lg-2">
+                <label class="form-label" for="Kind">@Ui.T("groups.filter.kind")</label>
+                <select id="Kind" name="kind" class="form-select">
+                    <option value="">@Ui.T("groups.filter.all-kinds")</option>
+                    @foreach (var kind in Enum.GetValues<DirectoryKind>())
+                    {
+                        <option value="@kind" selected="@(Model.Kind == kind ? "selected" : null)">@Ui.Enum(kind)</option>
+                    }
+                </select>
+            </div>
+            <div class="col-12 col-lg-2">
                 <label class="form-label" for="SourceId">@Ui.T("groups.filter.source")</label>
                 <select asp-for="SourceId" class="form-select">
                     <option value="">@Ui.T("groups.filter.all-sources")</option>
@@ -37,7 +89,10 @@
                     }
                 </select>
             </div>
-            <div class="col-6 col-lg-3">
+            <div class="col-12 col-lg-2 d-flex gap-2">
+                <button type="submit" class="btn btn-primary flex-fill"><icon name="filter" class="me-1" /> @Ui.T("common.filter")</button>
+            </div>
+            <div class="col-12 col-lg-4">
                 <label class="form-label" for="FolderId">@Ui.T("groups.filter.folder")</label>
                 <select asp-for="FolderId" class="form-select">
                     <option value="">@Ui.T("groups.filter.all-folders")</option>
@@ -48,29 +103,75 @@
                     }
                 </select>
             </div>
-            <div class="col-12 col-lg-2 d-flex gap-2">
-                <button type="submit" class="btn btn-primary flex-fill"><icon name="filter" class="me-1" /> @Ui.T("common.filter")</button>
+            <div class="col-12 col-lg-3">
+                <label class="form-label" for="filter-owner-id">@Ui.T("groups.filter.owner")</label>
+                <select name="ownerId" id="filter-owner-id" class="form-select" data-people="/Admin/api/people" data-empty="@Ui.T("owner.no-match")"
+                        placeholder="@Ui.T("owner.search-placeholder")">
+                    <option value="">@Ui.T("groups.filter.any-owner")</option>
+                    @if (Model.OwnerId is { } filterOwner)
+                    {
+                        <option value="@filterOwner" selected="selected">@(Model.FilterOwner?.Label(Ui) ?? Ui.T("owner.user-missing", filterOwner))</option>
+                    }
+                </select>
             </div>
-            <div class="col-12 d-flex flex-wrap gap-3 pt-1">
+            <div class="col-6 col-lg-2">
+                <label class="form-label" for="Assignment">@Ui.T("groups.filter.assignment")</label>
+                <select id="Assignment" name="assignment" class="form-select">
+                    <option value="">@Ui.T("groups.filter.assignment.any")</option>
+                    @foreach (var option in GroupsModel.Assignments)
+                    {
+                        <option value="@option" selected="@(assignment == option ? "selected" : null)">@Ui.T($"groups.filter.assignment.{option}")</option>
+                    }
+                </select>
+            </div>
+            <div class="col-6 col-lg-2">
+                <label class="form-label" for="Review">@Ui.T("groups.filter.review")</label>
+                <select id="Review" name="review" class="form-select">
+                    <option value="">@Ui.T("groups.filter.review.any")</option>
+                    @foreach (var option in GroupsModel.ReviewFilters)
+                    {
+                        <option value="@option" selected="@(Model.Review == option ? "selected" : null)">@Ui.T($"groups.filter.review.{option}")</option>
+                    }
+                </select>
+            </div>
+            <div class="col-6 col-lg-1">
+                <label class="form-label" for="Days">@Ui.T("groups.filter.days")</label>
+                <input id="Days" name="days" type="number" min="1" max="3650" class="form-control" value="@Model.DaysOrDefault"
+                       title="@Ui.T("groups.filter.days-hint")" />
+            </div>
+            <div class="col-12 d-flex flex-wrap align-items-center gap-3 pt-1">
                 <label class="form-check form-switch m-0">
-                    <input asp-for="Unowned" class="form-check-input" />
-                    <span class="form-check-label">@Ui.T("groups.filter.unowned")</span>
+                    <input type="checkbox" name="sub" value="true" class="form-check-input" checked="@(Model.Sub ? "checked" : null)" />
+                    <span class="form-check-label">@Ui.T("groups.filter.sub")</span>
                 </label>
                 <label class="form-check form-switch m-0">
-                    <input asp-for="IncludeRemoved" class="form-check-input" />
+                    <input type="checkbox" name="includeRemoved" value="true" class="form-check-input" checked="@(Model.IncludeRemoved ? "checked" : null)" />
                     <span class="form-check-label">@Ui.T("groups.filter.removed")</span>
                 </label>
-                @if (filtered)
+                @if (Model.Filtered || sorted)
                 {
                     <a class="ms-auto" asp-page="Groups"><icon name="x" /> @Ui.T("common.clear-filters")</a>
                 }
             </div>
         </form>
+        @if (Model.Filtered || sorted)
+        {
+            <form method="post" asp-page-handler="SaveView" asp-all-route-data="@filters" class="row g-2 align-items-end mt-2 pt-2 border-top">
+                <div class="col-12 col-lg-4">
+                    <label class="form-label" for="view-name">@Ui.T("views.save-label")</label>
+                    <input id="view-name" name="viewName" class="form-control" maxlength="@SavedView.NameLength" required placeholder="@Ui.T("views.name-placeholder")" />
+                </div>
+                <div class="col-12 col-lg-auto">
+                    <button type="submit" class="btn"><icon name="plus" class="me-1" /> @Ui.T("views.save")</button>
+                </div>
+                <div class="col-12"><div class="form-hint">@Ui.T("views.hint")</div></div>
+            </form>
+        }
     </div>
     @if (Model.Rows.Length == 0)
     {
         <div class="card-body">
-            <partial name="_Empty" model='("users-group", Ui.T("groups.none"), filtered ? Ui.T("groups.none-filtered") : Ui.T("groups.none-text"))' />
+            <partial name="_Empty" model='("users-group", Ui.T("groups.none"), Model.Filtered ? Ui.T("groups.none-filtered") : Ui.T("groups.none-text"))' />
         </div>
     }
     else
@@ -82,15 +183,18 @@
                         <th scope="col" class="w-1">
                             <input type="checkbox" class="form-check-input m-0 align-middle" data-check-all="ids" aria-label="@Ui.T("groups.select-all")" />
                         </th>
-                        <th scope="col">@Ui.T("groups.col.group")</th>
+                        @{ await Th("name", "groups.col.group"); }
                         <th scope="col">@Ui.T("groups.col.folder")</th>
                         <th scope="col">@Ui.T("groups.col.owner")</th>
+                        @{ await Th("members", "groups.col.members", "text-end"); }
+                        @{ await Th("reviewed", "groups.col.reviewed"); }
                         <th scope="col">@Ui.T("groups.col.status")</th>
                     </tr>
                 </thead>
                 <tbody>
-                @foreach (var row in Model.Rows)
+                @foreach (var item in Model.Rows)
                 {
+                    var row = item.Row;
                     var owner = Model.Organization.Owner(row.Setting?.OwnerId, row.Setting?.FolderId);
                     var status = row.Group.Missing ? ("group.status.removed", "secondary") : row.Group.Foreign ? ("group.status.foreign", "purple")
                         : !row.Source.Enabled ? ("group.status.source-disabled", "secondary") : !row.Group.CoverageComplete ? ("group.status.incomplete", "yellow")
@@ -116,7 +220,7 @@
                             }
                             else if (owner.UserId is null)
                             {
-                                <span class="badge bg-orange-lt">@Ui.T("owner.status.unowned")</span>
+                                <span class="badge bg-orange-lt" title="@Ui.T("owner.status.unowned")">@Ui.T("groups.filter.assignment.none")</span>
                             }
                             else
                             {
@@ -131,6 +235,25 @@
                                         <span>@owner.Status(Ui)</span>
                                     }
                                 </div>
+                            }
+                        </td>
+                        <td class="text-end text-secondary">@Ui.Number(item.Members)</td>
+                        <td class="text-secondary text-nowrap">
+                            @if (item.LastReviewAt is { } reviewed)
+                            {
+                                <span title="@Ui.Time(reviewed)">@Ui.Date(DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(reviewed, Ui.Formatting.Zone).DateTime))</span>
+                            }
+                            else
+                            {
+                                <span>@Ui.T("groups.never-reviewed")</span>
+                            }
+                            @if (item.Overdue)
+                            {
+                                <div><span class="badge bg-red-lt">@Ui.T("groups.review-overdue")</span></div>
+                            }
+                            else if (item.Open)
+                            {
+                                <div><span class="badge bg-blue-lt">@Ui.T("groups.review-open")</span></div>
                             }
                         </td>
                         <td>
@@ -152,19 +275,13 @@
     }
     @if (Model.Rows.Length > 0)
     {
-        var route = new Dictionary<string, string?>
-        {
-            ["q"] = Model.Q, ["folderId"] = Model.FolderId?.ToString(), ["sourceId"] = Model.SourceId?.ToString(),
-            ["unowned"] = Model.Unowned ? "true" : null, ["includeRemoved"] = Model.IncludeRemoved ? "true" : null,
-            ["p"] = Model.P > 1 ? Model.P.ToString(System.Globalization.CultureInfo.InvariantCulture) : null,
-            ["size"] = Model.SizeRoute?.ToString(System.Globalization.CultureInfo.InvariantCulture)
-        };
+        var route = Model.Route(withPage: true);
         <form id="bulk" method="post" asp-page-handler="Owner" asp-all-route-data="@route" class="card-body border-top">
             <h3 class="mb-3">@Ui.T("groups.bulk") <span class="text-secondary fw-normal" data-check-count="ids" data-template="@Ui.T("groups.selected", "{0}")"></span></h3>
             <div class="row g-2 align-items-end">
                 <div class="col-12 col-lg">
                     <label class="form-label" for="bulk-owner-id">@Ui.T("groups.bulk-owner")</label>
-                    <select name="ownerId" id="bulk-owner-id" class="form-select" data-people="/Admin/api/people" data-empty="@Ui.T("owner.no-match")"
+                    <select name="bulkOwnerId" id="bulk-owner-id" class="form-select" data-people="/Admin/api/people" data-empty="@Ui.T("owner.no-match")"
                             placeholder="@Ui.T("owner.search-placeholder")">
                         <option value="">@Ui.T("owner.search-placeholder")</option>
                         @foreach (var person in Model.OwnerChoices.Take(AdminInput.PageSize))

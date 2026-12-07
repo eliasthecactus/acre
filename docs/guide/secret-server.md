@@ -2,7 +2,7 @@
 
 Acre reads an on-premises Delinea Secret Server through its REST API with an application account. It only sends read
 requests and **never reads secret values**. Secret Server **groups**, **roles**, **folder permissions** and secrets
-with their **own permissions** become reviewable groups in Acre.
+with their **own permissions** become review items in Acre.
 
 ## What Acre reads
 
@@ -18,16 +18,16 @@ with their **own permissions** become reviewable groups in Acre.
 The secret list returns names and folders only. Acre never calls an endpoint that returns a field value, password or
 file of a secret.
 
-## What becomes a group in Acre
+## What becomes a review item in Acre
 
 | In Secret Server | In Acre | Members |
 | --- | --- | --- |
-| Group | Group marked **Group** | Its users |
-| Role | Group marked **Role** | The groups and users that hold the role |
-| Folder permission | Group marked **Folder permission**, one per folder and permission pair, for example `\IT\Servers (Folder: Owner, Secrets: Edit)` | The users and groups granted this pair |
-| Secret permission | Group marked **Secret permission**, for example `\IT\Servers\root@db01 (Edit)` | The users and groups granted this permission |
+| Group | Review item marked **Group** | Its users |
+| Role | Review item marked **Role** | The groups and users that hold the role |
+| Folder permission | Review item marked **Folder permission**, one per folder and permission pair, for example `\IT\Servers (Folder: Owner, Secrets: Edit)` | The users and groups granted this pair |
+| Secret permission | Review item marked **Secret permission**, for example `\IT\Servers\root@db01 (Edit)` | The users and groups granted this permission |
 
-Acre creates folder permission groups for top-level folders and for every folder that **does not inherit** its
+Acre creates folder permission review items for top-level folders and for every folder that **does not inherit** its
 permissions. The scope on the review page names how many subfolders inherit the same permissions, so an owner knows
 how far the access reaches. Secrets that inherit their folder's permissions are covered by the folder and are not
 listed separately.
@@ -69,7 +69,7 @@ inherit. Secrets and folders that do not inherit need the same entry, otherwise 
 reveals a secret's value.
 
 !!! note
-    The entry for `acre-reader` itself appears in the folder permission groups. Its owners can recognise it as the
+    The entry for `acre-reader` itself appears in the folder permission review items. Its owners can recognise it as the
     review account.
 
 ## Step 4: Check the access

@@ -17,7 +17,7 @@ It also reads the permissions of three applications, so owners review who may us
 | Protocol | User management REST API over HTTPS | REST API over HTTPS (on premises) | Identity provider SCIM over HTTPS (on premises or cloud) |
 | Account | A service user with the user provisioning interface | An application account with a read-only role | A technical user without administrator rights |
 | Credential | Client ID and client secret | Password | API key |
-| Reviewed as groups | Roles, user groups, administrative user classes | Groups, roles, folder permissions, secret permissions | Groups, administrators, repository permissions (cloud) |
+| Review items | Roles, user groups, administrative user classes | Groups, roles, folder permissions, secret permissions | Groups, administrators, repository permissions (cloud) |
 | Guide | [Abacus](abacus.md) | [Secret Server](secret-server.md) | [d.velop](dvelop.md) |
 
 ![Directory sources](../assets/screens/integrations.png)
@@ -55,8 +55,8 @@ connection or meets a gateway error is tried twice more before it fails the run.
 
 ## Coverage and incomplete membership
 
-Acre never treats "could not read" as "empty". A group whose members cannot be read completely is marked
-**membership incomplete**, an alert names the problem, and reviews of that group wait. Typical causes:
+Acre never treats "could not read" as "empty". A review item whose members cannot be read completely is
+marked **membership incomplete**, an alert names the problem, and reviews of that review item wait. Typical causes:
 
 - AD DS: the account cannot read the `member` attribute of a group with custom permissions.
 - Entra ID: a group with hidden membership and no `Member.Read.Hidden` permission.
@@ -77,5 +77,5 @@ when Acre found nobody. Both are reasons to look closely before approving.
 
 ## Disable or remove a source
 
-Turning a source off stops synchronization and cancels its active reviews. Its groups remain visible as
+Turning a source off stops synchronization and cancels its active reviews. Its review items remain visible as
 *Source disabled*. Owners from a disabled source can no longer be routed to.

@@ -30,14 +30,14 @@ The container logs the supervisor, PostgreSQL startup and shutdown, migrations a
 
 ## In-app alerts
 
-The dashboard shows open alerts and counts (groups without owner, open, overdue, issues to resolve, failed emails).
+The dashboard shows open alerts and counts (review items without owner, open, overdue, issues to resolve, failed emails).
 The fallback mailbox receives a digest when alerts open or change. Alerts include:
 
 | Alert | Typical action |
 | --- | --- |
 | Synchronization failed / coverage incomplete | Check the source's connection test and permissions. |
 | Connection test failed | Fix the source settings, then test again. |
-| Groups without owner | Assign owners to groups or folders. |
+| Review items without owner | Assign owners to review items or folders. |
 | Owner unusable | Fix the directory account or assign another owner. |
 | Review overdue / issue reported | Follow up with the owner or record a resolution. |
 | SMTP test failed / delivery failing | Check the relay; see **Activity → Mail delivery**. |

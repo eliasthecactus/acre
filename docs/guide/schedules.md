@@ -1,6 +1,7 @@
 # Review schedules
 
-The **global schedule** in *Settings → Review schedule* applies to every group that has no override. A new instance
+The **global schedule** in *Settings → Review schedule* applies to every review item that has no
+override. A new instance
 starts with a monthly review on the 1st at 09.00 in the time zone chosen during setup, a 7-day response window and a
 reminder after 5 days.
 
@@ -19,31 +20,31 @@ reminder after 5 days.
 
 ## Overrides and pauses
 
-A group follows the first schedule it finds: its own, then the schedule of its folder or the nearest parent folder
-that has one, then the global schedule. The *Review schedule* card on a group's or folder's page says which one
-applies.
+A review item follows the first schedule it finds: its own, then the schedule of its folder or the nearest parent folder
+that has one, then the global schedule. The *Review schedule* card on a review item's or folder's page says which
+one applies.
 
-On a folder's overview, **Use an own schedule for this folder** sets a schedule for every group in the folder and its
-subfolders, unless a subfolder or the group has its own.
+On a folder's overview, **Use an own schedule for this folder** sets a schedule for every review item in the folder and
+its subfolders, unless a subfolder or the review item has its own.
 
-On a group's page, under *Review schedule*:
+On a review item's page, under *Review schedule*:
 
-- **Use an own schedule for this group** gives the group its own rule with the same fields, for example quarterly
-  reviews for a low-risk group (*Every N days*, 91).
-- **Pause scheduled reviews of this group** stops new scheduled occurrences. A reason is required and shown on the
-  group. Manual reviews remain possible.
+- **Use an own schedule for this review item** gives the review item its own rule with the same fields, for example
+  quarterly reviews for a low-risk review item (*Every N days*, 91).
+- **Pause scheduled reviews of this review item** stops new scheduled occurrences. A reason is required and shown on
+  the review item. Manual reviews remain possible.
 
 ## What happens at each occurrence
 
-1. At the send time, the worker starts a review for every due group that has an effective schedule.
-2. If the previous review of that group is still open, it is closed as **expired** (superseded) and an overdue alert
+1. At the send time, the worker starts a review for every due review item that has an effective schedule.
+2. If the previous review of that review item is still open, it is closed as **expired** (superseded) and an overdue alert
    is kept in the history.
 3. The new review captures a snapshot and verifies the owner. When both are ready, it joins the owner's packet, and
-   the owner gets one invitation for all groups of this run; otherwise the review stays **blocked** until they are.
-4. If groups are still open, one reminder is sent after the configured number of days.
+   the owner gets one invitation for all review items of this run; otherwise the review stays **blocked** until they are.
+4. If review items are still open, one reminder is sent after the configured number of days.
 5. After the deadline the review is **overdue**: it stays open, and an alert is raised.
 
 ## Manual reviews
 
-**Start a manual review** on a group's page starts a review immediately. It does not change the group's scheduled
-occurrences. A group can have only one active review; the button links to it if one exists.
+**Start a manual review** on a review item's page starts a review immediately. It does not change the review item's
+scheduled occurrences. A review item can have only one active review; the button links to it if one exists.

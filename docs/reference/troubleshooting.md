@@ -58,10 +58,10 @@ in alerts, and in **Activity**. This page explains the common ones.
 | *Owners cannot be checked in ...* | Live owner checks against that source fail (network, firewall, credentials, throttling). Reviews use the last successful check for 24 hours; decisions wait until checks work. Check the source's connection test. |
 | A review stays **Blocked** | The snapshot is incomplete or too old, or the owner could not be verified. The review's page shows the reason; check the source's sync and the owner's account. |
 | The owner says the link does not work | The link expired (deadline plus one day) or a newer mail replaced it. Ask them to use the newest email, or choose *Send the review mail again* on a review's page. |
-| A review went to the fallback mailbox | The group is unowned or the owner is unusable. The review's page shows why. |
+| A review went to the fallback mailbox | The review item is unowned or the owner is unusable. The review's page shows why. |
 | Invitations are not sent at all | The SMTP acceptance test to the fallback mailbox has not succeeded with the current settings, or sending is paused (*Activity → Mail delivery*). |
 | Sending paused itself | The mail brake stopped a flood to one recipient. *Activity → Mail delivery* names it. Check the queue, discard it if needed, then resume. |
-| The invitation comes later than the send time | Expected: Acre waits 15 minutes after the first review is ready so all groups of the run come in one mail. |
+| The invitation comes later than the send time | Expected: Acre waits 15 minutes after the first review is ready so all review items of the run come in one mail. |
 
 ## HTTPS certificate
 

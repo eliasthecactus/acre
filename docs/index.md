@@ -7,8 +7,8 @@ hide:
 
 **Self-hosted access reviews for Active Directory and Microsoft Entra ID groups, Abacus, Delinea Secret Server and d.velop.**
 
-Acre asks the people who own a group whether its members are still right. It reads group membership from your
-directories, sends each owner a personal review link on a schedule you choose, records their decision and
+Acre asks the people who own a review item (a group, a role or a permission) whether its members are still right.
+It reads membership from your directories and applications, sends each owner a personal review link on a schedule you choose, records their decision and
 keeps an audit trail of everything that happened. It never writes to a directory.
 
 ![Acre dashboard](assets/screens/dashboard.png)
@@ -54,16 +54,16 @@ keeps an audit trail of everything that happened. It never writes to a directory
 
 - **Reads, never writes.** Acre synchronizes groups, users, devices and service principals from AD DS (LDAPS or
   StartTLS) and Microsoft Entra ID (Microsoft Graph, application permissions). It needs only read access.
-- **Reviews by the right person.** Each group gets an owner, either directly or inherited from a platform folder.
+- **Reviews by the right person.** Each review item gets an owner, either directly or inherited from a platform folder.
   Acre checks the owner live in the directory before every invitation and routes to a fallback mailbox when the owner
   is missing, disabled or has no address.
 - **Snapshots, not guesses.** A review shows the direct and effective (nested) membership as it was captured.
   Membership that cannot be read completely is marked incomplete and the review waits, instead of showing an empty
-  group.
-- **Schedules and reminders.** Weekly, monthly or every N days, with a response window and a reminder. Each group can
-  override or pause the global schedule. Manual reviews are always possible.
-- **Simple for reviewers.** Each owner gets one email for all due groups, opens a personal link, confirms the correct
-  groups together and reports problems per group. No account, no sign-in, no training.
+  member list.
+- **Schedules and reminders.** Weekly, monthly or every N days, with a response window and a reminder. Each review item
+  can override or pause the global schedule. Manual reviews are always possible.
+- **Simple for reviewers.** Each owner gets one email for all due review items, opens a personal link, confirms the
+  correct review items together and reports problems per review item. No account, no sign-in, no training.
 - **Audit and alerts.** Every change, decision and delivery outcome is recorded in an append-only audit log. Problems
   raise alerts in the console and in an email digest. The activity log can be filtered, sorted and exported as CSV.
 - **Your look.** Name, colour, logo, typeface and corner style apply to the console, the review pages and the HTML

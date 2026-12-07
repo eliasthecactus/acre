@@ -12,7 +12,7 @@ which explains every option and the hardening behind it.
 ## 1. Pull the image and create a volume
 
 ```sh
-ACRE_IMAGE=ghcr.io/eliasthecactus/acre:1.4.1   # pick a release from the GitHub Releases page
+ACRE_IMAGE=ghcr.io/eliasthecactus/acre:1.5.0   # pick a release from the GitHub Releases page
 ACRE_VOLUME=acre-data
 
 docker pull "$ACRE_IMAGE"
@@ -72,7 +72,8 @@ The dashboard's *Getting started* list walks you through the rest:
    mailbox. See [Email delivery](../guide/email.md).
 2. **Directory:** create a read-only account with the [Active Directory](../guide/active-directory.md) or
    [Entra ID](../guide/entra-id.md) guide, add the source under *Directories* and choose **Save and test**.
-3. **Owners:** assign owners to groups or folders. See [Groups, folders and owners](../guide/organization.md).
+3. **Owners:** assign owners to review items or folders. See
+   [Review items, folders and owners](../guide/organization.md).
 4. **Schedule:** check the global schedule in *Settings → Review schedule*. See [Review schedules](../guide/schedules.md).
 
-That's it: the first reviews go out at the next scheduled occurrence, or start one manually on any group.
+That's it: the first reviews go out at the next scheduled occurrence, or start one manually on any review item.

@@ -31,6 +31,7 @@ public sealed class AcreDb(DbContextOptions<AcreDb> options) : IdentityDbContext
     public DbSet<BrandAsset> BrandAssets => Set<BrandAsset>();
     public DbSet<TlsCertificate> Certificates => Set<TlsCertificate>();
     public DbSet<TrustedCertificate> TrustedCertificates => Set<TrustedCertificate>();
+    public DbSet<SavedView> SavedViews => Set<SavedView>();
 
     // Lock all state transitions against decisions and publication of a newer directory view.
     // Provider inventory reads and SMTP transmission do not need to own this lock.
@@ -116,6 +117,13 @@ public sealed class AcreDb(DbContextOptions<AcreDb> options) : IdentityDbContext
         groups.HasOne<Folder>().WithMany().HasForeignKey(x => x.FolderId).OnDelete(DeleteBehavior.Restrict);
         groups.Property(x => x.ScheduleJson).HasColumnType("jsonb");
         groups.Property(x => x.Description).HasMaxLength(GroupDescription.MaxLength);
+
+        var views = model.Entity<SavedView>();
+        views.Property(x => x.Page).HasMaxLength(32);
+        views.Property(x => x.Name).HasMaxLength(SavedView.NameLength);
+        views.Property(x => x.Query).HasMaxLength(SavedView.QueryLength);
+        views.Property(x => x.CreatedBy).HasMaxLength(320);
+        views.HasIndex(x => new { x.Page, x.Name }).IsUnique();
 
         var reviews = model.Entity<Review>();
         reviews.HasOne<DirectoryObject>().WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Restrict);

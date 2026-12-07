@@ -240,6 +240,8 @@ public sealed class GroupSetting
     public ChangePolicy? ChangePolicy { get; set; }
     /// <summary>What the group is for, shown to its owner when reviewing.</summary>
     public string? Description { get; set; }
+    /// <summary>When an owner or administrator last decided a review of it; kept when old reviews are deleted.</summary>
+    public DateTimeOffset? LastReviewedAt { get; set; }
 }
 
 public sealed class Review
@@ -445,4 +447,20 @@ public sealed class MembershipExport
     public int Rows { get; set; }
     public byte[] Content { get; set; } = [];
     public string Sha256 { get; set; } = "";
+}
+
+/// <summary>A named combination of filters and sorting of an admin list, shared by all administrators.</summary>
+public sealed class SavedView
+{
+    public const int NameLength = 100;
+    public const int QueryLength = 2000;
+
+    public long Id { get; set; }
+    /// <summary>The list it belongs to, such as "groups".</summary>
+    public string Page { get; set; } = "";
+    public string Name { get; set; } = "";
+    /// <summary>The query string of the list, without page number.</summary>
+    public string Query { get; set; } = "";
+    public string CreatedBy { get; set; } = "";
+    public DateTimeOffset CreatedAt { get; set; }
 }
