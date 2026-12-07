@@ -9,7 +9,7 @@ Replace `corp.example.com`, `DC=corp,DC=example,DC=com` and `dc01` with your own
 
 | Object | Attributes |
 | --- | --- |
-| Users, computers, other principals | `objectGUID`, `objectClass`, `objectSid`, `displayName`, `name`, `mail`, `userAccountControl`, `primaryGroupID`, `preferredLanguage` |
+| Users, computers, other principals | `objectGUID`, `objectClass`, `objectSid`, `displayName`, `name`, `givenName`, `sn`, `mail`, `userAccountControl`, `primaryGroupID`, `preferredLanguage` |
 | Groups | `objectGUID`, `objectSid`, `displayName`, `name`, `uSNChanged`, `member` (ranged), `nTSecurityDescriptor` (DACL only) |
 
 The DACL is read only to decide whether an empty `member` list really means "no members" or "not allowed to read".

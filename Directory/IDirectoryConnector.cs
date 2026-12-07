@@ -28,7 +28,7 @@ internal interface IDirectoryConnector
 /// <param name="Detail">An encoded message describing the group's scope.</param>
 internal sealed record ObservedObject(string Id, ObjectKind Kind, string? Name, string? Address = null,
     bool? Enabled = null, bool HasMetadata = false, string? Language = null, bool Foreign = false, string? Sid = null,
-    string? CopyOf = null, string? Login = null, string? Facet = null, string? Detail = null);
+    string? CopyOf = null, string? Login = null, string? Facet = null, string? Detail = null, string? GivenName = null, string? Surname = null);
 
 /// <summary>The kinds of reviewable access an application source publishes as groups.</summary>
 public static class Facets

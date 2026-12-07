@@ -23,7 +23,7 @@ internal sealed class AdDsConnector(SecretBox secrets, TrustStore trust) : IDire
     private const string Accounts = "(objectClass=user)";
     private const string AnyObject = "(objectClass=*)";
     private const string MemberRange = "member;range=";
-    private static readonly string[] PrincipalFields = ["objectGUID", "objectClass", "objectSid", "displayName", "name", "mail", "userAccountControl", "primaryGroupID", "preferredLanguage", "sAMAccountName"];
+    private static readonly string[] PrincipalFields = ["objectGUID", "objectClass", "objectSid", "displayName", "name", "mail", "userAccountControl", "primaryGroupID", "preferredLanguage", "sAMAccountName", "givenName", "sn"];
     private static readonly string[] GroupFields = ["objectGUID", "objectSid", "displayName", "name", "uSNChanged", "member;range=0-*", "nTSecurityDescriptor"];
     private static readonly LdapControl DomainScope = new("1.2.840.113556.1.4.1339", true, null!);
     private static readonly LdapControl ExtendedDnControl = new("1.2.840.113556.1.4.529", true, [0x30, 0x03, 0x02, 0x01, 0x01]);
@@ -380,7 +380,9 @@ internal sealed class AdDsConnector(SecretBox secrets, TrustStore trust) : IDire
             kind == ObjectKind.User ? DirectoryAddress.Parse(entry.GetStringValueOrDefault("mail")) : null,
             kind is ObjectKind.User or ObjectKind.Device ? Enabled(entry) : null, HasMetadata: true,
             Language: kind == ObjectKind.User ? entry.GetStringValueOrDefault("preferredLanguage") : null,
-            Login: kind == ObjectKind.User ? entry.GetStringValueOrDefault("sAMAccountName") : null);
+            Login: kind == ObjectKind.User ? entry.GetStringValueOrDefault("sAMAccountName") : null,
+            GivenName: kind == ObjectKind.User ? entry.GetStringValueOrDefault("givenName") : null,
+            Surname: kind == ObjectKind.User ? entry.GetStringValueOrDefault("sn") : null);
         inventory.Observe(principal);
         return principal;
     }

@@ -434,6 +434,8 @@ public sealed class DirectoryService
             if (observed.HasMetadata && observed.Kind == ObjectKind.User)
             {
                 current.Login = observed.Login?.Trim() is { Length: > 0 and <= 256 } login ? login : null;
+                current.GivenName = observed.GivenName?.Trim() is { Length: > 0 and <= 128 } given ? given : null;
+                current.Surname = observed.Surname?.Trim() is { Length: > 0 and <= 128 } surname ? surname : null;
                 current.Address = observed.Foreign ? null : observed.Address;
                 current.Enabled = observed.Enabled;
                 current.Language = Cultures.Normalize(observed.Language) ?? (string.IsNullOrWhiteSpace(observed.Language) ? null : observed.Language.Trim()[..Math.Min(observed.Language.Trim().Length, 16)]);

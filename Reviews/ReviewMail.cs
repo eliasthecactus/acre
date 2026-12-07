@@ -60,7 +60,8 @@ internal sealed class ReviewMail(AcreDb db, ReviewService reviews, AlertService 
         var kind = job.Kind switch { JobKind.Reminder => PacketMailKind.Reminder, JobKind.Update => PacketMailKind.Update, _ => PacketMailKind.Invitation };
         var content = new PacketMailContent(kind, fallback, named.Length, open.Length,
             named.Take(PacketMailContent.ListLimit).Select(r => new PacketMailGroup(r.Name, r.Source)).ToArray(),
-            reminder ? named.Min(r => r.Deadline) : null, named.Max(r => r.ResponseDays), link, reasons, settings.BaseUrl);
+            reminder ? named.Min(r => r.Deadline) : null, named.Max(r => r.ResponseDays), link, reasons, settings.BaseUrl,
+            fallback ? null : MailRecipient.Of(await db.Objects.AsNoTracking().SingleOrDefaultAsync(o => o.Id == packet.OwnerId, ct)));
         var payload = reminder ? null : JsonSerializer.Serialize(named.Select(r => r.Id).ToArray());
         return new Preparation.Send(packet.Email, await LanguageAsync(packet, settings, ct), content, payload);
     }

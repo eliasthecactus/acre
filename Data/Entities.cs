@@ -52,6 +52,8 @@ public sealed class Settings
     public string MailTemplate { get; set; } = MailDesign.Standard;
     /// <summary>What the mail header shows, one of <see cref="MailDesign.Headers"/>.</summary>
     public string MailHeader { get; set; } = MailDesign.HeaderLogo;
+    /// <summary>How mails greet owners, one of <see cref="MailDesign.Salutations"/>.</summary>
+    public string MailSalutation { get; set; } = MailDesign.SalutationFormal;
     /// <summary>The closing lines of every mail, per language; none when empty.</summary>
     public string? MailSignatureDe { get; set; }
     public string? MailSignatureEn { get; set; }
@@ -120,6 +122,11 @@ public static class MailDesign
     public const string HeaderBoth = "both";
     public static readonly IReadOnlyList<string> Headers = [HeaderLogo, HeaderName, HeaderBoth];
     public const int SignatureLength = 500;
+    /// <summary>"Guten Tag Max Muster", "Hallo Max" or no name.</summary>
+    public const string SalutationFormal = "formal";
+    public const string SalutationInformal = "informal";
+    public const string SalutationNone = "none";
+    public static readonly IReadOnlyList<string> Salutations = [SalutationFormal, SalutationInformal, SalutationNone];
 }
 
 public static class MailLimits
@@ -194,6 +201,9 @@ public sealed class DirectoryObject
     public string? Address { get; set; }
     public bool? Enabled { get; set; }
     public string? Language { get; set; }
+    /// <summary>First and last name of a user, for the greeting in mails; from AD and Entra.</summary>
+    public string? GivenName { get; set; }
+    public string? Surname { get; set; }
     public bool Missing { get; set; }
     // A member identified by another AD domain of the same forest: shown, resolved through another source when configured.
     public bool Foreign { get; set; }

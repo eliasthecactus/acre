@@ -7,6 +7,12 @@ public enum PacketMailKind { Invitation, Update, Reminder }
 
 public sealed record PacketMailGroup(string Name, string Source);
 
+/// <summary>Who a mail is addressed to, for the greeting: first and last name from the directory, else the display name.</summary>
+public sealed record MailRecipient(string? GivenName, string? Surname, string? Name)
+{
+    internal static MailRecipient? Of(DirectoryObject? person) => person is null ? null : new(person.GivenName, person.Surname, person.Name);
+}
+
 /// <summary>How many fallback reviews share one routing reason (an encoded message).</summary>
 public sealed record PacketMailReason(string Reason, int Count);
 
@@ -16,7 +22,8 @@ public sealed record PacketMailReason(string Reason, int Count);
 /// the packet. A fallback mail summarizes by <see cref="Reasons"/> and links to the administration instead of a token.
 /// </summary>
 public sealed record PacketMailContent(PacketMailKind Kind, bool Fallback, int Count, int Open, IReadOnlyList<PacketMailGroup> Groups,
-    DateTimeOffset? Deadline, int ResponseDays, string? Link, IReadOnlyList<PacketMailReason> Reasons, string BaseUrl)
+    DateTimeOffset? Deadline, int ResponseDays, string? Link, IReadOnlyList<PacketMailReason> Reasons, string BaseUrl,
+    MailRecipient? Recipient = null)
 {
     public const int ListLimit = 25;
 }
@@ -77,8 +84,9 @@ public sealed class MailTemplates(Text text)
         var subject = Truncate(text.Format(f, subjectKey, mail.Count, brand.Name));
         var intro = text.Format(f, introKey, mail.Count, mail.Open);
         var privacy = text.Format(f, "mail.review.privacy", brand.Name);
-        var lines = new List<string> { intro, "" };
-        var html = Html(brand, f);
+        var greeting = Greeting(brand, f, mail.Recipient);
+        var lines = Opening(greeting, intro);
+        var html = Html(brand, f, greeting);
         html.Heading(subject);
         html.Paragraph(intro);
 
@@ -121,8 +129,9 @@ public sealed class MailTemplates(Text text)
     {
         var subject = Truncate(text.Format(f, "mail.fallback.subject", mail.Open, brand.Name));
         var intro = text.Format(f, mail.Kind == PacketMailKind.Update ? "mail.fallback.update-intro" : "mail.fallback.intro", mail.Open, mail.Count);
-        var lines = new List<string> { intro, "" };
-        var html = Html(brand, f);
+        var greeting = Greeting(brand, f, null);
+        var lines = Opening(greeting, intro);
+        var html = Html(brand, f, greeting);
         html.Heading(subject);
         html.Paragraph(intro);
         var reasons = mail.Reasons.Select(r => text.Format(f, "mail.fallback.reason", ReasonLabel(f, r.Reason), r.Count)).ToList();
@@ -167,8 +176,9 @@ public sealed class MailTemplates(Text text)
     {
         brand ??= MailBrand.Default;
         var intro = text.Format(f, "mail.digest.intro", alerts.Count, brand.Name);
-        var lines = new List<string> { intro, "" };
-        var html = Html(brand, f);
+        var greeting = Greeting(brand, f, null);
+        var lines = Opening(greeting, intro);
+        var html = Html(brand, f, greeting);
         html.Paragraph(intro);
         var items = new List<(string Text, string Url)>();
         foreach (var alert in alerts.Take(AlertService.DigestLimit))
@@ -198,13 +208,15 @@ public sealed class MailTemplates(Text text)
     }
 
     /// <summary>The summary of membership changes for one owner, or for the fallback mailbox when groups have no usable owner.</summary>
-    public MailMessageText Changes(IReadOnlyList<ChangeMailGroup> groups, bool fallback, int total, string baseUrl, Formatting f, MailBrand? brand = null)
+    public MailMessageText Changes(IReadOnlyList<ChangeMailGroup> groups, bool fallback, int total, string baseUrl, Formatting f, MailBrand? brand = null,
+        MailRecipient? recipient = null)
     {
         brand ??= MailBrand.Default;
         var subject = Truncate(text.Format(f, fallback ? "mail.changes.fallback-subject" : "mail.changes.subject", groups.Count, brand.Name));
         var intro = text.Format(f, fallback ? "mail.changes.fallback-intro" : "mail.changes.intro", groups.Count, total);
-        var lines = new List<string> { intro, "" };
-        var html = Html(brand, f);
+        var greeting = Greeting(brand, f, fallback ? null : recipient);
+        var lines = Opening(greeting, intro);
+        var html = Html(brand, f, greeting);
         html.Heading(subject);
         html.Paragraph(intro);
         var listed = 0;
@@ -253,14 +265,35 @@ public sealed class MailTemplates(Text text)
         brand ??= MailBrand.Default;
         var subject = text.Format(f, "mail.test.subject", brand.Name);
         var body = text.Format(f, "mail.test.body", brand.Name);
-        var html = Html(brand, f);
+        var greeting = Greeting(brand, f, null);
+        var html = Html(brand, f, greeting);
         html.Heading(subject);
         html.Paragraph(body);
-        return Finish(subject, [body], html, null, f, brand);
+        return Finish(subject, Opening(greeting, body), html, null, f, brand);
     }
 
-    private MailHtml Html(MailBrand brand, Formatting f) =>
-        new(brand, f.Language, text.Format(f, "mail.greeting"), text.Format(f, "mail.closing"));
+    private MailHtml Html(MailBrand brand, Formatting f, string? greeting) => new(brand, f.Language, greeting, text.Format(f, "mail.closing"));
+
+    /// <summary>
+    /// "Guten Tag Max Muster" (formal) or "Hallo Max" (informal) when the recipient's name is known. Without a name, or for
+    /// shared mailboxes, only the plain template greets, without a name.
+    /// </summary>
+    internal string? Greeting(MailBrand brand, Formatting f, MailRecipient? recipient)
+    {
+        static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        var given = Clean(recipient?.GivenName);
+        var name = brand.Salutation switch
+        {
+            MailDesign.SalutationFormal => given is not null && Clean(recipient?.Surname) is { } surname ? given + " " + surname : Clean(recipient?.Name),
+            MailDesign.SalutationInformal => given,
+            _ => null
+        };
+        if (name is not null)
+            return text.Format(f, brand.Salutation == MailDesign.SalutationInformal ? "mail.greeting.informal" : "mail.greeting.formal", name);
+        return brand.Template == MailDesign.Plain ? text.Format(f, "mail.greeting") : null;
+    }
+
+    private static List<string> Opening(string? greeting, string intro) => greeting is null ? [intro, ""] : [greeting, "", intro, ""];
 
     /// <summary>The message with the closing lines in both parts and only the logos the HTML shows.</summary>
     private MailMessageText Finish(string subject, List<string> lines, MailHtml html, string? note, Formatting f, MailBrand brand)

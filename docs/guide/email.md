@@ -70,6 +70,11 @@ alerts. The name, colour and support contact come from [Branding](branding.md).
 | **Bold** | A header band in the brand colour with the logo and title, and a wide button. | Making review mails stand out in the inbox. |
 
 - **Header**: the logo (the name when there is no logo), only the name, or both.
+- **Greeting**: how review and change mails address the owner. *Formal* opens with "Hello Alex Smith" ("Guten Tag
+  Max Muster"), *informal* with "Hi Alex" ("Hallo Max"), *none* starts with the text. Names come from the first and
+  last name in AD or Entra ID; without them the formal greeting uses the display name, the informal one drops the
+  greeting. Mails to the fallback mailbox and alerts never carry a name. The greeting and the closing lines use the
+  same font and size as the rest of the text, Outlook included.
 - **Closing lines**: optional text at the end of every mail, in German and English; each recipient gets their
   language. The plain template closes with "Kind regards" and the name when it is empty.
 - **Logos for mails**: mail clients show neither SVG nor WebP, so mails use PNG or JPEG only. Upload a *mail logo*

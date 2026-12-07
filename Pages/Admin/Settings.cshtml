@@ -284,7 +284,16 @@
                                     <div class="form-hint text-warning">@Ui.T("maildesign.no-logo")</div>
                                 }
                             </div>
-                            <div class="col-md-6"></div>
+                            <div class="col-md-6">
+                                <label class="form-label" for="MailDesign_Salutation">@Ui.T("maildesign.salutation")</label>
+                                <select id="MailDesign_Salutation" name="MailDesign.Salutation" class="form-select" data-mail-option="salutation">
+                                    @foreach (var salutation in MailDesign.Salutations)
+                                    {
+                                        <option value="@salutation" selected="@(Model.MailDesign.Salutation == salutation ? "selected" : null)">@Ui.T($"maildesign.salutation.{salutation}")</option>
+                                    }
+                                </select>
+                                <div class="form-hint">@Ui.T("maildesign.salutation-hint")</div>
+                            </div>
                             <div class="col-md-6">
                                 <label class="form-label" for="MailDesign_SignatureDe">@Ui.T("field.signature-de")</label>
                                 <textarea id="MailDesign_SignatureDe" name="MailDesign.SignatureDe" class="form-control" rows="3" maxlength="@MailDesign.SignatureLength" placeholder="@Ui.T("maildesign.signature-placeholder-de")">@Model.MailDesign.SignatureDe</textarea>

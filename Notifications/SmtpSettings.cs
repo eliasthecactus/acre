@@ -131,7 +131,7 @@ public sealed class SmtpSettings(AcreDb db, AlertService alerts, AuditLog audit,
     /// The HTML of a sample review mail for the settings preview, with the logos inlined as data URLs. The template and
     /// header may be ones not saved yet; <paramref name="dark"/> shows the dark design.
     /// </summary>
-    public async Task<string> PreviewAsync(string? template, string? header, bool dark, string? language, CancellationToken ct)
+    public async Task<string> PreviewAsync(string? template, string? header, string? salutation, bool dark, string? language, CancellationToken ct)
     {
         var settings = await db.Settings.AsNoTracking().SingleAsync(ct);
         var f = SiteDefaults.For(settings, language is null ? null : Cultures.Normalize(language));
@@ -139,7 +139,8 @@ public sealed class SmtpSettings(AcreDb db, AlertService alerts, AuditLog audit,
         brand = brand with
         {
             Template = MailDesign.Templates.Contains(template) ? template! : brand.Template,
-            Header = MailDesign.Headers.Contains(header) ? header! : brand.Header
+            Header = MailDesign.Headers.Contains(header) ? header! : brand.Header,
+            Salutation = MailDesign.Salutations.Contains(salutation) ? salutation! : brand.Salutation
         };
         var message = new MailTemplates(text) { PreviewDark = dark }.Packet(await SamplePacketAsync(settings, f, ct), f, brand);
         var html = message.Html!;
@@ -164,7 +165,8 @@ public sealed class SmtpSettings(AcreDb db, AlertService alerts, AuditLog audit,
             new(text.Format(f, "mail.sample.group-3"), source)
         ];
         return new PacketMailContent(PacketMailKind.Invitation, false, groups.Length, groups.Length, groups, null, rule.ResponseDays,
-            settings.BaseUrl + "/Review", [], settings.BaseUrl);
+            settings.BaseUrl + "/Review", [], settings.BaseUrl,
+            new MailRecipient(text.Format(f, "mail.sample.given-name"), text.Format(f, "mail.sample.surname"), null));
     }
 
     private static PacketMailContent SampleFallback(Settings settings) => new(PacketMailKind.Invitation, true, 42, 42, [], null, 7, null,

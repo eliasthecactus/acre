@@ -11,7 +11,7 @@
 
     ```sh
     docker rm acre
-    ACRE_IMAGE=ghcr.io/eliasthecactus/acre:1.6.0
+    ACRE_IMAGE=ghcr.io/eliasthecactus/acre:1.7.0
     # run the docker run command from the installation
     ```
 
@@ -49,18 +49,18 @@ starting Acre. A physical tar archive is not a cross-major backup format. See th
 Releases are built by `.github/workflows/release.yml` when a version tag is pushed:
 
 ```sh
-git tag -a v1.6.0 -m 'Acre v1.6.0'
-git push origin refs/tags/v1.6.0
+git tag -a v1.7.0 -m 'Acre v1.7.0'
+git push origin refs/tags/v1.7.0
 ```
 
 The workflow publishes the image for Linux amd64 and arm64 and creates a GitHub Release with generated notes and the
-image digest. For `v1.6.0` it pushes these tags to `ghcr.io/<owner>/<repo>`:
+image digest. For `v1.7.0` it pushes these tags to `ghcr.io/<owner>/<repo>`:
 
-- `1.6.0` and `v1.6.0`: the exact release. The application and the OCI version label use the version without `v`.
-- `1.6`: only if it is the newest patch release of 1.6.
+- `1.7.0` and `v1.7.0`: the exact release. The application and the OCI version label use the version without `v`.
+- `1.7`: only if it is the newest patch release of 1.7.
 - `latest`: only if it is the newest release overall, so a patch for an older line never moves it back.
 
-A tag such as `v1.6.0-rc.1` creates a prerelease and gets only its exact tags. `+` build metadata is not supported in
+A tag such as `v1.7.0-rc.1` creates a prerelease and gets only its exact tags. `+` build metadata is not supported in
 Docker tags. Do not move or reuse release tags; deploy by digest for exact reproducibility.
 
 The workflow uses `GITHUB_TOKEN` with content and package write permissions. Restrict who can push tags, and check the

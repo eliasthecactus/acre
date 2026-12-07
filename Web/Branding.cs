@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Acre.Web;
 
-public sealed record MailDesignInput(string? Template, string? Header, string? SignatureDe, string? SignatureEn);
+public sealed record MailDesignInput(string? Template, string? Header, string? SignatureDe, string? SignatureEn, string? Salutation);
 
 public sealed record BrandInput(string? Name, string? Color, string? Base, string? Font, string? Radius, string? SupportEmail);
 
@@ -53,17 +53,19 @@ public sealed class Branding(AcreDb db, AuditLog audit, SiteDefaults defaults, T
     /// <summary>Saves the mail template, what the header shows and the closing lines. Mails already queued use it when they are sent.</summary>
     public async Task<bool> SaveMailAsync(MailDesignInput input, string actor, CancellationToken ct)
     {
-        if (!MailDesign.Templates.Contains(input.Template) || !MailDesign.Headers.Contains(input.Header))
+        if (!MailDesign.Templates.Contains(input.Template) || !MailDesign.Headers.Contains(input.Header) ||
+            !MailDesign.Salutations.Contains(input.Salutation))
             throw new UserError("err.brand-option");
         var de = Signature(input.SignatureDe);
         var en = Signature(input.SignatureEn);
         await using var tx = await db.WriteAsync(ct);
         var settings = await db.Settings.SingleAsync(ct);
-        if (settings.MailTemplate == input.Template && settings.MailHeader == input.Header &&
+        if (settings.MailTemplate == input.Template && settings.MailHeader == input.Header && settings.MailSalutation == input.Salutation &&
             settings.MailSignatureDe == de && settings.MailSignatureEn == en)
             return false;
         settings.MailTemplate = input.Template!;
         settings.MailHeader = input.Header!;
+        settings.MailSalutation = input.Salutation!;
         settings.MailSignatureDe = de;
         settings.MailSignatureEn = en;
         audit.Record(actor, "settings.mail-design.update", "organization");

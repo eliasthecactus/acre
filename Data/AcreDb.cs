@@ -68,6 +68,7 @@ public sealed class AcreDb(DbContextOptions<AcreDb> options) : IdentityDbContext
         settings.Property(x => x.SupportEmail).HasMaxLength(320);
         settings.Property(x => x.MailTemplate).HasMaxLength(16).HasDefaultValue(MailDesign.Standard);
         settings.Property(x => x.MailHeader).HasMaxLength(16).HasDefaultValue(MailDesign.HeaderLogo);
+        settings.Property(x => x.MailSalutation).HasMaxLength(16).HasDefaultValue(MailDesign.SalutationFormal);
         settings.Property(x => x.MailSignatureDe).HasMaxLength(MailDesign.SignatureLength);
         settings.Property(x => x.MailSignatureEn).HasMaxLength(MailDesign.SignatureLength);
         settings.Property(x => x.ChangeMailTimes).HasMaxLength(32).HasDefaultValue(ChangeMail.DefaultTimes);
@@ -91,6 +92,8 @@ public sealed class AcreDb(DbContextOptions<AcreDb> options) : IdentityDbContext
         objects.Property(x => x.CopyOf).HasMaxLength(64);
         objects.HasIndex(x => x.CopyOf).HasFilter("\"CopyOf\" IS NOT NULL");
         objects.Property(x => x.Login).HasMaxLength(256);
+        objects.Property(x => x.GivenName).HasMaxLength(128);
+        objects.Property(x => x.Surname).HasMaxLength(128);
         objects.Property(x => x.Facet).HasMaxLength(16);
         objects.Property(x => x.Detail).HasMaxLength(2000);
         objects.HasIndex(x => x.Sid).HasFilter("\"Sid\" IS NOT NULL");

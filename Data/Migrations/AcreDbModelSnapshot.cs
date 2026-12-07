@@ -227,6 +227,10 @@ namespace Acre.Data.Migrations
                     b.Property<bool>("Foreign")
                         .HasColumnType("boolean");
 
+                    b.Property<string>("GivenName")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
                     b.Property<int>("Kind")
                         .HasColumnType("integer");
 
@@ -253,6 +257,10 @@ namespace Acre.Data.Migrations
 
                     b.Property<long>("SourceId")
                         .HasColumnType("bigint");
+
+                    b.Property<string>("Surname")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
 
                     b.HasKey("Id");
 
@@ -945,6 +953,13 @@ namespace Acre.Data.Migrations
 
                     b.Property<DateTimeOffset?>("MailResumedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("MailSalutation")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("formal");
 
                     b.Property<string>("MailSignatureDe")
                         .HasMaxLength(500)

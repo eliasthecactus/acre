@@ -84,12 +84,13 @@ public sealed class SettingsModel(AcreDb db, AdministrationService administratio
 
     public Task<IActionResult> OnPostMailDesignAsync(MailDesignForm mailDesign, CancellationToken ct) =>
         SaveAsync(async () => await branding.SaveMailAsync(new MailDesignInput(mailDesign.Template, mailDesign.Header,
-            mailDesign.SignatureDe, mailDesign.SignatureEn), Actor, ct) ? "notice.mail-design-saved" : "notice.no-changes", ct);
+            mailDesign.SignatureDe, mailDesign.SignatureEn, mailDesign.Salutation), Actor, ct) ? "notice.mail-design-saved" : "notice.no-changes", ct);
 
     /// <summary>A sample review mail for the preview frame. It may only be framed by Acre and can neither run script nor load anything.</summary>
-    public async Task<IActionResult> OnGetMailPreviewAsync(string? template, string? header, string? scheme, string? language, CancellationToken ct)
+    public async Task<IActionResult> OnGetMailPreviewAsync(string? template, string? header, string? salutation, string? scheme, string? language,
+        CancellationToken ct)
     {
-        var html = await smtpSettings.PreviewAsync(template, header, scheme == "dark", language ?? Ui.Language, ct);
+        var html = await smtpSettings.PreviewAsync(template, header, salutation, scheme == "dark", language ?? Ui.Language, ct);
         Response.Headers.ContentSecurityPolicy = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; frame-ancestors 'self'; sandbox";
         return Content(html, "text/html; charset=utf-8");
     }
@@ -169,7 +170,7 @@ public sealed class SettingsModel(AcreDb db, AdministrationService administratio
         MailTest = new MailTestForm { Recipient = settings.FallbackEmail, Language = Ui.Language };
         MailDesign = new MailDesignForm
         {
-            Template = settings.MailTemplate, Header = settings.MailHeader, SignatureDe = settings.MailSignatureDe, SignatureEn = settings.MailSignatureEn
+            Template = settings.MailTemplate, Header = settings.MailHeader, Salutation = settings.MailSalutation, SignatureDe = settings.MailSignatureDe, SignatureEn = settings.MailSignatureEn
         };
         MailLogoAvailable = (await MailBrand.LoadAsync(db, settings, ct)).Logo is not null;
         SmtpTestError = await db.Alerts.AsNoTracking().Where(a => a.Key == AlertService.SmtpTest && a.ClearedAt == null)
@@ -200,6 +201,7 @@ public sealed class SettingsModel(AcreDb db, AdministrationService administratio
     {
         [StringLength(16, ErrorMessage = "val.length")] public string? Template { get; set; }
         [StringLength(16, ErrorMessage = "val.length")] public string? Header { get; set; }
+        [StringLength(16, ErrorMessage = "val.length")] public string? Salutation { get; set; }
         [StringLength(Data.MailDesign.SignatureLength, ErrorMessage = "val.length"), Display(Name = "field.signature-de")] public string? SignatureDe { get; set; }
         [StringLength(Data.MailDesign.SignatureLength, ErrorMessage = "val.length"), Display(Name = "field.signature-en")] public string? SignatureEn { get; set; }
     }

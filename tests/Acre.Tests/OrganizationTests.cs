@@ -231,6 +231,25 @@ public sealed class OrganizationTests : IAsyncLifetime
         Assert.Null(await CountAsync(db => db.Objects.Where(o => o.ExternalId == "g1").Select(o => o.Sid).SingleAsync()));
     }
 
+    [DatabaseFact]
+    public async Task A_sync_keeps_first_and_last_name_of_users_for_the_mail_greeting()
+    {
+        var source = await SeedSourceAsync();
+        var inventory = Inventory(("g1", ["u1"]));
+        inventory.Observe(new ObservedObject("u1", ObjectKind.User, "Muster Max", "u1@example.test", true, true, GivenName: " Max ", Surname: "Muster"));
+        directory.Next = inventory;
+        await SyncAsync(source);
+        Assert.Equal("Max|Muster", await CountAsync(db => db.Objects.Where(o => o.ExternalId == "u1").Select(o => o.GivenName + "|" + o.Surname).SingleAsync()));
+
+        // A name removed in the directory is removed here too.
+        clock.Advance(TimeSpan.FromHours(1));
+        inventory = Inventory(("g1", ["u1"]));
+        inventory.Observe(new ObservedObject("u1", ObjectKind.User, "Muster Max", "u1@example.test", true, true, GivenName: "", Surname: null));
+        directory.Next = inventory;
+        await SyncAsync(source);
+        Assert.Null(await CountAsync(db => db.Objects.Where(o => o.ExternalId == "u1").Select(o => o.GivenName).SingleAsync()));
+    }
+
     private static DirectoryInventory Inventory(params (string Group, string[] Members)[] groups)
     {
         var inventory = new DirectoryInventory();

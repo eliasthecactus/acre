@@ -216,8 +216,10 @@
       var params = new URLSearchParams({ scheme: scheme });
       var template = document.querySelector('[data-mail-option="template"]:checked');
       var header = document.querySelector('[data-mail-option="header"]');
+      var salutation = document.querySelector('[data-mail-option="salutation"]');
       if (template) params.set("template", template.value);
       if (header) params.set("header", header.value);
+      if (salutation) params.set("salutation", salutation.value);
       frame.src = frame.getAttribute("data-mail-preview") + "&" + params.toString();
     };
     document.querySelectorAll("[data-preview-scheme]").forEach(function (link) {

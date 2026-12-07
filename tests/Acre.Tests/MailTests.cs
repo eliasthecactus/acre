@@ -164,6 +164,57 @@ public class BrandedMailTests
         Assert.Null(mail.Logo);
     }
 
+    private static PacketMailContent For(MailRecipient? recipient, bool fallback = false) => Invitation with { Fallback = fallback, Recipient = recipient };
+
+    [Theory]
+    [InlineData(MailDesign.Standard)]
+    [InlineData(MailDesign.Plain)]
+    [InlineData(MailDesign.Bold)]
+    public void Owners_are_greeted_by_name_in_every_template_and_in_the_mail_font(string template)
+    {
+        var brand = new MailBrand("Contoso", "#0f766e", null, null, Template: template, SignatureDe: "Freundliche Grüsse\nIhre Informatik");
+        var mail = Templates.Packet(For(new MailRecipient("Max", "Muster", "Muster Max (IT)")), Cultures.Formatting("de", TimeZoneInfo.Utc), brand);
+        Assert.StartsWith("Guten Tag Max Muster\n\n", mail.Body);
+        Assert.Matches("style=\"font-family:[^\"]+\">Guten Tag Max Muster</p>", mail.Html);
+        // The closing lines use the same font as the rest of the text.
+        Assert.Matches("style=\"font-family:[^\"]+\">Freundliche Grüsse&#xA;Ihre Informatik</p>", mail.Html);
+        Assert.Contains("<!--[if mso]><style>", mail.Html);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(mail.Html!, "Guten Tag Max Muster"));
+        Assert.True(mail.Html!.IndexOf("Guten Tag Max Muster", StringComparison.Ordinal) < mail.Html.IndexOf("https://acre.example/Review", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Informal_greetings_use_the_given_name_and_the_formal_one_falls_back_to_the_display_name()
+    {
+        var de = Cultures.Formatting("de", TimeZoneInfo.Utc);
+        var en = Cultures.Formatting("en", TimeZoneInfo.Utc);
+        var informal = new MailBrand("Contoso", "#0f766e", null, null, Salutation: MailDesign.SalutationInformal);
+        Assert.StartsWith("Hallo Max\n\n", Templates.Packet(For(new MailRecipient("Max", "Muster", "Max Muster")), de, informal).Body);
+        Assert.StartsWith("Hi Alex\n\n", Templates.Packet(For(new MailRecipient(" Alex ", "Smith", "Alex Smith")), en, informal).Body);
+
+        var formal = new MailBrand("Contoso", "#0f766e", null, null);
+        Assert.StartsWith("Hello Smith Alex (IT)\n\n", Templates.Packet(For(new MailRecipient(null, " ", "Smith Alex (IT)")), en, formal).Body);
+        // Without a given name the informal greeting would be impersonal, so the mail opens with the text.
+        var nameless = Templates.Packet(For(new MailRecipient(null, null, "svc-backup")), de, informal);
+        Assert.DoesNotContain("Hallo", nameless.Body);
+        Assert.DoesNotContain("Hallo", nameless.Html);
+
+        var none = new MailBrand("Contoso", "#0f766e", null, null, Salutation: MailDesign.SalutationNone);
+        var plainNone = none with { Template = MailDesign.Plain };
+        Assert.DoesNotContain("Max", Templates.Packet(For(new MailRecipient("Max", "Muster", "Max Muster")), de, none).Body);
+        Assert.DoesNotContain("Max", Templates.Packet(For(new MailRecipient("Max", "Muster", "Max Muster")), de, plainNone).Html);
+    }
+
+    [Fact]
+    public void The_fallback_mailbox_is_never_greeted_by_name()
+    {
+        var brand = new MailBrand("Contoso", "#0f766e", null, null);
+        var mail = Templates.Packet(For(new MailRecipient("Max", "Muster", "Max Muster"), fallback: true) with { Groups = [] },
+            Cultures.Formatting("de", TimeZoneInfo.Utc), brand);
+        Assert.DoesNotContain("Max", mail.Body);
+        Assert.DoesNotContain("Max", mail.Html);
+    }
+
     [Fact]
     public void Closing_lines_follow_the_language_and_unused_logos_are_not_sent()
     {
