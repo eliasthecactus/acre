@@ -282,14 +282,13 @@ public sealed class MailTemplates(Text text)
     {
         static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
         var given = Clean(recipient?.GivenName);
-        var name = brand.Salutation switch
-        {
-            MailDesign.SalutationFormal => given is not null && Clean(recipient?.Surname) is { } surname ? given + " " + surname : Clean(recipient?.Name),
-            MailDesign.SalutationInformal => given,
-            _ => null
-        };
-        if (name is not null)
-            return text.Format(f, brand.Salutation == MailDesign.SalutationInformal ? "mail.greeting.informal" : "mail.greeting.formal", name);
+        if (brand.Salutation == MailDesign.SalutationInformal && given is not null)
+            return text.Format(f, "mail.greeting.informal", given);
+        // Without a first name (not in the directory, or not synchronized yet) the informal greeting falls back to the
+        // formal one with the display name, so the owner is still addressed by name.
+        if (brand.Salutation is MailDesign.SalutationFormal or MailDesign.SalutationInformal &&
+            (given is not null && Clean(recipient?.Surname) is { } surname ? given + " " + surname : Clean(recipient?.Name)) is { } name)
+            return text.Format(f, "mail.greeting.formal", name);
         return brand.Template == MailDesign.Plain ? text.Format(f, "mail.greeting") : null;
     }
 

@@ -923,7 +923,7 @@
   "maildesign.salutation.formal": "Formell: \"Guten Tag Max Muster\"",
   "maildesign.salutation.informal": "Locker: \"Hallo Max\"",
   "maildesign.salutation.none": "Ohne Namen",
-  "maildesign.salutation-hint": "Vor- und Nachname kommen aus AD und Entra. Fehlen sie, steht beim formellen Gruss der Anzeigename; sonst kein Name. Das Fallback-Postfach wird nie mit Namen begrüsst.",
+  "maildesign.salutation-hint": "Vor- und Nachname kommen aus AD und Entra und werden bei der nächsten Synchronisation gelesen. Fehlt der Vorname, steht bei beiden Varianten der formelle Gruss mit dem Anzeigenamen. Das Fallback-Postfach wird nie mit Namen begrüsst.",
   "audit.action.settings.mail-design.update": "Mail-Darstellung geändert",
   "ops.export": "CSV exportieren",
   "ops.filter": "Aktivität filtern",

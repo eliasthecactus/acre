@@ -97,6 +97,7 @@ public sealed class PacketFlowTests : IAsyncLifetime
         Assert.Equal(new[] { "a@example.test", "b@example.test", "c@example.test", Fallback }, transport.Sent.Select(m => m.To).Order().ToArray());
         Assert.Contains("288", transport.To(Fallback).Single().Message.Subject);
         Assert.Contains("6", transport.To("a@example.test").Single().Message.Subject);
+        Assert.StartsWith("Hello ", transport.To("a@example.test").Single().Message.Body);
         Assert.Equal(300, await CountAsync(db => db.Reviews.CountAsync(r => r.AnnouncedAt != null && r.Deadline != null)));
 
         // A membership change and further passes send nothing.

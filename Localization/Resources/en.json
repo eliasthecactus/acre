@@ -923,7 +923,7 @@
   "maildesign.salutation.formal": "Formal: \"Hello Alex Smith\"",
   "maildesign.salutation.informal": "Informal: \"Hi Alex\"",
   "maildesign.salutation.none": "Without a name",
-  "maildesign.salutation-hint": "First and last name come from AD and Entra. Without them the formal greeting uses the display name; otherwise no name. The fallback mailbox is never greeted by name.",
+  "maildesign.salutation-hint": "First and last name come from AD and Entra and are read at the next directory sync. Without a first name, both options use the formal greeting with the display name. The fallback mailbox is never greeted by name.",
   "audit.action.settings.mail-design.update": "Mail design changed",
   "ops.export": "Export CSV",
   "ops.filter": "Filter the activity",

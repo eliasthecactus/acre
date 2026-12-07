@@ -194,10 +194,11 @@ public class BrandedMailTests
 
         var formal = new MailBrand("Contoso", "#0f766e", null, null);
         Assert.StartsWith("Hello Smith Alex (IT)\n\n", Templates.Packet(For(new MailRecipient(null, " ", "Smith Alex (IT)")), en, formal).Body);
-        // Without a given name the informal greeting would be impersonal, so the mail opens with the text.
-        var nameless = Templates.Packet(For(new MailRecipient(null, null, "svc-backup")), de, informal);
-        Assert.DoesNotContain("Hallo", nameless.Body);
-        Assert.DoesNotContain("Hallo", nameless.Html);
+        // Without a given name, for example before the first sync after an upgrade, the informal greeting falls back to
+        // the formal one with the display name.
+        var nameless = Templates.Packet(For(new MailRecipient(null, null, "Muster Max (IT)")), de, informal);
+        Assert.StartsWith("Guten Tag Muster Max (IT)\n\n", nameless.Body);
+        Assert.Contains(">Guten Tag Muster Max (IT)</p>", nameless.Html);
 
         var none = new MailBrand("Contoso", "#0f766e", null, null, Salutation: MailDesign.SalutationNone);
         var plainNone = none with { Template = MailDesign.Plain };
