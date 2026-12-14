@@ -379,10 +379,22 @@ public sealed class DirectoryService
                 changes.Add(new MembershipChange { SourceId = sourceId, GroupId = groupId, MemberId = memberId, Kind = kind, At = now });
         }
 
+        var incomplete = 0;
         foreach (var current in existing.Values)
         {
             if (!inventory.Objects.ContainsKey(current.ExternalId) && (current.Foreign || inventory.EnumeratedKinds.Contains(current.Kind)))
             {
+                if (!current.Foreign && current.Kind == ObjectKind.Group && inventory.UnreadError(current.ExternalId) is { } unread)
+                {
+                    // Not read this time is not removed: keep the group with its last members, and block its reviews.
+                    if (!current.Missing)
+                    {
+                        current.CoverageComplete = false;
+                        current.CoverageError = unread;
+                        incomplete++;
+                    }
+                    continue;
+                }
                 if (!current.Missing && !current.Foreign && current.Kind == ObjectKind.Group)
                     Record(current.Id, null, ChangeKind.GroupRemoved);
                 current.Missing = true;
@@ -390,7 +402,6 @@ public sealed class DirectoryService
             }
         }
 
-        var incomplete = 0;
         // Groups that appeared in this sync, new or back after being missing; new ones record no members of their own.
         var appeared = new List<DirectoryObject>();
         var created = new HashSet<DirectoryObject>();

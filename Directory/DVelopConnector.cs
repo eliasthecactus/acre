@@ -143,7 +143,13 @@ internal sealed class DVelopConnector(IHttpClientFactory clients, SecretBox secr
     {
         JsonDocument? repositories;
         try { (repositories, _) = await session.GetAsync("dmsconfig/r", ct, allowMissing: true); }
-        catch (DirectoryFailure error) when (Is(error, "app.forbidden") || Is(error, "app.unauthorized")) { return; }
+        catch (DirectoryFailure error) when (Is(error, "app.forbidden") || Is(error, "app.unauthorized"))
+        {
+            // A key that never could read DmsConfig has no permission groups to keep; one that could has lost the right,
+            // which is not the same as every permission being gone.
+            inventory.MarkUnread("permission:", Msg.TryDecode(error.Message, out var message) ? message! : new Msg("app.forbidden"));
+            return;
+        }
         if (repositories is null) return;
         var list = new List<(string Id, string Name)>();
         using (repositories)
@@ -155,7 +161,11 @@ internal sealed class DVelopConnector(IHttpClientFactory clients, SecretBox secr
         foreach (var (repository, repositoryName) in list)
         {
             var (document, _) = await session.GetAsync($"dmsconfig/r/{Uri.EscapeDataString(repository)}/permissions", ct, allowMissing: true);
-            if (document is null) continue;
+            if (document is null)
+            {
+                inventory.MarkUnread($"permission:{repository}:", new Msg("dvelop.permissions-unread", repositoryName));
+                continue;
+            }
             using (document)
                 foreach (var permission in Embedded(document.RootElement, "permissions"))
                 {

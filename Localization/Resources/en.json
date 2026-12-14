@@ -1628,6 +1628,7 @@
   "dvelop.tenant-admins": "Tenant administrators of the d.velop cloud instance.",
   "dvelop.permission-scope": "Limited to: {0}",
   "dvelop.grant-unknown": "A permission names no group or user.",
+  "dvelop.permissions-unread": "d.velop did not return the permissions of the repository {0}.",
   "dvelop.member-unknown": "A group lists a member without an ID.",
   "dvelop.invalid-id": "d.velop returned an entry without a valid ID.",
   "dvelop.paging": "d.velop did not advance through a list. The read was stopped.",
