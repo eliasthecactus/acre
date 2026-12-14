@@ -25,6 +25,13 @@ public sealed class CertificateService(AcreDb db, SecretBox secrets, AuditLog au
     private const string Automatic = "worker";
     internal static readonly TimeSpan WarnBefore = TimeSpan.FromDays(30);
 
+    /// <summary>How long an alert about lost keys stays open, so the digest mails it and the dashboard shows it.</summary>
+    internal static readonly TimeSpan KeyLossAlertFor = TimeSpan.FromDays(7);
+    private static readonly string[] KeyLossAlerts = ["alert.certificate-unreadable", "alert.certificate-root-unreadable"];
+
+    /// <summary>Set when <see cref="IssueAsync"/> had to replace a root whose key could not be decrypted.</summary>
+    private Msg? rootProblem;
+
     /// <summary>Loads the certificate before the listener starts, creating one if there is none yet.</summary>
     public async Task InitializeAsync(CancellationToken ct)
     {
@@ -70,6 +77,8 @@ public sealed class CertificateService(AcreDb db, SecretBox secrets, AuditLog au
                 var reason = server is null ? "created" : server.Source == CertificateSource.Setup ? "setup" : "renewed";
                 opened = await IssueAsync(settings, host, now, ct);
                 audit.Record(Automatic, "certificate.managed.renew", reason);
+                // A new root outweighs a new certificate: devices must trust it before they accept Acre again.
+                if (rootProblem is not null) problem = rootProblem;
             }
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
@@ -79,9 +88,12 @@ public sealed class CertificateService(AcreDb db, SecretBox secrets, AuditLog au
         else
             await tx.CommitAsync(ct);
 
-        problem ??= Check(host, now);
+        problem ??= rootProblem ?? Check(host, now);
+        rootProblem = null;
         await using var alertTx = await db.WriteAsync(ct);
-        await alerts.SetAsync(AlertKey, problem, Link, ct);
+        // Lost keys are fixed by the time the next pass runs, yet the administrator still has to hear about them.
+        if (problem is not null || !await KeyLossOpenAsync(now, ct))
+            await alerts.SetAsync(AlertKey, problem, Link, ct);
         await db.SaveChangesAsync(ct);
         await alertTx.CommitAsync(ct);
     }
@@ -228,7 +240,19 @@ public sealed class CertificateService(AcreDb db, SecretBox secrets, AuditLog au
             audit.Record(Automatic, "certificate.root.create", host);
         }
         else
-            root = CertificateAuthority.Load(rootRow.Pem, secrets.Unprotect(rootRow.ProtectedKey)).Certificate;
+        {
+            try { root = CertificateAuthority.Load(rootRow.Pem, secrets.Unprotect(rootRow.ProtectedKey)).Certificate; }
+            catch (CryptographicException)
+            {
+                // The database came back without its key ring: the old root can sign nothing any more. Starting over
+                // with a new root keeps Acre reachable; devices have to trust the new one.
+                log.LogError("The key of Acre's root certificate could not be decrypted; creating a new root.");
+                root = CertificateAuthority.CreateRoot(host, settings?.BrandName ?? "Acre", now);
+                Store(rootRow, CertificateRole.Root, CertificateSource.Managed, new CertificateBundle(root, []), host);
+                audit.Record(Automatic, "certificate.root.create", host);
+                rootProblem = new Msg("alert.certificate-root-unreadable");
+            }
+        }
         using (root)
         {
             var issued = new CertificateBundle(CertificateAuthority.IssueServer(root, host, now),
@@ -267,6 +291,14 @@ public sealed class CertificateService(AcreDb db, SecretBox secrets, AuditLog au
             return new Msg("alert.certificate-host", host);
         if (active.NotAfter - now <= WarnBefore) return new Msg("alert.certificate-expiring", active.NotAfter);
         return null;
+    }
+
+    private async Task<bool> KeyLossOpenAsync(DateTimeOffset now, CancellationToken ct)
+    {
+        var open = await db.Alerts.AsNoTracking().Where(a => a.Key == AlertKey && a.ClearedAt == null)
+            .Select(a => new { a.Message, a.OpenedAt }).SingleOrDefaultAsync(ct);
+        return open is not null && now - open.OpenedAt < KeyLossAlertFor &&
+               Msg.TryDecode(open.Message, out var message) && KeyLossAlerts.Contains(message!.Key);
     }
 
     private static bool HostsInclude(TlsCertificate row, string? host) =>
