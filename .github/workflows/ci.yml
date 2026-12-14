@@ -1,0 +1,35 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['docs/**', 'mkdocs.yml', '**.md']
+  pull_request:
+    paths-ignore: ['docs/**', 'mkdocs.yml', '**.md']
+  workflow_dispatch:
+  # The release runs these tests before it builds an image.
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      DOTNET_NOLOGO: '1'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+      # Restore fails on a known vulnerable package (NuGet audit, warnings as errors), as the image build would.
+      - name: Build
+        run: dotnet build tests/Acre.Tests/Acre.Tests.csproj --configuration Release
+      # Database tests start a disposable PostgreSQL through Docker, which the runner provides.
+      - name: Test
+        run: dotnet test tests/Acre.Tests/Acre.Tests.csproj --configuration Release --no-build --logger "console;verbosity=normal"
