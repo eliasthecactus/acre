@@ -57,6 +57,23 @@ internal sealed class DirectoryInventory
     public Dictionary<string, GroupMembership> Groups { get; } = new(StringComparer.Ordinal);
     public HashSet<ObjectKind> EnumeratedKinds { get; } = [];
 
+    /// <summary>
+    /// Scopes, as external id prefixes, whose groups could not be read this time (one folder's permissions, one
+    /// repository). Groups known under them are not gone: they stay, blocked, instead of counting as removed.
+    /// </summary>
+    public Dictionary<string, string> Unread { get; } = new(StringComparer.Ordinal);
+
+    public void MarkUnread(string prefix, Msg error) => Unread.TryAdd(prefix, error.Encode());
+
+    /// <summary>Why the group with this external id was not read, if it lies in an unread scope.</summary>
+    public string? UnreadError(string externalId)
+    {
+        foreach (var (prefix, error) in Unread)
+            if (externalId.StartsWith(prefix, StringComparison.Ordinal))
+                return error;
+        return null;
+    }
+
     public void Observe(ObservedObject value)
     {
         if (!Objects.TryGetValue(value.Id, out var previous) || value.HasMetadata ||

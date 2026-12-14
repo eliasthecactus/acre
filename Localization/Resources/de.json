@@ -1628,6 +1628,7 @@
   "dvelop.tenant-admins": "Mandantenadministratoren der d.velop-Cloud-Instanz.",
   "dvelop.permission-scope": "Eingeschränkt auf: {0}",
   "dvelop.grant-unknown": "Eine Berechtigung nennt keine Gruppe und keinen Benutzer.",
+  "dvelop.permissions-unread": "d.velop hat die Berechtigungen des Repositorys {0} nicht geliefert.",
   "dvelop.member-unknown": "Eine Gruppe nennt ein Mitglied ohne ID.",
   "dvelop.invalid-id": "d.velop hat einen Eintrag ohne gültige ID geliefert.",
   "dvelop.paging": "d.velop ist in einer Liste nicht weitergekommen. Das Lesen wurde abgebrochen.",

@@ -222,7 +222,9 @@ internal sealed class DelineaConnector(IHttpClientFactory clients, SecretBox sec
             {
                 if (failure is not null)
                 {
-                    // Unreadable: one placeholder that blocks reviews of this folder instead of silently showing nothing.
+                    // Unreadable: one placeholder that blocks reviews of this folder instead of silently showing nothing,
+                    // and the folder's known role groups stay as they were instead of counting as removed.
+                    inventory.MarkUnread($"folder:{folder.Id}:", failure);
                     var id = FolderId(folder.Id, "?", "?");
                     inventory.Observe(new(id, ObjectKind.Group, folder.Path, HasMetadata: true, Facet: Facets.Folder, Detail: detail));
                     var blocked = new GroupMembership();
@@ -275,6 +277,7 @@ internal sealed class DelineaConnector(IHttpClientFactory clients, SecretBox sec
             {
                 if (failure is not null)
                 {
+                    inventory.MarkUnread($"secret:{secret.Id}:", failure);
                     var id = SecretId(secret.Id, "?");
                     inventory.Observe(new(id, ObjectKind.Group, secret.Name, HasMetadata: true, Facet: Facets.Secret));
                     var blocked = new GroupMembership();

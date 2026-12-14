@@ -129,6 +129,8 @@ public sealed class ApplicationSourceTests : IAsyncLifetime
 
     private sealed class DelineaApi : FakeApi
     {
+        public bool HrFails;
+
         protected override (HttpStatusCode, string) Answer(HttpRequestMessage request, string path, string query)
         {
             if (path == "/SecretServer/oauth2/token")
@@ -171,6 +173,7 @@ public sealed class ApplicationSourceTests : IAsyncLifetime
                     "100" => (HttpStatusCode.OK, Page(
                         new { folderId = 100, groupId = 22, groupName = "IT-Admins", folderAccessRoleId = 1, folderAccessRoleName = "Owner", secretAccessRoleId = 1, secretAccessRoleName = "Owner" },
                         new { folderId = 100, groupId = 21, groupName = "Everyone", folderAccessRoleId = 4, folderAccessRoleName = "View", secretAccessRoleId = 5, secretAccessRoleName = "List" })),
+                    "103" when HrFails => (HttpStatusCode.Forbidden, "{}"),
                     "103" => (HttpStatusCode.OK, Page(
                         new { folderId = 103, userId = 11, userName = "mmuster", folderAccessRoleId = 2, folderAccessRoleName = "Edit", secretAccessRoleId = 2, secretAccessRoleName = "Edit" },
                         new { folderId = 103, groupId = 41, groupName = "HR team (hidden)", folderAccessRoleId = 2, folderAccessRoleName = "Edit", secretAccessRoleId = 2, secretAccessRoleName = "Edit" })),
@@ -226,6 +229,17 @@ public sealed class ApplicationSourceTests : IAsyncLifetime
         Assert.DoesNotContain(api.Requests, r => r.Contains("filter.secretId=501", StringComparison.Ordinal));
         Assert.All(inventory.Groups.Values, g => Assert.Null(g.Error));
         Assert.Equal(["POST"], api.Methods.Where(m => m != "GET").Distinct());
+        Assert.Empty(inventory.Unread);
+
+        // One folder's permissions fail: a blocked placeholder, and the folder's scope is unread so that its known
+        // role groups are kept rather than removed. Other folders are read as before.
+        inventory = await new DelineaConnector(new DelineaApi { HrFails = true }, secrets, TimeProvider.System, new AppTokens(TimeProvider.System))
+            .ReadAsync(source, CancellationToken.None);
+        Assert.Equal(["folder:103:"], inventory.Unread.Keys);
+        Assert.NotNull(inventory.Groups[DelineaConnector.FolderId("103", "?", "?")].Error);
+        Assert.NotNull(inventory.UnreadError(DelineaConnector.FolderId("103", "2", "2")));
+        Assert.Null(inventory.UnreadError(DelineaConnector.FolderId("100", "1", "1")));
+        Assert.Equal(["group:22"], inventory.Groups[owners.Id].Members);
     }
 
     // ---------------------------------------------------------------- d.velop
@@ -235,6 +249,8 @@ public sealed class ApplicationSourceTests : IAsyncLifetime
     private sealed class DVelopApi : FakeApi
     {
         public bool Cloud;
+        public HttpStatusCode? ConfigStatus;
+        public bool PermissionsMissing;
 
         protected override (HttpStatusCode, string) Answer(HttpRequestMessage request, string path, string query)
         {
@@ -267,6 +283,8 @@ public sealed class ApplicationSourceTests : IAsyncLifetime
                 {
                     id = "DC4885EF-A72C-4489-95A1-F37269D6E48D", displayName = "Administrators", members = new object[] { new { value = "u3", type = "user" } }
                 })),
+                "/dmsconfig/r" when ConfigStatus is { } status => (status, "{}"),
+                "/dmsconfig/r/R1/permissions" when PermissionsMissing => (HttpStatusCode.NotFound, "{}"),
                 "/dmsconfig/r" when Cloud => (HttpStatusCode.OK, """{"_embedded":{"repositories":[{"id":"R1","name":"Archiv"}]}}"""),
                 "/dmsconfig/r/R1/permissions" when Cloud => (HttpStatusCode.OK, $$$"""
                     {"_embedded":{"permissions":[{"id":"p1","name":"Kreditoren","restrictions":[{"key":"CATEGORY","value":"invoice"}],
@@ -316,7 +334,19 @@ public sealed class ApplicationSourceTests : IAsyncLifetime
         // On premises there is no DmsConfig: nothing is missing, nothing fails.
         Assert.DoesNotContain(inventory.Objects.Keys, k => k.StartsWith("permission:", StringComparison.Ordinal));
         Assert.All(inventory.Groups.Values, g => Assert.Null(g.Error));
+        Assert.Empty(inventory.Unread);
         Assert.Equal(["GET"], onPremises.Methods.Distinct());
+
+        // A key that may no longer read DmsConfig, or a repository whose permissions do not load, is not every
+        // permission gone: those scopes are reported as unread, so their groups stay blocked rather than removed.
+        inventory = await new DVelopConnector(new DVelopApi { Cloud = true, ConfigStatus = HttpStatusCode.Forbidden }, secrets, TimeProvider.System)
+            .ReadAsync(source, CancellationToken.None);
+        Assert.Equal(["permission:"], inventory.Unread.Keys);
+        Assert.NotNull(inventory.UnreadError(DVelopConnector.PermissionId("R1", "p1", "rw")));
+        Assert.Null(inventory.UnreadError("group:loc"));
+        inventory = await new DVelopConnector(new DVelopApi { Cloud = true, PermissionsMissing = true }, secrets, TimeProvider.System)
+            .ReadAsync(source, CancellationToken.None);
+        Assert.Equal(["permission:R1:"], inventory.Unread.Keys);
 
         var cloud = new DVelopApi { Cloud = true };
         inventory = await new DVelopConnector(cloud, secrets, TimeProvider.System).ReadAsync(source, CancellationToken.None);

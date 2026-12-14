@@ -215,6 +215,46 @@ public sealed class OrganizationTests : IAsyncLifetime
     }
 
     [DatabaseFact]
+    public async Task Groups_in_a_scope_that_could_not_be_read_stay_blocked_instead_of_removed()
+    {
+        var source = await SeedSourceAsync();
+        directory.Next = Inventory(("g1", ["u1"]), ("folder:1:a:b", ["u1"]), ("folder:10:a:b", ["u2"]));
+        await SyncAsync(source);
+
+        // One folder's permissions fail to load: its group keeps its members and is blocked, not removed.
+        // folder:10 shares the digits but not the scope, so its absence is a real removal.
+        clock.Advance(TimeSpan.FromHours(1));
+        var unread = Inventory(("g1", ["u1"]));
+        unread.MarkUnread("folder:1:", new Msg("app.unavailable"));
+        directory.Next = unread;
+        await SyncAsync(source);
+        await WithDbAsync(async db =>
+        {
+            var kept = await db.Objects.SingleAsync(o => o.ExternalId == "folder:1:a:b");
+            Assert.False(kept.Missing);
+            Assert.False(kept.CoverageComplete);
+            Assert.NotNull(kept.CoverageError);
+            Assert.Equal(1, await db.Edges.CountAsync(e => e.GroupId == kept.Id));
+            Assert.True(await db.Objects.Where(o => o.ExternalId == "folder:10:a:b").Select(o => o.Missing).SingleAsync());
+        });
+        Assert.Equal(new[] { ("folder:10:a:b", (string?)null, ChangeKind.GroupRemoved) },
+            (await ChangesAsync()).Select(c => (c.Group, c.Member, c.Kind)).ToArray());
+
+        // Read again, it is complete and nothing about it changed.
+        clock.Advance(TimeSpan.FromHours(1));
+        directory.Next = Inventory(("g1", ["u1"]), ("folder:1:a:b", ["u1"]));
+        await SyncAsync(source);
+        Assert.True(await CountAsync(db => db.Objects.Where(o => o.ExternalId == "folder:1:a:b").Select(o => o.CoverageComplete).SingleAsync()));
+        Assert.Single(await ChangesAsync());
+
+        // Gone while its scope was read is a removal.
+        clock.Advance(TimeSpan.FromHours(1));
+        directory.Next = Inventory(("g1", ["u1"]));
+        await SyncAsync(source);
+        Assert.Contains(("folder:1:a:b", (string?)null, ChangeKind.GroupRemoved), (await ChangesAsync()).Select(c => (c.Group, c.Member, c.Kind)));
+    }
+
+    [DatabaseFact]
     public async Task A_sync_keeps_the_SID_of_each_group()
     {
         var source = await SeedSourceAsync();
