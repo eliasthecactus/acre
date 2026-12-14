@@ -110,7 +110,8 @@ files and restart Acre. To manage the certificate in the console again, remove b
 
 Private keys of the root, the server certificate and a pending request are stored in the database, encrypted with the
 Data Protection key ring in the volume's `keys/` directory. Back up `postgres/` and `keys/` together. If the key ring
-is lost, Acre cannot decrypt the stored certificate: it issues a new one from a new root and raises an alert.
+is lost, Acre cannot decrypt the stored certificate or its root: it creates a new root and a new certificate, and
+raises an alert that stays open for a week. Devices must then trust the new root.
 
 ## Enterprise CA for LDAPS and SMTP
 
