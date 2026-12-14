@@ -7,6 +7,7 @@ using Acre.Organization;
 using Acre.Reviews;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using System.Runtime.ExceptionServices;
 
 namespace Acre.Infrastructure;
 
@@ -50,7 +51,9 @@ public sealed class AcreWorker(IServiceScopeFactory scopes, WorkerPulse pulse, W
         LoopAsync("certificates", (sp, ct) => sp.GetRequiredService<CertificateService>().MaintainAsync(ct),
             ct => Task.Delay(TimeSpan.FromMinutes(5), time, ct), null, stoppingToken));
 
-    private static async Task ScheduleAsync(IServiceProvider services, CancellationToken ct)
+    private Task ScheduleAsync(IServiceProvider services, CancellationToken ct) => ThenDigestAsync(services, PlanAsync, ct);
+
+    private static async Task PlanAsync(IServiceProvider services, CancellationToken ct)
     {
         var db = services.GetRequiredService<AcreDb>();
         await using (var tx = await db.WriteAsync(ct))
@@ -60,13 +63,33 @@ public sealed class AcreWorker(IServiceScopeFactory scopes, WorkerPulse pulse, W
             await tx.CommitAsync(ct);
         }
         await services.GetRequiredService<ReviewService>().TickAsync(ct);
-        db.ChangeTracker.Clear();
-        await using (var tx = await db.WriteAsync(ct))
+    }
+
+    /// <summary>
+    /// Runs the scheduler pass, then queues the alert digest even when the pass failed: a scheduler that keeps failing
+    /// must not also silence reported issues, overdue reviews and its own alert. The pass's error is rethrown afterwards.
+    /// </summary>
+    internal async Task ThenDigestAsync(IServiceProvider services, Func<IServiceProvider, CancellationToken, Task> pass, CancellationToken ct)
+    {
+        ExceptionDispatchInfo? failure = null;
+        try { await pass(services, ct); }
+        catch (Exception ex) when (!ct.IsCancellationRequested) { failure = ExceptionDispatchInfo.Capture(ex); }
+        try
         {
-            await services.GetRequiredService<AlertService>().QueueDigestAsync(ct);
+            // A scope of its own: a failed pass can leave its context with half-applied changes.
+            await using var scope = scopes.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<AcreDb>();
+            await using var tx = await db.WriteAsync(ct);
+            await scope.ServiceProvider.GetRequiredService<AlertService>().QueueDigestAsync(ct);
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
         }
+        catch (Exception ex) when (failure is not null && !ct.IsCancellationRequested)
+        {
+            // Most likely the same cause; the pass's own error is the one to report.
+            log.LogWarning("The alert digest could not be queued either ({ErrorType}).", Describe(ex));
+        }
+        failure?.Throw();
     }
 
     private async Task LoopAsync(string name, Func<IServiceProvider, CancellationToken, Task> act, Func<CancellationToken, Task> wait,
