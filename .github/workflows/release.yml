@@ -11,8 +11,15 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  test:
+    if: ${{ !github.event.deleted }}
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
   release:
     if: ${{ !github.event.deleted }}
+    needs: test
     runs-on: ubuntu-24.04
     permissions:
       contents: write
