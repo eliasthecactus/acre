@@ -29,7 +29,7 @@ Decided review items move to the *Done* list. You can come back to the link unti
 
 - **The link is personal.** It grants access through your mailbox, not your directory sign-in. Do not forward it.
 - **The link can expire.** It stops working after the deadline plus one day, or when the administrator sends a new
-  one. Open the most recent email, or ask your administrator for a new link.
+  one. A link sent after the deadline works for the full response time again. Open the most recent email, or ask your administrator for a new link.
 - **New review items or changed members?** If more review items become due or members change while you review, you get at most
   one follow-up email a day. The page always shows the current members. A review item that changed after you opened
   the page is not saved: the page tells you to check it again.

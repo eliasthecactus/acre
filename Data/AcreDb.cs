@@ -179,7 +179,9 @@ public sealed class AcreDb(DbContextOptions<AcreDb> options) : IdentityDbContext
         model.Entity<Alert>().HasIndex(x => x.ClearedAt);
         model.Entity<AlertEvent>().HasIndex(x => x.OpenedAt);
         model.Entity<AlertEvent>().HasIndex(x => new { x.AlertKey, x.ClearedAt });
-        model.Entity<AuditEvent>().HasIndex(x => x.At);
+        var events = model.Entity<AuditEvent>();
+        events.HasIndex(x => x.At);
+        events.Property(x => x.ClientIp).HasMaxLength(64);
         var certificates = model.Entity<TlsCertificate>();
         certificates.ToTable("Certificates");
         certificates.HasIndex(x => x.Role).IsUnique();

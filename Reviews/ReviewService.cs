@@ -74,6 +74,13 @@ public sealed partial class ReviewService
         if (group is null || !group.Available)
             throw new UserError(group is { Linked: true } ? "err.group-linked" : "err.group-unavailable");
         review.ForceFallback = forceFallback;
+        if (!forceFallback)
+        {
+            // Sending again is also how an administrator retries a mailbox that rejected mail and has been repaired since.
+            // If it still rejects, the review goes back to the fallback mailbox.
+            review.RejectedOwnerId = null;
+            review.RejectedOwnerEmail = null;
+        }
         await RevokeAsync(review.Id, time.GetUtcNow(), ct);
         // Keep the request durable if coverage or verification temporarily prevents issuing a token.
         review.RoutedEmail = null;
@@ -425,8 +432,7 @@ public sealed partial class ReviewService
         await RevokeAsync(review.Id, now, ct);
         await AlertAsync(review, "coverage", null, ct);
         await AlertAsync(review, "delivery", null, ct);
-        if (state != ReviewState.Expired)
-            await AlertAsync(review, "overdue", null, ct);
+        await AlertAsync(review, "overdue", null, ct);
         audit.Record(actor, $"review.{state.ToString().ToLowerInvariant()}", Target(review.Id), review.CloseReason);
     }
 

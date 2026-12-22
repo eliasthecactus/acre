@@ -1,0 +1,38 @@
+@page
+@model Acre.Pages.Account.InvitationModel
+@{
+    ViewData["Title"] = Ui.T("invitation.title");
+}
+<div class="card card-md">
+    <div class="card-body">
+        @if (Model.Email is null)
+        {
+            <h1 class="h2 text-center mb-1">@Ui.T("invitation.invalid-title")</h1>
+            <p class="text-secondary text-center mb-0">@Ui.T("invitation.invalid")</p>
+        }
+        else
+        {
+            <h1 class="h2 text-center mb-1">@Ui.T("invitation.title")</h1>
+            <p class="text-secondary text-center mb-4">@Ui.T("invitation.intro", Ui.Brand.Name)</p>
+            <partial name="_Errors" />
+            <form method="post" autocomplete="on">
+                <input asp-for="Id" type="hidden" />
+                <input asp-for="Token" type="hidden" />
+                <div class="mb-3">
+                    <label class="form-label" for="account-email">@Ui.T("field.email")</label>
+                    <input id="account-email" class="form-control" type="email" autocomplete="username" value="@Model.Email" readonly />
+                </div>
+                <div class="mb-3">
+                    <label class="form-label" asp-for="Password">@Ui.T("field.password")</label>
+                    <input asp-for="Password" class="form-control" type="password" autocomplete="new-password" minlength="14" maxlength="128" required autofocus />
+                    <div class="form-hint">@Ui.T("setup.password-hint")</div>
+                </div>
+                <div class="mb-4">
+                    <label class="form-label" asp-for="Confirm">@Ui.T("field.password-confirm")</label>
+                    <input asp-for="Confirm" class="form-control" type="password" autocomplete="new-password" minlength="14" maxlength="128" required />
+                </div>
+                <button type="submit" class="btn btn-primary w-100">@Ui.T("invitation.submit")</button>
+            </form>
+        }
+    </div>
+</div>

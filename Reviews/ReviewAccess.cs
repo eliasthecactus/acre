@@ -74,7 +74,10 @@ public sealed partial class ReviewService
         return legacy is null ? null : new ReviewCredential(legacy.PacketId, -legacy.Id);
     }
 
-    /// <summary>The packet behind a session, or null when the session's link was revoked or expired.</summary>
+    /// <summary>
+    /// The packet behind a session, or null when the session's link was revoked or expired. Closing the packet revokes its
+    /// links too, but a session that was valid until then still shows what was decided.
+    /// </summary>
     private async Task<ReviewPacket?> PacketAsync(ReviewCredential credential, CancellationToken ct)
     {
         var now = time.GetUtcNow();
@@ -83,7 +86,7 @@ public sealed partial class ReviewService
             return null;
         if (credential.CredentialId > 0)
             return await db.PacketLinks.AsNoTracking().AnyAsync(l => l.Id == credential.CredentialId && l.PacketId == packet.Id &&
-                (l.RevokedAt == null || packet.ClosedAt != null) && (l.ExpiresAt == null || l.ExpiresAt > now), ct) ? packet : null;
+                (l.RevokedAt == null || l.RevokedAt >= packet.ClosedAt) && (l.ExpiresAt == null || l.ExpiresAt > now), ct) ? packet : null;
         var invitationId = -credential.CredentialId;
         return await db.Invitations.AsNoTracking().AnyAsync(i => i.Id == invitationId && i.RevokedAt == null &&
             (i.ExpiresAt == null || i.ExpiresAt > now) && i.Email == packet.Email, ct) ? packet : null;

@@ -14,7 +14,19 @@ namespace Acre.Notifications;
 public sealed class OutboxDelivery(AcreDb db, IEnumerable<IOutboxParticipant> participants, AlertService alerts, AuditLog audit,
     MailTemplates templates, IMailTransport mail, MailPolicy policy, MailControl control, TimeProvider time)
 {
-    internal const int MaxAttempts = 6;
+    /// <summary>
+    /// Attempts before a temporary failure is final: the first six within half an hour, then hourly for about three days,
+    /// so a relay that is down over a weekend loses nothing.
+    /// </summary>
+    internal const int MaxAttempts = 78;
+
+    /// <summary>After this many attempts the mail counts as undeliverable for now: its alert opens and retries are no longer audited.</summary>
+    internal const int AlertAttempts = 6;
+
+    private static readonly TimeSpan MaxRetryDelay = TimeSpan.FromHours(1);
+
+    /// <summary>"Retry failed mail" leaves older failures alone; they can still be retried one by one.</summary>
+    internal static readonly TimeSpan RetryWindow = TimeSpan.FromDays(7);
 
     public async Task TickAsync(CancellationToken ct)
     {
@@ -212,9 +224,49 @@ public sealed class OutboxDelivery(AcreDb db, IEnumerable<IOutboxParticipant> pa
             job.DueAt = now + RetryDelay(attempt);
             if (!failure.RecipientRejected)
                 await alerts.SetAsync(AlertService.SmtpDelivery, new Msg("alert.smtp-retrying"), "/Admin/Operations", ct);
-            audit.Record("worker", Action(job), Target(job), "retry-scheduled");
+            if (attempt >= AlertAttempts && participant is not null)
+                await participant.FailedAsync(job, ct);
+            if (attempt <= AlertAttempts)
+                audit.Record("worker", Action(job), Target(job), "retry-scheduled");
         }
         await CommitAsync(tx, ct);
+    }
+
+    /// <summary>
+    /// Queues failed mail again with a fresh set of attempts: one job, or every job that failed within
+    /// <see cref="RetryWindow"/>. Mail waiting for its next attempt is brought forward. Returns how many are queued.
+    /// </summary>
+    public async Task<int> RetryAsync(long? id, string actor, CancellationToken ct)
+    {
+        await using var tx = await db.WriteAsync(ct);
+        var now = time.GetUtcNow();
+        var since = now - RetryWindow;
+        var jobs = await db.Outbox.Where(j => id != null ? j.Id == id && j.State == JobState.Failed
+                : (j.State == JobState.Failed && j.CreatedAt > since) || (j.State == JobState.Pending && j.LastError != null))
+            .OrderBy(j => j.Id).ToListAsync(ct);
+        var queued = 0;
+        foreach (var job in jobs)
+        {
+            if (job.State == JobState.Failed)
+            {
+                if (Participant(job.Kind) is { } participant && !await participant.RenewAsync(job, ct))
+                {
+                    // Its reviews are decided or went to someone else: there is nothing left to send.
+                    Cancel(job);
+                    continue;
+                }
+                job.State = JobState.Pending;
+                job.Attempts = 0;
+                job.LastError = null;
+            }
+            job.DueAt = now;
+            ++queued;
+        }
+        if (jobs.Count > 0)
+            audit.Record(actor, "mail.retry", id is { } single ? $"outbox:{single}" : "outbox",
+                queued.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        await CommitAsync(tx, ct);
+        return queued;
     }
 
     private async Task ReportFailureAsync(OutboxJob job, CancellationToken ct)
@@ -226,7 +278,8 @@ public sealed class OutboxDelivery(AcreDb db, IEnumerable<IOutboxParticipant> pa
     private static string Action(OutboxJob job) => $"mail.{job.Kind.ToString().ToLowerInvariant()}";
     private static string Target(OutboxJob job) => job.PacketId is { } packetId ? $"packet:{packetId}"
         : job.ReviewId is { } reviewId ? $"review:{reviewId}" : $"outbox:{job.Id}";
-    private static TimeSpan RetryDelay(int attempt) => TimeSpan.FromMinutes(1 << (attempt - 1));
+    private static TimeSpan RetryDelay(int attempt) =>
+        attempt > AlertAttempts ? MaxRetryDelay : TimeSpan.FromMinutes(1 << (attempt - 1));
 
     private static void Cancel(OutboxJob job)
     {

@@ -1,0 +1,112 @@
+@page
+@model Acre.Pages.Admin.AdministratorsModel
+@{
+    ViewData["Title"] = Ui.T("nav.settings");
+}
+@section Subtitle { @Ui.T("settings.intro") }
+<div class="card">
+    <div class="row g-0">
+        <div class="col-12 col-md-3 border-end">
+            <div class="card-body">
+                <partial name="_SettingsNav" model="@("administrators")" />
+            </div>
+        </div>
+        <div class="col-12 col-md-9 d-flex flex-column">
+            <div class="card-body">
+                <h2 class="mb-1">@Ui.T("admins.title")</h2>
+                <p class="text-secondary mb-0">@Ui.T("admins.intro")</p>
+            </div>
+            @if (Model.InvitationUrl is { } link)
+            {
+                <div class="card-body border-top">
+                    <div class="alert alert-info mb-0">
+                        <div class="alert-icon"><icon name="link" /></div>
+                        <div class="flex-fill">
+                            <h3 class="mb-1">@Ui.T("admins.link-title", Model.InvitationEmail)</h3>
+                            <p class="mb-2">@Ui.T("admins.link-hint")</p>
+                            <div class="d-flex align-items-start gap-2">
+                                <code class="flex-fill p-2 text-break" id="invitation-link">@link</code>
+                                <button type="button" class="btn flex-shrink-0" data-copy="invitation-link" data-copied="@Ui.T("common.copied")">
+                                    <icon name="copy" class="me-1" /> <span data-copy-label>@Ui.T("common.copy")</span>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            }
+            <div class="table-responsive border-top">
+                <table class="table table-vcenter card-table">
+                    <thead>
+                        <tr>
+                            <th>@Ui.T("field.email")</th>
+                            <th>@Ui.T("admins.state")</th>
+                            <th>@Ui.T("admins.last-sign-in")</th>
+                            <th class="w-1"><span class="visually-hidden">@Ui.T("admins.actions")</span></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var row in Model.Rows)
+                        {
+                            <tr>
+                                <td class="text-break">
+                                    @row.Email
+                                    @if (row.Id == Model.Self)
+                                    {
+                                        <span class="badge bg-primary-lt ms-1">@Ui.T("admins.you")</span>
+                                    }
+                                </td>
+                                <td>
+                                    @if (row.LockedUntil is { } until)
+                                    {
+                                        <span class="badge bg-red-lt">@Ui.T("admins.state.locked", Ui.Stamp(until))</span>
+                                    }
+                                    else if (!row.HasPassword)
+                                    {
+                                        <span class="badge bg-yellow-lt">@Ui.T("admins.state.invited")</span>
+                                    }
+                                    else if (!row.TwoFactor)
+                                    {
+                                        <span class="badge bg-yellow-lt">@Ui.T("admins.state.enrolling")</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge bg-green-lt">@Ui.T("admins.state.active")</span>
+                                    }
+                                </td>
+                                <td class="text-secondary text-nowrap">@Ui.Stamp(row.LastSignIn)</td>
+                                <td>
+                                    @if (row.Id == Model.Self)
+                                    {
+                                        <a class="btn btn-sm btn-ghost-secondary text-nowrap" asp-page="Account"><icon name="user" class="me-1" /> @Ui.T("account.title")</a>
+                                    }
+                                    else
+                                    {
+                                        <div class="d-flex gap-1 justify-content-end">
+                                            <form method="post" asp-page-handler="Reset" data-confirm="@Ui.T("admins.reset-confirm", row.Email)">
+                                                <input type="hidden" name="id" value="@row.Id" />
+                                                <button type="submit" class="btn btn-sm btn-ghost-secondary text-nowrap"><icon name="key" class="me-1" /> @Ui.T("admins.reset")</button>
+                                            </form>
+                                            <form method="post" asp-page-handler="Remove" data-confirm="@Ui.T("admins.remove-confirm", row.Email)">
+                                                <input type="hidden" name="id" value="@row.Id" />
+                                                <button type="submit" class="btn btn-sm btn-ghost-danger text-nowrap"><icon name="trash" class="me-1" /> @Ui.T("admins.remove")</button>
+                                            </form>
+                                        </div>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <form method="post" asp-page-handler="Invite" class="card-body border-top">
+                <h3 class="mb-1"><icon name="user-check" class="me-1 text-secondary" /> @Ui.T("admins.invite")</h3>
+                <p class="text-secondary mb-3">@Ui.T("admins.invite-hint")</p>
+                <label class="form-label required" for="invite-email">@Ui.T("field.email")</label>
+                <div class="d-flex gap-2">
+                    <input id="invite-email" type="email" name="email" value="@Model.Email" class="form-control" maxlength="254" required autocomplete="off" />
+                    <button type="submit" class="btn btn-primary text-nowrap"><icon name="plus" class="me-1" /> @Ui.T("admins.invite-submit")</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>

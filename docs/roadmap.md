@@ -9,12 +9,11 @@ Acre already connects to these directories, so it reuses the existing directory 
 
 ### Configuration
 
-- Configured in **Settings → Administrators**, not on the integration pages. There you choose an existing directory
+- Configured in the existing **Settings → Administrators**, not on the integration pages. There you choose an existing directory
   source and enable it for administrator sign-in.
 - For each enabled source you grant access to specific **users and groups**, picked from the synchronized inventory.
   Everyone granted becomes an administrator.
-- The tab also lists all administrators (local and directory) with their source and last sign-in, and lets you end
-  their sessions or block an account.
+- The tab also lists directory administrators with their source, and lets you end their sessions or block an account.
 
 ### Sign-in
 
@@ -36,11 +35,11 @@ Acre already connects to these directories, so it reuses the existing directory 
   matching rule in chain, in Entra ID through `checkMemberGroups`. No additional Graph permissions are needed.
 - When a sync shows that an administrator was disabled, deleted or removed from the granted groups, or when a grant
   is removed, Acre ends that administrator's sessions immediately.
-- All sign-ins (accepted and rejected with the reason), grants and revocations are recorded in the audit log.
+- Grants and revocations are recorded in the audit log, like sign-ins are today.
 
 ### Unchanged
 
-- The local administrator from the setup stays as a break-glass account with password and authenticator, and
+- Local administrators stay as break-glass accounts with password and authenticator, and
   `--recover-admin` keeps working when a directory is unavailable.
 
 ### Known limits of the first version

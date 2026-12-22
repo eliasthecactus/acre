@@ -39,17 +39,31 @@ public sealed class WorkerPulse(TimeProvider time)
 public sealed class AcreWorker(IServiceScopeFactory scopes, WorkerPulse pulse, WorkerSignal signal, TimeProvider time,
     ILogger<AcreWorker> log) : BackgroundService
 {
+    /// <summary>Whether synchronizations cut off by the last shutdown were closed. Only the directory loop uses it.</summary>
+    private bool recovered;
+
     protected override Task ExecuteAsync(CancellationToken stoppingToken) => Task.WhenAll(
         LoopAsync("scheduler", ScheduleAsync, ct => signal.WaitReconcileAsync(TimeSpan.FromSeconds(30), ct), pulse.Schedule, stoppingToken),
         LoopAsync("outbox", (sp, ct) => sp.GetRequiredService<OutboxDelivery>().TickAsync(ct),
             ct => Task.Delay(TimeSpan.FromSeconds(5), time, ct), pulse.Outbox, stoppingToken),
-        LoopAsync("directory", (sp, ct) => sp.GetRequiredService<DirectoryService>().RunDueAsync(ct),
+        LoopAsync("directory", SynchronizeAsync,
             ct => signal.WaitSyncAsync(TimeSpan.FromSeconds(20), ct), null, stoppingToken),
         LoopAsync("retention", RetainAsync, ct => Task.Delay(TimeSpan.FromHours(24), time, ct), null, stoppingToken),
         LoopAsync("exports", (sp, ct) => sp.GetRequiredService<Acre.Administration.MembershipExports>().RunDueAsync(ct),
             ct => Task.Delay(TimeSpan.FromMinutes(15), time, ct), null, stoppingToken),
         LoopAsync("certificates", (sp, ct) => sp.GetRequiredService<CertificateService>().MaintainAsync(ct),
             ct => Task.Delay(TimeSpan.FromMinutes(5), time, ct), null, stoppingToken));
+
+    private async Task SynchronizeAsync(IServiceProvider services, CancellationToken ct)
+    {
+        var directories = services.GetRequiredService<DirectoryService>();
+        if (!recovered)
+        {
+            await directories.RecoverInterruptedAsync(ct);
+            recovered = true;
+        }
+        await directories.RunDueAsync(ct);
+    }
 
     private Task ScheduleAsync(IServiceProvider services, CancellationToken ct) => ThenDigestAsync(services, PlanAsync, ct);
 
@@ -147,7 +161,7 @@ public sealed class AcreWorker(IServiceScopeFactory scopes, WorkerPulse pulse, W
         await tx.CommitAsync(ct);
     }
 
-    private async Task RetainAsync(IServiceProvider services, CancellationToken ct)
+    internal async Task RetainAsync(IServiceProvider services, CancellationToken ct)
     {
         var db = services.GetRequiredService<AcreDb>();
         await using var tx = await db.WriteAsync(ct);
@@ -156,6 +170,8 @@ public sealed class AcreWorker(IServiceScopeFactory scopes, WorkerPulse pulse, W
         {
             var cutoff = time.GetUtcNow().AddDays(-days.Value);
             await db.Reviews.Where(r => r.ClosedAt < cutoff).ExecuteDeleteAsync(ct);
+            await services.GetRequiredService<AlertService>().ClearObsoleteAsync(ct);
+            await db.SaveChangesAsync(ct);
             await db.Packets.Where(p => p.ClosedAt < cutoff && !db.Reviews.Any(r => r.PacketId == p.Id)).ExecuteDeleteAsync(ct);
             await db.Outbox.Where(j => j.State != JobState.Pending && j.DueAt < cutoff).ExecuteDeleteAsync(ct);
             await db.Alerts.Where(a => a.ClearedAt < cutoff).ExecuteDeleteAsync(ct);

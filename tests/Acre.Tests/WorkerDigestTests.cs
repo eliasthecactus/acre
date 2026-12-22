@@ -15,7 +15,7 @@ namespace Acre.Tests;
 /// <summary>A failing scheduler pass must not keep alerts, including its own, from being mailed.</summary>
 public sealed class WorkerDigestTests : IAsyncLifetime
 {
-    private readonly PostgreSqlContainer postgres = new PostgreSqlBuilder("postgres:17-alpine").Build();
+    private readonly PostgreSqlContainer postgres = new PostgreSqlBuilder("postgres:16-alpine").Build();
     private readonly FakeTimeProvider clock = new(new DateTimeOffset(2026, 12, 1, 10, 0, 0, TimeSpan.Zero));
     private ServiceProvider services = null!;
 

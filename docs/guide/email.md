@@ -97,13 +97,20 @@ wrong in classic Outlook, the *Plain* template is the most robust choice.
 ## Delivery and retries
 
 Emails are queued in a durable outbox and sent by the background worker. Temporary errors are retried with increasing
-delays, up to six attempts. A definitive rejection of an owner's address reroutes the owner's open reviews to the fallback mailbox.
+delays: six attempts within the first half hour, then hourly for about three days. So nothing is lost when the relay is
+down over a weekend. A definitive rejection of an owner's address reroutes the owner's open reviews to the fallback mailbox.
 Failed jobs raise an alert; the dashboard counts them, and **Activity → Mail delivery** lists every job with its
 state, attempts and error.
 
+Errors that waiting does not fix, such as wrong relay credentials or an untrusted certificate, fail at once. Fix the
+cause, then choose **Retry failed mail** at the top of **Activity → Mail delivery**: it sends everything again that
+failed in the last seven days, and brings forward mail that waits for its next attempt. Older mail has **Send again** in
+its row. Review mails get a new link. Mails whose reviews are closed meanwhile are cancelled instead.
+
 Alert digests group everything that changed: reported issues go out at once, other alerts wait at least five minutes
 after the previous digest, and one digest lists at most 25 alerts. After 12 digests within 24 hours, further digests
-wait an hour, so a condition that keeps coming and going cannot trip the mail brake.
+wait an hour, so a condition that keeps coming and going cannot trip the mail brake. While a digest waits to be sent, no
+second one is queued: after an outage or a pause, one digest lists what is still open.
 
 ## Pause and mail brake
 
@@ -113,6 +120,7 @@ wait an hour, so a condition that keeps coming and going cannot trip the mail br
 - **Resume sending** sends the queue.
 - **Discard queued mail** cancels every waiting mail and invalidates its links. Open reviews are announced again in
   one bundled mail per recipient, at the earliest after 24 hours. Alerts appear again in the next digest.
+  Reminders and change summaries are not sent again; the changes stay in **Activity → Changes**.
 
 The **mail brake** under *Settings → Email delivery* protects mailboxes from floods: if one recipient would get more
 mails within 24 hours than allowed (default 50), Acre pauses all sending, raises an alert and waits for an

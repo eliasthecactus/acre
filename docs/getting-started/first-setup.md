@@ -38,6 +38,9 @@ prompt. Each code works once.
 The administrator console requires a sign-in with two factors. Sessions last up to eight hours. After ten failed
 sign-ins, the account is locked for 15 minutes.
 
+Add a second administrator under **Settings → Administrators** soon, so a lost authenticator does not lock everyone out.
+See [Administrators](../operations/administrators.md).
+
 ## HTTPS certificate
 
 Right after setup, Acre replaces the setup certificate with one from its own certificate authority for the public

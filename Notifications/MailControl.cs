@@ -7,7 +7,8 @@ using Microsoft.EntityFrameworkCore;
 namespace Acre.Notifications;
 
 /// <summary>The current sending state as administrators see it.</summary>
-public sealed record MailState(bool Paused, bool Forced, string? Reason, DateTimeOffset? PausedAt, int Pending, int DailyLimit);
+public sealed record MailState(bool Paused, bool Forced, string? Reason, DateTimeOffset? PausedAt, int Pending, int DailyLimit,
+    int Retryable);
 
 /// <summary>Pausing and resuming the outbox, discarding queued mail and the per-recipient brake.</summary>
 public sealed class MailControl(AcreDb db, AlertService alerts, AuditLog audit, MailPolicy policy, TimeProvider time)
@@ -17,9 +18,11 @@ public sealed class MailControl(AcreDb db, AlertService alerts, AuditLog audit, 
     public async Task<MailState> ReadAsync(CancellationToken ct)
     {
         var settings = await db.Settings.AsNoTracking().SingleOrDefaultAsync(ct);
+        var since = time.GetUtcNow() - OutboxDelivery.RetryWindow;
         var pending = await db.Outbox.CountAsync(j => j.State == JobState.Pending, ct);
         return new MailState(policy.ForcedPause || settings?.MailPaused == true, policy.ForcedPause, settings?.MailPauseReason,
-            settings?.MailPausedAt, pending, settings?.MailDailyLimit ?? MailLimits.DefaultDaily);
+            settings?.MailPausedAt, pending, settings?.MailDailyLimit ?? MailLimits.DefaultDaily,
+            await db.Outbox.CountAsync(j => (j.State == JobState.Failed && j.CreatedAt > since) || (j.State == JobState.Pending && j.LastError != null), ct));
     }
 
     public async Task PauseAsync(string actor, CancellationToken ct)
@@ -52,10 +55,14 @@ public sealed class MailControl(AcreDb db, AlertService alerts, AuditLog audit, 
         await tx.CommitAsync(ct);
     }
 
-    /// <summary>Cancels every queued mail. Open reviews are announced again in one bundled mail, at the earliest a day later.</summary>
+    /// <summary>
+    /// Cancels every queued mail. Open reviews are announced again in one bundled mail, at the earliest a day later, and open
+    /// alerts in the next digest. Reminders and change summaries are not sent again.
+    /// </summary>
     public async Task<int> DiscardAsync(string actor, CancellationToken ct)
     {
         await using var tx = await db.WriteAsync(ct);
+        await alerts.ReleaseDigestsAsync(ct);
         var count = await db.Outbox.Where(j => j.State == JobState.Pending)
             .ExecuteUpdateAsync(u => u.SetProperty(j => j.State, JobState.Cancelled).SetProperty(j => j.ProtectedToken, (string?)null), ct);
         audit.Record(actor, "mail.discard", "outbox", count.ToString(System.Globalization.CultureInfo.InvariantCulture));

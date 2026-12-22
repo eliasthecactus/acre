@@ -20,7 +20,7 @@ public sealed class OrganizationTests : IAsyncLifetime
 {
     private static readonly DateTimeOffset Start = new(2026, 12, 1, 10, 0, 0, TimeSpan.Zero);
     private const string Actor = "admin:test";
-    private readonly PostgreSqlContainer postgres = new PostgreSqlBuilder("postgres:17-alpine").Build();
+    private readonly PostgreSqlContainer postgres = new PostgreSqlBuilder("postgres:16-alpine").Build();
     private readonly FakeTimeProvider clock = new(Start);
     private readonly InventoryDirectory directory = new();
     private ServiceProvider services = null!;
@@ -131,6 +131,98 @@ public sealed class OrganizationTests : IAsyncLifetime
         await SyncAsync(fresh);
         Assert.Equal(1, await CountAsync(db => db.Alerts.CountAsync(a => a.Key == $"directory:{fresh}:sync" && a.ClearedAt == null)));
         directory.Failure = null;
+    }
+
+    [DatabaseFact]
+    public async Task Changes_after_a_password_rotation_are_recorded()
+    {
+        var source = await SeedSourceAsync();
+        directory.Next = Inventory(("g1", ["u1"]));
+        await SyncAsync(source);
+        clock.Advance(TimeSpan.FromHours(1));
+        await using (var scope = services.CreateAsyncScope())
+        {
+            var service = scope.ServiceProvider.GetRequiredService<DirectoryService>();
+            await service.SaveSourceAsync(source, new SourceInput(DirectoryKind.AdDs, "corp", true, 60, "dc.test", 636, false, true,
+                null, null, null, null, null, "new-password", false), Actor, default);
+            Assert.Null(await service.TestSourceAsync(source, Actor, default));
+        }
+        directory.Next = Inventory(("g1", ["u1", "u2"]));
+        await SyncAsync(source);
+        Assert.Equal(2, await CountAsync(db => db.Edges.CountAsync()));
+        Assert.Contains(("g1", "u2", ChangeKind.MemberAdded), (await ChangesAsync()).Select(c => (c.Group, c.Member, c.Kind)));
+    }
+
+    [DatabaseFact]
+    public async Task A_restart_during_a_sync_does_not_block_the_source()
+    {
+        var source = await SeedSourceAsync();
+        directory.Hang = true;
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        await using (var scope = services.CreateAsyncScope())
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => scope.ServiceProvider.GetRequiredService<DirectoryService>().RunDueAsync(stop.Token));
+        directory.Hang = false;
+        directory.Next = Inventory(("g1", ["u1"]));
+        clock.Advance(TimeSpan.FromMinutes(1));
+        await using (var scope = services.CreateAsyncScope())
+        {
+            var service = scope.ServiceProvider.GetRequiredService<DirectoryService>();
+            await service.RecoverInterruptedAsync(default);
+            await service.RunDueAsync(default);
+        }
+        Assert.NotNull(await CountAsync(db => db.Sources.Select(s => s.LastSuccessAt).SingleAsync()));
+    }
+
+    [DatabaseFact]
+    public async Task A_source_interrupted_twice_waits_for_its_interval()
+    {
+        await SeedSourceAsync();
+        await WithDbAsync(async db =>
+        {
+            var id = await db.Sources.Select(s => s.Id).SingleAsync();
+            var interrupted = new Msg("dir.interrupted").Encode();
+            db.SyncRuns.Add(new SyncRun { SourceId = id, StartedAt = clock.GetUtcNow(), CompletedAt = clock.GetUtcNow(), Error = interrupted });
+            await db.SaveChangesAsync();
+            db.SyncRuns.Add(new SyncRun { SourceId = id, StartedAt = clock.GetUtcNow() });
+            await db.Sources.ExecuteUpdateAsync(u => u.SetProperty(s => s.SyncRequestedAt, (DateTimeOffset?)null));
+            await db.SaveChangesAsync();
+        });
+        await using var scope = services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<DirectoryService>().RecoverInterruptedAsync(default);
+        Assert.Equal(0, await CountAsync(db => db.SyncRuns.CountAsync(r => r.CompletedAt == null)));
+        Assert.Null(await CountAsync(db => db.Sources.Select(s => s.SyncRequestedAt).SingleAsync()));
+    }
+
+    [DatabaseFact]
+    public async Task An_unexpected_error_during_a_sync_closes_the_run()
+    {
+        var source = await SeedSourceAsync();
+        directory.Crash = new InvalidOperationException("test");
+        await using (var scope = services.CreateAsyncScope())
+            await Assert.ThrowsAsync<InvalidOperationException>(() => scope.ServiceProvider.GetRequiredService<DirectoryService>().RunDueAsync(default));
+        Assert.Equal(0, await CountAsync(db => db.SyncRuns.CountAsync(r => r.CompletedAt == null)));
+        directory.Crash = null;
+        directory.Next = Inventory(("g1", ["u1"]));
+        await SyncAsync(source);
+        Assert.NotNull(await CountAsync(db => db.Sources.Select(s => s.LastSuccessAt).SingleAsync()));
+    }
+
+    [DatabaseFact]
+    public async Task Pausing_an_item_does_not_log_a_schedule_change()
+    {
+        await SeedPeopleAsync();
+        long id = 0;
+        await WithDbAsync(async db =>
+        {
+            var g = new DirectoryObject { SourceId = await db.Sources.Select(s => s.Id).SingleAsync(), ExternalId = "g", Kind = ObjectKind.Group, Name = "G" };
+            db.Objects.Add(g); await db.SaveChangesAsync(); id = g.Id;
+        });
+        var rule = new ScheduleRule(Recurrence.Monthly, new DateOnly(2026, 1, 1), new TimeOnly(8, 0), "UTC", 1, 1, 14, 7);
+        await using var scope = services.CreateAsyncScope();
+        var o = scope.ServiceProvider.GetRequiredService<OrganizationService>();
+        await o.SetGroupScheduleAsync(id, rule, null, Actor, default);
+        await o.SetGroupScheduleAsync(id, rule, "on hold", Actor, default);
+        Assert.Equal(1, await CountAsync(db => db.Audit.CountAsync(a => a.Action == "group.schedule.change")));
     }
 
     [DatabaseFact]
@@ -517,7 +609,11 @@ public sealed class OrganizationTests : IAsyncLifetime
         public DirectoryKind Kind => DirectoryKind.AdDs;
         public Task TestAsync(DirectorySource source, CancellationToken ct) => Task.CompletedTask;
         public DirectoryFailure? Failure { get; set; }
+        public bool Hang { get; set; }
+        public Exception? Crash { get; set; }
+        private static async Task<DirectoryInventory> HangAsync(CancellationToken ct) { await Task.Delay(-1, ct); return new(); }
         public Task<DirectoryInventory> ReadAsync(DirectorySource source, CancellationToken ct) =>
+            Hang ? HangAsync(ct) : Crash is { } crash ? Task.FromException<DirectoryInventory>(crash) :
             Failure is { } failure ? Task.FromException<DirectoryInventory>(failure) : Task.FromResult(Next);
         public Task<OwnerLookup> LookupOwnerAsync(DirectorySource source, string externalId, CancellationToken ct) =>
             Task.FromResult(new OwnerLookup(OwnerStatus.Enabled, $"{externalId}@example.test"));

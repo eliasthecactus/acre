@@ -19,7 +19,7 @@ namespace Acre.Tests;
 /// </summary>
 public sealed class ApplicationSourceTests : IAsyncLifetime
 {
-    private readonly PostgreSqlContainer postgres = new PostgreSqlBuilder("postgres:17-alpine").Build();
+    private readonly PostgreSqlContainer postgres = new PostgreSqlBuilder("postgres:16-alpine").Build();
     private readonly SecretBox secrets = new(new EphemeralDataProtectionProvider());
     private bool started;
 

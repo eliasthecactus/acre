@@ -247,27 +247,66 @@ public sealed class DirectoryService
             var claim = await ClaimAsync(id, ct);
             if (claim is null) continue;
 
-            DirectoryInventory? inventory = null;
-            Msg? failure = null;
-            using var limit = new CancellationTokenSource(RunLimit, clock);
-            using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, limit.Token);
             try
             {
-                inventory = await Connector(claim.Source).ReadAsync(claim.Source, linked.Token);
-                linked.Token.ThrowIfCancellationRequested();
+                await SynchronizeAsync(claim, ct);
             }
-            catch (DirectoryFailure error)
+            catch (Exception) when (!ct.IsCancellationRequested)
             {
-                failure = Decode(error);
+                // Close the run before the worker reports the error, so it does not block the source until its lease ends.
+                db.ChangeTracker.Clear();
+                await FinishAsync(claim, null, new Msg("dir.sync-error"), ct);
+                throw;
             }
-            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-            {
-                inventory = null;
-                failure = new Msg("dir.sync-timeout");
-            }
-
-            await FinishAsync(claim, inventory, failure, ct);
         }
+    }
+
+    private async Task SynchronizeAsync(Claim claim, CancellationToken ct)
+    {
+        DirectoryInventory? inventory = null;
+        Msg? failure = null;
+        using var limit = new CancellationTokenSource(RunLimit, clock);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, limit.Token);
+        try
+        {
+            inventory = await Connector(claim.Source).ReadAsync(claim.Source, linked.Token);
+            linked.Token.ThrowIfCancellationRequested();
+        }
+        catch (DirectoryFailure error)
+        {
+            failure = Decode(error);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            inventory = null;
+            failure = new Msg("dir.sync-timeout");
+        }
+
+        await FinishAsync(claim, inventory, failure, ct);
+    }
+
+    /// <summary>
+    /// Closes synchronizations that a stopped process left unfinished and queues them again, so a restart does not block
+    /// their sources. A source that was interrupted twice in a row waits for its normal interval: it may be what stops the
+    /// process. Call once at startup, before <see cref="RunDueAsync"/>.
+    /// </summary>
+    public async Task RecoverInterruptedAsync(CancellationToken ct)
+    {
+        await using var tx = await db.WriteAsync(ct);
+        var now = clock.GetUtcNow();
+        var interrupted = new Msg("dir.interrupted").Encode();
+        foreach (var run in await db.SyncRuns.Where(r => r.CompletedAt == null).ToListAsync(ct))
+        {
+            run.CompletedAt = now;
+            run.Error = interrupted;
+            var before = await db.SyncRuns.AsNoTracking().Where(r => r.SourceId == run.SourceId && r.Id < run.Id)
+                .OrderByDescending(r => r.Id).Select(r => r.Error).FirstOrDefaultAsync(ct);
+            if (before != interrupted && await db.Sources.FindAsync([run.SourceId], ct) is { Enabled: true, ConnectionTestedAt: not null } source)
+                source.SyncRequestedAt ??= now;
+        }
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        db.ChangeTracker.Clear();
     }
 
     private static Msg Decode(DirectoryFailure error) => Msg.TryDecode(error.Message, out var message) ? message! : new Msg("ad.operation-failed");
@@ -349,8 +388,11 @@ public sealed class DirectoryService
             }
             else
             {
-                // The first successful sync is the baseline: everything in it is new, so it records no changes.
-                var incomplete = await PublishAsync(source.Id, inventory, now, source.LastSuccessAt is not null, ct);
+                // The first successful sync is the baseline: everything in it is new, so it records no changes. A changed
+                // connection clears LastSuccessAt but still reads the same directory, so an earlier read is the baseline then.
+                var known = source.LastSuccessAt is not null || await db.Objects.AnyAsync(o => o.SourceId == source.Id &&
+                    o.Kind == ObjectKind.Group && o.MembershipAt != null, ct);
+                var incomplete = await PublishAsync(source.Id, inventory, now, known, ct);
                 source.LastSuccessAt = now;
                 run.InventoryComplete = true;
                 var coverage = incomplete == 0 ? null : new Msg("dir.coverage-incomplete", incomplete);

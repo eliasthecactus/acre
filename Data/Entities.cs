@@ -427,6 +427,8 @@ public sealed class AuditEvent
     public string Action { get; set; } = "";
     public string Target { get; set; } = "";
     public string Outcome { get; set; } = "";
+    /// <summary>The browser's address, for sign-ins and changes to an administrator's own account.</summary>
+    public string? ClientIp { get; set; }
 }
 
 /// <summary>

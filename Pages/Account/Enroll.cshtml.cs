@@ -1,9 +1,11 @@
 using System.ComponentModel.DataAnnotations;
 using System.Security.Claims;
+using Acre.Administration;
 using Acre.Audit;
 using Acre.Data;
 using Acre.Infrastructure;
 using Acre.Localization;
+using Acre.Web;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -54,7 +56,9 @@ public sealed class EnrollModel(AcreDb db, UserManager<IdentityUser> users, Sign
                 Ensure(await users.SetTwoFactorEnabledAsync(user, true));
                 RecoveryCodes = (await users.GenerateNewTwoFactorRecoveryCodesAsync(user, 10)
                     ?? throw new InvalidOperationException("Recovery codes were not stored.")).ToArray();
-                audit.Record(user.Id, "admin.mfa.enroll", user.Id);
+                var clientIp = NetworkList.Text(HttpContext.Connection.RemoteIpAddress);
+                audit.Record(user.Id, "admin.mfa.enroll", account, clientIp: clientIp);
+                audit.Record(user.Id, AdministratorService.SignIn, account, clientIp: clientIp);
                 await db.SaveChangesAsync(ct);
                 await tx.CommitAsync(ct);
                 await signIn.SignInWithClaimsAsync(user, false, [new Claim("amr", "mfa")]);

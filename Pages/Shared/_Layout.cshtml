@@ -18,7 +18,7 @@
     [
         ("/Admin/Integrations", "plug-connected", "nav.integrations", ["/Admin/Source"]),
         ("/Admin/Operations", "activity", "nav.activity", []),
-        ("/Admin/Settings", "settings", "nav.settings", ["/Admin/Certificate", "/Admin/Trust"]),
+        ("/Admin/Settings", "settings", "nav.settings", ["/Admin/Certificate", "/Admin/Trust", "/Admin/Access", "/Admin/Administrators", "/Admin/Exports"]),
     ];
     bool Active(string target, string[] also) => page == target || also.Contains(page);
 }
@@ -75,6 +75,10 @@
                         <div class="dropdown-menu w-100">
                             <partial name="_Preferences" />
                             <div class="dropdown-divider"></div>
+                            @if (admin)
+                            {
+                                <a class="dropdown-item" asp-page="/Admin/Account"><icon name="user" class="dropdown-item-icon" /> @Ui.T("account.title")</a>
+                            }
                             <form method="post" asp-page="/Account/Logout" class="m-0">
                                 <button type="submit" class="dropdown-item"><icon name="logout" class="dropdown-item-icon" /> @Ui.T("nav.sign-out")</button>
                             </form>

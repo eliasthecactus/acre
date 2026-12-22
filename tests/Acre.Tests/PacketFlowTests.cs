@@ -37,7 +37,7 @@ public sealed class PacketFlowTests : IAsyncLifetime
 {
     private static readonly DateTimeOffset Start = new(2026, 12, 1, 10, 0, 0, TimeSpan.Zero);
     private const string Fallback = "fallback@example.test";
-    private readonly PostgreSqlContainer postgres = new PostgreSqlBuilder("postgres:17-alpine").Build();
+    private readonly PostgreSqlContainer postgres = new PostgreSqlBuilder("postgres:16-alpine").Build();
     private readonly FakeTimeProvider clock = new(Start);
     private readonly FakeDirectory directory = new();
     private readonly RecordingTransport transport = new();
@@ -74,6 +74,274 @@ public sealed class PacketFlowTests : IAsyncLifetime
     {
         await services.DisposeAsync();
         await postgres.DisposeAsync();
+    }
+
+    private static string TokenOf((string To, MailMessageText Message) mail) =>
+        Regex.Match(mail.Message.Body, @"token=([A-Za-z0-9_\-]{43})").Groups[1].Value;
+
+    private async Task AnnounceAsync()
+    {
+        await MigrateAsync();
+        await SeedAsync(groups: 1);
+        directory.Set("owner-a", OwnerStatus.Enabled, "a@example.test");
+        directory.Set("owner-b", OwnerStatus.Enabled, "b@example.test");
+        await ScheduleAsync();
+        clock.Advance(TimeSpan.FromMinutes(16));
+        await ScheduleAsync();
+        await DeliverAsync();
+        Assert.Single(transport.To("a@example.test"));
+    }
+
+    private async Task PastDeadlineAsync()
+    {
+        var deadline = await CountAsync(db => db.Reviews.Select(r => r.Deadline).SingleAsync());
+        clock.SetUtcNow(deadline!.Value.AddDays(2));
+        await ScheduleAsync();
+        await DeliverAsync();
+        Assert.True(await CountAsync(db => db.Reviews.Select(r => r.Overdue && r.State == ReviewState.Open).SingleAsync()));
+    }
+
+    [DatabaseFact]
+    public async Task A_resent_link_of_an_overdue_review_works()
+    {
+        await AnnounceAsync();
+        await PastDeadlineAsync();
+        var id = await CountAsync(db => db.Reviews.Select(r => r.Id).SingleAsync());
+        await WithReviewsAsync(r => r.ReissueAsync(id, false, "admin:test", default));
+        await DeliverAsync();
+        var token = TokenOf(transport.To("a@example.test").Last());
+        Assert.NotEmpty(token);
+        Assert.NotEqual(TokenOf(transport.To("a@example.test").First()), token);
+        await WithReviewsAsync(async r => Assert.NotNull(await r.ExchangeAsync(token, default)));
+    }
+
+    [DatabaseFact]
+    public async Task An_overdue_review_given_to_a_new_owner_gets_a_working_link()
+    {
+        await AnnounceAsync();
+        await PastDeadlineAsync();
+        await WithDbAsync(async db =>
+        {
+            var b = await db.Objects.Where(o => o.ExternalId == "owner-b").Select(o => o.Id).SingleAsync();
+            await db.GroupSettings.ExecuteUpdateAsync(u => u.SetProperty(g => g.OwnerId, b));
+        });
+        await ScheduleAsync();
+        clock.Advance(TimeSpan.FromMinutes(16));
+        await ScheduleAsync();
+        await DeliverAsync();
+        var token = TokenOf(transport.To("b@example.test").Single());
+        await WithReviewsAsync(async r => Assert.NotNull(await r.ExchangeAsync(token, default)));
+    }
+
+    [DatabaseFact]
+    public async Task Sending_again_stops_the_old_link()
+    {
+        await AnnounceAsync();
+        var old = TokenOf(transport.To("a@example.test").Single());
+        var id = await CountAsync(db => db.Reviews.Select(r => r.Id).SingleAsync());
+        await WithReviewsAsync(r => r.ReissueAsync(id, false, "admin:test", default));
+        await DeliverAsync();
+        Assert.Equal(2, transport.To("a@example.test").Count());
+        await WithReviewsAsync(async r => Assert.Null(await r.ExchangeAsync(old, default)));
+    }
+
+    private async Task<Seeded> SeedChangesAsync(DateTimeOffset slot)
+    {
+        await MigrateAsync();
+        var seeded = await SeedAsync(groups: 1);
+        directory.Set("owner-a", OwnerStatus.Enabled, "owner-a@example.test");
+        await WithDbAsync(async db =>
+        {
+            var settings = await db.Settings.SingleAsync();
+            settings.ScheduleJson = ScheduleRule.Write(Rule() with { Start = new DateOnly(2027, 1, 1) });
+            settings.ChangePolicy = ChangePolicy.Mail;
+            settings.ChangeMailSlotAt = slot;
+            await db.SaveChangesAsync();
+        });
+        return seeded;
+    }
+
+    private Task AddChangeAsync(Seeded seeded) => WithDbAsync(async db =>
+    {
+        var source = await db.Sources.Select(s => s.Id).SingleAsync();
+        db.Changes.Add(new MembershipChange { SourceId = source, GroupId = seeded.Groups[0], MemberId = seeded.Extra, Kind = ChangeKind.MemberAdded, At = clock.GetUtcNow() });
+        await db.SaveChangesAsync();
+    });
+
+    [DatabaseFact]
+    public async Task A_change_after_a_quiet_mail_time_waits_for_the_next_one()
+    {
+        // Yesterday 13.00 was the last slot handled; the 07.00 slot passes with no changes.
+        var seeded = await SeedChangesAsync(new DateTimeOffset(2026, 11, 30, 13, 0, 0, TimeSpan.Zero));
+        clock.SetUtcNow(new DateTimeOffset(2026, 12, 1, 10, 0, 0, TimeSpan.Zero));
+        await ScheduleAsync();
+        clock.Advance(TimeSpan.FromMinutes(5));
+        await AddChangeAsync(seeded);
+        await ScheduleAsync();
+        Assert.Equal(0, await CountAsync(db => db.Outbox.CountAsync(j => j.Kind == JobKind.Changes)));
+    }
+
+    [DatabaseFact]
+    public async Task A_change_summary_survives_a_weekend_without_a_relay()
+    {
+        var seeded = await SeedChangesAsync(new DateTimeOffset(2026, 12, 1, 7, 0, 0, TimeSpan.Zero));
+        await AddChangeAsync(seeded);
+        clock.SetUtcNow(new DateTimeOffset(2026, 12, 1, 13, 1, 0, TimeSpan.Zero));
+        await ScheduleAsync();
+        transport.Failure = new MailFailure(new Msg("mail.timeout"), false);
+        for (var i = 0; i < 70; i++)
+        {
+            await DeliverAsync();
+            clock.Advance(TimeSpan.FromHours(1));
+        }
+        transport.Failure = null;
+        await DeliverAsync();
+        Assert.Single(transport.To("owner-a@example.test"));
+        // Six audited retries, not one per hour.
+        Assert.Equal(6, await CountAsync(db => db.Audit.CountAsync(a => a.Outcome == "retry-scheduled")));
+    }
+
+    [DatabaseFact]
+    public async Task A_mail_that_failed_for_good_is_sent_when_retried_with_a_new_link()
+    {
+        await MigrateAsync();
+        await SeedAsync(groups: 1);
+        directory.Set("owner-a", OwnerStatus.Enabled, "a@example.test");
+        await ScheduleAsync();
+        clock.Advance(TimeSpan.FromMinutes(16));
+        await ScheduleAsync();
+        transport.Failure = new MailFailure(new Msg("mail.auth-failed"), true);
+        await DeliverAsync();
+        Assert.Equal(1, await CountAsync(db => db.Outbox.CountAsync(j => j.Kind == JobKind.Invitation && j.State == JobState.Failed)));
+        transport.Failure = null;
+        await using (var scope = services.CreateAsyncScope())
+        {
+            Assert.Equal(1, (await scope.ServiceProvider.GetRequiredService<MailControl>().ReadAsync(default)).Retryable);
+            Assert.Equal(1, await scope.ServiceProvider.GetRequiredService<OutboxDelivery>().RetryAsync(null, "admin:test", default));
+        }
+        await DeliverAsync();
+        var token = TokenOf(transport.To("a@example.test").Single());
+        await WithReviewsAsync(async r => Assert.NotNull(await r.ExchangeAsync(token, default)));
+        Assert.Equal(1, await CountAsync(db => db.PacketLinks.CountAsync(l => l.RevokedAt == null)));
+        Assert.Equal(0, await OpenAlertsAsync("packet:"));
+    }
+
+    [DatabaseFact]
+    public async Task Retrying_a_mail_whose_reviews_are_closed_sends_nothing()
+    {
+        await MigrateAsync();
+        await SeedAsync(groups: 1);
+        directory.Set("owner-a", OwnerStatus.Enabled, "a@example.test");
+        await ScheduleAsync();
+        clock.Advance(TimeSpan.FromMinutes(16));
+        await ScheduleAsync();
+        transport.Failure = new MailFailure(new Msg("mail.auth-failed"), true);
+        await DeliverAsync();
+        transport.Failure = null;
+        var id = await CountAsync(db => db.Reviews.Select(r => r.Id).SingleAsync());
+        await WithReviewsAsync(r => r.CancelAsAdminAsync([id], "admin:test", default));
+        await using (var scope = services.CreateAsyncScope())
+            Assert.Equal(0, await scope.ServiceProvider.GetRequiredService<OutboxDelivery>().RetryAsync(null, "admin:test", default));
+        await DeliverAsync();
+        Assert.Empty(transport.Sent);
+    }
+
+    [DatabaseFact]
+    public async Task An_outage_ends_with_one_digest_of_every_open_alert()
+    {
+        await MigrateAsync();
+        await SeedAsync(groups: 1);
+        for (var i = 0; i < 30; i++)
+        {
+            await DigestAsync(a => a.SetAsync($"test:{i}", new Msg("alert.unowned", i), null, default));
+            clock.Advance(TimeSpan.FromHours(1));
+        }
+        Assert.Equal(1, await CountAsync(db => db.Outbox.CountAsync(j => j.Kind == JobKind.Alert)));
+    }
+
+    private async Task DigestAsync(Func<AlertService, Task>? first = null)
+    {
+        await using var scope = services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AcreDb>();
+        var alerts = scope.ServiceProvider.GetRequiredService<AlertService>();
+        await using var tx = await db.WriteAsync(default);
+        if (first is not null) { await first(alerts); await db.SaveChangesAsync(); }
+        await alerts.QueueDigestAsync(default);
+        await db.SaveChangesAsync();
+        await tx.CommitAsync();
+    }
+
+    [DatabaseFact]
+    public async Task Discarded_alerts_appear_in_the_next_digest()
+    {
+        await MigrateAsync();
+        await SeedAsync(groups: 1);
+        await DigestAsync(a => a.SetAsync("test:one", new Msg("alert.unowned", 3), null, default));
+        Assert.Equal(1, await CountAsync(db => db.Outbox.CountAsync(j => j.Kind == JobKind.Alert && j.State == JobState.Pending)));
+        await using (var scope = services.CreateAsyncScope())
+            await scope.ServiceProvider.GetRequiredService<MailControl>().DiscardAsync("admin:test", default);
+        clock.Advance(TimeSpan.FromHours(3));
+        await DigestAsync();
+        Assert.Equal(1, await CountAsync(db => db.Outbox.CountAsync(j => j.Kind == JobKind.Alert && j.State == JobState.Pending)));
+    }
+
+    [DatabaseFact]
+    public async Task An_overdue_alert_clears_when_the_review_expires()
+    {
+        await AnnounceAsync();
+        await PastDeadlineAsync();
+        var id = await CountAsync(db => db.Reviews.Select(r => r.Id).SingleAsync());
+        clock.Advance(TimeSpan.FromDays(35));
+        await ScheduleAsync();
+        Assert.Equal(ReviewState.Expired, await CountAsync(db => db.Reviews.Where(r => r.Id == id).Select(r => r.State).SingleAsync()));
+        Assert.Equal(0, await OpenAlertsAsync($"review:{id}:overdue"));
+    }
+
+    [DatabaseFact]
+    public async Task Review_alerts_clear_when_retention_deletes_the_review()
+    {
+        await AnnounceAsync();
+        await PastDeadlineAsync();
+        var id = await CountAsync(db => db.Reviews.Select(r => r.Id).SingleAsync());
+        // As earlier releases left them: closed long ago, with alerts still open.
+        await WithDbAsync(async db =>
+        {
+            var review = await db.Reviews.SingleAsync();
+            review.State = ReviewState.IssueReported;
+            review.ClosedAt = clock.GetUtcNow();
+            db.Alerts.Add(new Alert { Key = $"review:{id}:issue", Message = new Msg("review.issue-alert").Encode(), OpenedAt = clock.GetUtcNow(), Revision = 1 });
+            await db.SaveChangesAsync();
+        });
+        await RetainAsync();
+        Assert.Equal((0, 1), (await OpenAlertsAsync($"review:{id}:overdue"), await OpenAlertsAsync($"review:{id}:issue")));
+        clock.Advance(TimeSpan.FromDays(400));
+        await RetainAsync();
+        Assert.Equal(0, await CountAsync(db => db.Reviews.CountAsync()));
+        Assert.Equal(0, await OpenAlertsAsync($"review:{id}:"));
+    }
+
+    private async Task RetainAsync()
+    {
+        var worker = new AcreWorker(services.GetRequiredService<IServiceScopeFactory>(), new WorkerPulse(clock), new WorkerSignal(clock), clock,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<AcreWorker>.Instance);
+        await using var scope = services.CreateAsyncScope();
+        await worker.RetainAsync(scope.ServiceProvider, CancellationToken.None);
+    }
+
+    [DatabaseFact]
+    public async Task Sending_again_after_a_mailbox_was_repaired_reaches_the_owner()
+    {
+        await AnnounceAsync();
+        await WithDbAsync(async db =>
+        {
+            var r = await db.Reviews.SingleAsync();
+            r.RejectedOwnerId = r.RoutedOwnerId; r.RejectedOwnerEmail = r.RoutedEmail;
+            await db.SaveChangesAsync();
+        });
+        await ScheduleAsync();
+        var id = await CountAsync(db => db.Reviews.Select(r => r.Id).SingleAsync());
+        await WithReviewsAsync(r => r.ReissueAsync(id, false, "admin:test", default));
+        Assert.Equal("a@example.test", await CountAsync(db => db.Reviews.Select(r => r.RoutedEmail).SingleAsync()));
     }
 
     [DatabaseFact]
@@ -262,6 +530,7 @@ public sealed class PacketFlowTests : IAsyncLifetime
                 await alerts.QueueDigestAsync(default);
                 await db.SaveChangesAsync();
                 await tx.CommitAsync();
+                await db.Outbox.Where(j => j.Kind == JobKind.Alert).ExecuteUpdateAsync(u => u.SetProperty(j => j.State, JobState.Accepted));
             }
             clock.Advance(TimeSpan.FromMinutes(6));
         }
@@ -694,10 +963,12 @@ public sealed class PacketFlowTests : IAsyncLifetime
     private sealed class RecordingTransport : IMailTransport
     {
         private readonly List<(string To, MailMessageText Message)> sent = [];
+        public MailFailure? Failure { get; set; }
         public IReadOnlyList<(string To, MailMessageText Message)> Sent { get { lock (sent) return sent.ToArray(); } }
         public IEnumerable<(string To, MailMessageText Message)> To(string address) => Sent.Where(m => m.To == address);
         public Task SendAsync(Settings settings, string recipient, MailMessageText message, CancellationToken ct)
         {
+            if (Failure is { } failure) throw failure;
             lock (sent)
                 sent.Add((recipient, message));
             return Task.CompletedTask;

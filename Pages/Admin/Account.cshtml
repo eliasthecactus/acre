@@ -1,0 +1,62 @@
+@page
+@model Acre.Pages.Admin.AccountModel
+@{
+    ViewData["Title"] = Ui.T("account.title");
+}
+@section Subtitle { @Model.Email }
+<div class="row row-cards">
+    <div class="col-12 col-lg-6">
+        <form method="post" asp-page-handler="Password" class="card">
+            <div class="card-body">
+                <h2 class="card-title mb-1"><icon name="key" class="me-1 text-secondary" /> @Ui.T("account.password")</h2>
+                <p class="text-secondary">@Ui.T("account.password-hint")</p>
+                <input type="email" class="visually-hidden" autocomplete="username" value="@Model.Email" readonly tabindex="-1" aria-hidden="true" />
+                <div class="mb-3">
+                    <label class="form-label required" for="current-password">@Ui.T("field.password-current")</label>
+                    <input id="current-password" name="CurrentPassword" class="form-control" type="password" autocomplete="current-password" maxlength="128" required />
+                </div>
+                <div class="mb-3">
+                    <label class="form-label required" for="new-password">@Ui.T("field.password-new")</label>
+                    <input id="new-password" name="NewPassword" class="form-control" type="password" autocomplete="new-password" minlength="14" maxlength="128" required />
+                    <div class="form-hint">@Ui.T("setup.password-hint")</div>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label required" for="confirm-password">@Ui.T("field.password-confirm")</label>
+                    <input id="confirm-password" name="Confirm" class="form-control" type="password" autocomplete="new-password" minlength="14" maxlength="128" required />
+                </div>
+                <button type="submit" class="btn btn-primary"><icon name="check" class="me-1" /> @Ui.T("account.password-submit")</button>
+            </div>
+        </form>
+    </div>
+    <div class="col-12 col-lg-6">
+        <div class="card">
+            <div class="card-body">
+                <h2 class="card-title mb-1"><icon name="shield-lock" class="me-1 text-secondary" /> @Ui.T("account.codes")</h2>
+                @if (Model.RecoveryCodes is { } codes)
+                {
+                    <p class="text-secondary">@Ui.T("enroll.codes-body")</p>
+                    <ul class="recovery-codes p-0 mb-3" id="recovery-codes">
+                        @foreach (var code in codes)
+                        {
+                            <li>@code</li>
+                        }
+                    </ul>
+                    <button type="button" class="btn" data-copy="recovery-codes" data-copied="@Ui.T("common.copied")">
+                        <icon name="copy" class="me-1" /> <span data-copy-label>@Ui.T("enroll.copy-codes")</span>
+                    </button>
+                }
+                else
+                {
+                    <p class="text-secondary">@Ui.T("account.codes-hint", Model.CodesLeft)</p>
+                    <form method="post" asp-page-handler="Codes">
+                        <div class="mb-3">
+                            <label class="form-label required" for="codes-password">@Ui.T("field.password-current")</label>
+                            <input id="codes-password" name="CurrentPassword" class="form-control" type="password" autocomplete="current-password" maxlength="128" required />
+                        </div>
+                        <button type="submit" class="btn btn-primary"><icon name="refresh" class="me-1" /> @Ui.T("account.codes-submit")</button>
+                    </form>
+                }
+            </div>
+        </div>
+    </div>
+</div>

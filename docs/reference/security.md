@@ -17,6 +17,10 @@
 - Ten failed sign-ins lock the account for 15 minutes. Sessions expire after eight hours.
 - The session cookie is `__Host-` prefixed, `Secure`, `HttpOnly` and `SameSite=Lax`. All forms carry anti-forgery
   tokens.
+- Every administrator has their own account. Nobody sets a password for someone else: new and reset accounts get a
+  one-time link that expires after 24 hours. Changing a password, resetting or removing an administrator ends the
+  affected sessions at once. See [Administrators](../operations/administrators.md).
+- Sign-ins, rejected sign-ins and sign-outs are in the audit log with the client address.
 - Setup is open only until the first administrator exists. Recovery requires shell access to the Docker host.
 - Optionally, the console, its sign-in and the setup answer only from allowed networks; elsewhere they return `404`.
   Behind a reverse proxy, `X-Forwarded-For` counts only from trusted proxies. See

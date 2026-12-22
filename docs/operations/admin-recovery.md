@@ -1,5 +1,8 @@
 # Administrator recovery
 
+If another administrator can still sign in, no recovery is needed: they choose **Reset access** under
+[Settings → Administrators](administrators.md).
+
 Use this when the administrator password, the authenticator and all recovery codes are lost, or to rotate the
 administrator credentials. It requires shell access to the Docker host.
 
@@ -24,5 +27,6 @@ Notes:
 ## Lost authenticator only
 
 If you still have the password and an unused recovery code, no recovery is needed: choose the recovery code option at
-the second-factor prompt. Each code works once. To move to a new authenticator device for good, reset it with the
-command above.
+the second-factor prompt. Each code works once. Create new codes under your
+account when you run low. To move to a new authenticator device for good, let another administrator reset your access,
+or use the command above.

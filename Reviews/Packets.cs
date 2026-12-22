@@ -90,22 +90,9 @@ public sealed partial class ReviewService
 
     private async Task QueuePacketMailAsync(ReviewPacket packet, JobKind kind, DateTimeOffset now, CancellationToken ct)
     {
-        string? protectedToken = null;
-        long? linkId = null;
         // Owners get a link; the fallback mailbox signs in to the administration instead, and reminders carry no token.
-        if (kind != JobKind.Reminder && packet.OwnerId is not null)
-        {
-            var token = RandomNumberGenerator.GetBytes(TokenSize);
-            try
-            {
-                var link = new PacketLink { PacketId = packet.Id, Digest = Digest(token), IssuedAt = now };
-                db.PacketLinks.Add(link);
-                await db.SaveChangesAsync(ct);
-                linkId = link.Id;
-                protectedToken = secrets.Protect(WebEncoders.Base64UrlEncode(token));
-            }
-            finally { CryptographicOperations.ZeroMemory(token); }
-        }
+        var (linkId, protectedToken) = kind != JobKind.Reminder && packet.OwnerId is not null
+            ? await IssueLinkAsync(packet, now, ct) : ((long?)null, (string?)null);
         db.Outbox.Add(new OutboxJob
         {
             Key = $"packet:{packet.Id}:{kind.ToString().ToLowerInvariant()}:{now.UtcTicks}", Kind = kind, State = JobState.Pending,
@@ -119,6 +106,36 @@ public sealed partial class ReviewService
             packet.LastMailAt = now;
         }
         audit.Record(Worker, $"packet.{kind.ToString().ToLowerInvariant()}", PacketTarget(packet.Id), "queued");
+    }
+
+    private async Task<(long? LinkId, string? ProtectedToken)> IssueLinkAsync(ReviewPacket packet, DateTimeOffset now, CancellationToken ct)
+    {
+        var token = RandomNumberGenerator.GetBytes(TokenSize);
+        try
+        {
+            var link = new PacketLink { PacketId = packet.Id, Digest = Digest(token), IssuedAt = now };
+            db.PacketLinks.Add(link);
+            await db.SaveChangesAsync(ct);
+            return (link.Id, secrets.Protect(WebEncoders.Base64UrlEncode(token)));
+        }
+        finally { CryptographicOperations.ZeroMemory(token); }
+    }
+
+    /// <summary>
+    /// Prepares a failed packet mail for another try: its token was erased, so it gets a new link in place of the one that
+    /// was never delivered. False when the packet is closed. Call with the write lock held.
+    /// </summary>
+    internal async Task<bool> RenewMailAsync(OutboxJob job, CancellationToken ct)
+    {
+        if (job.PacketId is not { } id || await db.Packets.FindAsync([id], ct) is not { ClosedAt: null } packet)
+            return false;
+        if (job.LinkId is not { } linkId)
+            return true;
+        var now = time.GetUtcNow();
+        if (await db.PacketLinks.FindAsync([linkId], ct) is { } undelivered)
+            undelivered.RevokedAt ??= now;
+        (job.LinkId, job.ProtectedToken) = await IssueLinkAsync(packet, now, ct);
+        return true;
     }
 
     private async Task ClosePacketAsync(ReviewPacket packet, DateTimeOffset now, CancellationToken ct)
@@ -150,8 +167,12 @@ public sealed partial class ReviewService
         if (review.PacketId is not { } id || await db.Packets.FindAsync([id], ct) is not { ClosedAt: null } packet)
             return;
         review.AnnouncedAt = null;
-        if (await db.Outbox.AnyAsync(j => j.PacketId == id && j.State == JobState.Pending &&
-                (j.Kind == JobKind.Invitation || j.Kind == JobKind.Update), ct))
+        var pending = await db.Outbox.AsNoTracking().Where(j => j.PacketId == id && j.State == JobState.Pending &&
+            (j.Kind == JobKind.Invitation || j.Kind == JobKind.Update)).Select(j => j.LinkId).ToArrayAsync(ct);
+        // The new mail replaces every link sent before; the link of a mail still waiting in the queue is the new one.
+        foreach (var link in await db.PacketLinks.Where(l => l.PacketId == id && l.RevokedAt == null && !pending.Contains(l.Id)).ToListAsync(ct))
+            link.RevokedAt = now;
+        if (pending.Length > 0)
             return;
         await QueuePacketMailAsync(packet, packet.FirstMailAt is null ? JobKind.Invitation : JobKind.Update, now, ct);
     }

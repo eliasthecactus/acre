@@ -147,6 +147,7 @@ builder.Services.AddDirectories();
 builder.Services.AddScoped<OwnershipMonitor>();
 builder.Services.AddScoped<OrganizationService>();
 builder.Services.AddScoped<AdministrationService>();
+builder.Services.AddScoped<AdministratorService>();
 builder.Services.AddScoped<Branding>();
 builder.Services.AddScoped<ReviewService>();
 builder.Services.AddSingleton<Acre.Pages.Review.ReviewSession>();

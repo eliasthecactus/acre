@@ -25,7 +25,11 @@ public sealed partial class ReviewService
         var settings = await db.Settings.AsNoTracking().SingleAsync(ct);
         var (pending, policies) = await PendingChangesAsync(settings, ct);
         if (pending.Length == 0)
+        {
+            // A mail time without changes still passes: later changes wait for the next one.
+            await ChangeMailsAsync(ct);
             return;
+        }
 
         // Groups whose changes start a review: check their owners before taking the write lock.
         var reviewGroups = pending.Where(c => policies[c.GroupId] == ChangePolicy.Review && Reviewable(c.Kind))

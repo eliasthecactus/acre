@@ -91,7 +91,8 @@ about the current version; a decision about an older one is not saved.
 A **packet** collects the reviews of one recipient and one occurrence. The recipient gets one invitation for the
 whole packet, at most one follow-up a day when review items are added, and one reminder. Owner mails carry a personal link
 (`/Review?token=...`) to a page listing all review items of the packet. The token is random, stored only as a hash and
-expires one day after the last deadline or when a new link is sent. See [Review mails](reviews.md#review-mails).
+expires one day after the last deadline or when an administrator sends a new link; a link sent after the deadline works
+for the full response time again. See [Review mails](reviews.md#review-mails).
 
 ## Alert
 

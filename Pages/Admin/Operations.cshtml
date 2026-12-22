@@ -45,6 +45,12 @@
                 <div class="text-secondary small">@Ui.T("mail.state.pending", mail.Pending)</div>
             </div>
             <div class="d-flex flex-wrap gap-2">
+                @if (mail.Retryable > 0)
+                {
+                    <form method="post" asp-page-handler="Retry" data-confirm="@Ui.T("mail.retry-confirm", mail.Retryable)">
+                        <button type="submit" class="btn"><icon name="refresh" class="me-1" /> @Ui.T("mail.retry")</button>
+                    </form>
+                }
                 @if (mail.Pending > 0)
                 {
                     <form method="post" asp-page-handler="Discard" data-confirm="@Ui.T("mail.discard-confirm", mail.Pending)">
@@ -306,6 +312,12 @@
                                 {
                                     <div class="text-danger small mt-1">@Ui.Msg(job.Error)</div>
                                 }
+                                @if (job.State == JobState.Failed)
+                                {
+                                    <form method="post" asp-page-handler="Retry" asp-route-id="@job.Id" class="mt-1">
+                                        <button type="submit" class="btn btn-sm btn-ghost-secondary"><icon name="refresh" class="me-1" /> @Ui.T("mail.retry-one")</button>
+                                    </form>
+                                }
                             </td>
                             <td class="text-end">@Ui.Number(job.Attempts)</td>
                             <td class="text-secondary text-nowrap">@(job.State == JobState.Pending ? Ui.Stamp(job.Due) : Ui.T("common.empty"))</td>
@@ -370,13 +382,21 @@
                                 {
                                     <span class="badge bg-secondary-lt">@Ui.T("ops.actor.system")</span>
                                 }
+                                else if (entry.ActorName == Acre.Audit.AuditLog.Anonymous)
+                                {
+                                    <span class="badge bg-secondary-lt">@Ui.T("ops.actor.anonymous")</span>
+                                }
                                 else
                                 {
                                     @entry.ActorName
                                 }
+                                @if (entry.ClientIp is { } address)
+                                {
+                                    <div class="text-secondary">@address</div>
+                                }
                             </td>
                             <td class="text-secondary small text-break">@entry.Target</td>
-                            <td><span class="@Tone.Badge(entry.Outcome == "ok" ? "green" : entry.Outcome == "failed" ? "red" : "secondary")">@Ui.Code("audit.outcome", entry.Outcome)</span></td>
+                            <td><span class="@Tone.Badge(entry.Outcome == "ok" ? "green" : entry.Outcome is "failed" or "rejected" or "code-rejected" or "locked" ? "red" : "secondary")">@Ui.Code("audit.outcome", entry.Outcome)</span></td>
                         </tr>
                     }
                     </tbody>

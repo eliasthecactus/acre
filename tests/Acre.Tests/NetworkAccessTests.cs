@@ -17,7 +17,7 @@ namespace Acre.Tests;
 /// <summary>The administration network list, client addresses behind reverse proxies and the gate in front of the console.</summary>
 public sealed class NetworkAccessTests : IAsyncLifetime
 {
-    private readonly PostgreSqlContainer postgres = new PostgreSqlBuilder("postgres:17-alpine").Build();
+    private readonly PostgreSqlContainer postgres = new PostgreSqlBuilder("postgres:16-alpine").Build();
     private ServiceProvider? services;
 
     private static IPAddress Ip(string value) => IPAddress.Parse(value);

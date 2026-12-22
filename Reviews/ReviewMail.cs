@@ -86,9 +86,10 @@ internal sealed class ReviewMail(AcreDb db, ReviewService reviews, AlertService 
                 review.Deadline = at.AddDays(review.ResponseDays);
             }
         }
-        // Links stay usable a day past the latest deadline in the packet.
+        // Links stay usable a day past the latest deadline in the packet. A review announced again after its deadline can
+        // still be decided, so its link gets a full response window from now; the deadline itself does not move.
         var latest = await db.Reviews.Where(r => r.PacketId == packet.Id && r.Deadline != null).MaxAsync(r => r.Deadline, ct);
-        var announcedLatest = announced.Select(r => r.Deadline).Max();
+        var announcedLatest = announced.Select(r => r.Deadline <= at ? at.AddDays(r.ResponseDays) : r.Deadline).Max();
         if (announcedLatest > latest || latest is null)
             latest = announcedLatest;
         if (latest is { } deadline)
@@ -105,6 +106,8 @@ internal sealed class ReviewMail(AcreDb db, ReviewService reviews, AlertService 
         await reviews.RejectPacketAsync(packet, settings, ct);
         return true;
     }
+
+    public Task<bool> RenewAsync(OutboxJob job, CancellationToken ct) => reviews.RenewMailAsync(job, ct);
 
     public async Task FailedAsync(OutboxJob job, CancellationToken ct)
     {

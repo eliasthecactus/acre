@@ -62,6 +62,8 @@ public interface IOutboxParticipant
     /// <summary>Returns true when the participant handled a definitive recipient rejection (for example by rerouting).</summary>
     Task<bool> RecipientRejectedAsync(OutboxJob job, Settings settings, CancellationToken ct);
     Task FailedAsync(OutboxJob job, CancellationToken ct);
+    /// <summary>An administrator retries a failed job: restores what failing erased. False when the mail is no longer wanted.</summary>
+    Task<bool> RenewAsync(OutboxJob job, CancellationToken ct);
 }
 
 /// <summary>Email templates in the recipient's language: a plain-text body plus an HTML alternative in the organization's branding.</summary>

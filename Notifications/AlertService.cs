@@ -67,10 +67,14 @@ public sealed class AlertService(AcreDb db, TimeProvider time)
     /// <see cref="DigestDaily"/> digests within 24 hours the wait grows to <see cref="DigestBackoff"/>, so a flapping
     /// condition cannot trip the mail brake (at most about 36 non-urgent digests a day).
     /// SMTP problems are never mailed: the dashboard stays authoritative when SMTP itself is broken.
+    /// While a digest is still waiting to be sent, no second one is queued: a long outage or pause ends with one digest of
+    /// everything that is still open, not with a backlog.
     /// Call with the write lock held.
     /// </summary>
     public async Task QueueDigestAsync(CancellationToken ct)
     {
+        if (await db.Outbox.AnyAsync(j => j.Kind == JobKind.Alert && j.State == JobState.Pending, ct))
+            return;
         var pending = await db.Alerts
             .Where(a => a.ClearedAt == null && a.NotifiedRevision < a.Revision && !a.Key.StartsWith("smtp:"))
             .OrderBy(a => a.Id).ToListAsync(ct);
@@ -104,6 +108,39 @@ public sealed class AlertService(AcreDb db, TimeProvider time)
         var revisions = refs.ToDictionary(r => r.Id, r => r.Revision);
         var open = await db.Alerts.AsNoTracking().Where(a => ids.Contains(a.Id) && a.ClearedAt == null).OrderBy(a => a.Id).ToListAsync(ct);
         return open.Where(a => revisions.GetValueOrDefault(a.Id) == a.Revision).ToList();
+    }
+
+    /// <summary>
+    /// The queued digests are about to be discarded: their alerts count as not announced, so the next digest lists them.
+    /// Call with the write lock held.
+    /// </summary>
+    internal async Task ReleaseDigestsAsync(CancellationToken ct)
+    {
+        var payloads = await db.Outbox.AsNoTracking().Where(j => j.Kind == JobKind.Alert && j.State == JobState.Pending && j.Payload != null)
+            .Select(j => j.Payload!).ToArrayAsync(ct);
+        var refs = payloads.SelectMany(p => JsonSerializer.Deserialize<AlertRef[]>(p) ?? []).ToArray();
+        var ids = refs.Select(r => r.Id).Distinct().ToArray();
+        foreach (var alert in await db.Alerts.Where(a => ids.Contains(a.Id)).ToListAsync(ct))
+            if (refs.Contains(new AlertRef(alert.Id, alert.NotifiedRevision)))
+                alert.NotifiedRevision--;
+    }
+
+    /// <summary>
+    /// Clears review alerts whose condition is over: the review was deleted by retention, or it is closed and so no longer
+    /// overdue. Call with the write lock held.
+    /// </summary>
+    internal async Task ClearObsoleteAsync(CancellationToken ct)
+    {
+        const string prefix = "review:";
+        var open = await db.Alerts.AsNoTracking().Where(a => a.ClearedAt == null && a.Key.StartsWith(prefix)).Select(a => a.Key).ToArrayAsync(ct);
+        var keys = open.Select(k => (Key: k, Parts: k.Split(':'))).Where(k => k.Parts.Length == 3 && long.TryParse(k.Parts[1], out _))
+            .Select(k => (k.Key, Id: long.Parse(k.Parts[1], System.Globalization.CultureInfo.InvariantCulture), Condition: k.Parts[2])).ToArray();
+        var ids = keys.Select(k => k.Id).Distinct().ToArray();
+        var reviews = await db.Reviews.AsNoTracking().Where(r => ids.Contains(r.Id)).Select(r => new { r.Id, Closed = r.ClosedAt != null })
+            .ToDictionaryAsync(r => r.Id, r => r.Closed, ct);
+        foreach (var (key, id, condition) in keys)
+            if (!reviews.TryGetValue(id, out var closed) || (closed && condition == "overdue"))
+                await SetAsync(key, null, null, ct);
     }
 
     private async Task CloseEventsAsync(string key, DateTimeOffset now, CancellationToken ct)

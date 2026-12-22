@@ -8,8 +8,11 @@ namespace Acre.Audit;
 /// </summary>
 public sealed class AuditLog(AcreDb db, TimeProvider time)
 {
-    public void Record(string actor, string action, string target, string outcome = "ok") => db.Audit.Add(new AuditEvent
+    /// <summary>The actor of a rejected sign-in: nobody is signed in, so the event names the account only as its target.</summary>
+    public const string Anonymous = "anonymous";
+
+    public void Record(string actor, string action, string target, string outcome = "ok", string? clientIp = null) => db.Audit.Add(new AuditEvent
     {
-        At = time.GetUtcNow(), Actor = actor, Action = action, Target = target, Outcome = outcome
+        At = time.GetUtcNow(), Actor = actor, Action = action, Target = target, Outcome = outcome, ClientIp = clientIp
     });
 }

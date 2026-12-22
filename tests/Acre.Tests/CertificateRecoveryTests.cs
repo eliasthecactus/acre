@@ -18,7 +18,7 @@ namespace Acre.Tests;
 public sealed class CertificateRecoveryTests : IAsyncLifetime
 {
     private static readonly DateTimeOffset Start = new(2026, 12, 1, 10, 0, 0, TimeSpan.Zero);
-    private readonly PostgreSqlContainer postgres = new PostgreSqlBuilder("postgres:17-alpine").Build();
+    private readonly PostgreSqlContainer postgres = new PostgreSqlBuilder("postgres:16-alpine").Build();
     private readonly FakeTimeProvider clock = new(Start);
 
     public async Task InitializeAsync()

@@ -278,9 +278,11 @@ public sealed class OrganizationService(AcreDb db, AuditLog audit, OwnershipMoni
             if (rule is not null && Schedule.Validate(rule) is { } error)
                 throw new UserError(error);
             var json = rule is null ? null : ScheduleRule.Write(rule);
-            if (setting.ScheduleJson == json && setting.PauseReason == pauseReason)
+            // Compare the rules: the database returns the JSON in its own format.
+            var same = setting.ScheduleJson is null ? rule is null : rule is not null && ScheduleRule.Read(setting.ScheduleJson) == rule;
+            if (same && setting.PauseReason == pauseReason)
                 return Task.FromResult(false);
-            if (setting.ScheduleJson != json)
+            if (!same)
                 audit.Record(actor, "group.schedule.change", $"group:{groupId}");
             if (setting.PauseReason != pauseReason)
                 audit.Record(actor, pauseReason is null ? "group.schedule.resume" : "group.schedule.pause", $"group:{groupId}");
@@ -371,10 +373,9 @@ public sealed class OrganizationService(AcreDb db, AuditLog audit, OwnershipMoni
             throw new UserError(error);
         await using var tx = await db.WriteAsync(ct);
         var settings = await db.Settings.SingleAsync(ct);
-        var json = ScheduleRule.Write(rule);
-        if (settings.ScheduleJson == json)
+        if (ScheduleRule.Read(settings.ScheduleJson) == rule)
             return false;
-        settings.ScheduleJson = json;
+        settings.ScheduleJson = ScheduleRule.Write(rule);
         audit.Record(actor, "schedule.global.update", "organization");
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);

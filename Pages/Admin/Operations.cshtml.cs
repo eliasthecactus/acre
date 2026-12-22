@@ -14,7 +14,7 @@ namespace Acre.Pages.Admin;
 /// The activity history: alerts, synchronization runs, membership changes, mail jobs and the audit log, each as a table that can be
 /// searched, filtered by state and date, sorted by column and exported as CSV with the same filters.
 /// </summary>
-public sealed class OperationsModel(AcreDb db, Acre.Notifications.MailControl mail) : AdminPage
+public sealed class OperationsModel(AcreDb db, Acre.Notifications.MailControl mail, Acre.Notifications.OutboxDelivery delivery) : AdminPage
 {
     public const int ExportLimit = 100_000;
     public static readonly IReadOnlyList<string> TabKeys = ["alerts", "sync", "changes", "outbox", "audit"];
@@ -55,6 +55,9 @@ public sealed class OperationsModel(AcreDb db, Acre.Notifications.MailControl ma
 
     public Task<IActionResult> OnPostDiscardAsync(CancellationToken ct) =>
         MailActionAsync(async () => Tell("notice.mail-discarded", await mail.DiscardAsync(Actor, ct)));
+
+    public Task<IActionResult> OnPostRetryAsync(long? id, CancellationToken ct) =>
+        MailActionAsync(async () => Tell("notice.mail-retried", await delivery.RetryAsync(id, Actor, ct)));
 
     private async Task<IActionResult> MailActionAsync(Func<Task> action)
     {
@@ -156,10 +159,10 @@ public sealed class OperationsModel(AcreDb db, Acre.Notifications.MailControl ma
                 });
                 break;
             default:
-                header = ["ops.col.time", "ops.col.action", "ops.col.code", "ops.col.actor", "ops.col.target", "ops.col.outcome"];
+                header = ["ops.col.time", "ops.col.action", "ops.col.code", "ops.col.actor", "ops.col.target", "ops.col.outcome", "ops.col.client-ip"];
                 rows = (await AuditQuery().Take(ExportLimit).ToArrayAsync(ct)).Select(a => new[]
                 {
-                    Time(a.At), ui.Code("audit.action", a.Action), a.Action, a.ActorName, a.Target, ui.Code("audit.outcome", a.Outcome)
+                    Time(a.At), ui.Code("audit.action", a.Action), a.Action, a.ActorName, a.Target, ui.Code("audit.outcome", a.Outcome), a.ClientIp
                 });
                 break;
         }
@@ -363,12 +366,13 @@ public sealed class OperationsModel(AcreDb db, Acre.Notifications.MailControl ma
             select new AuditRow
             {
                 Id = entry.Id, At = entry.At, Action = entry.Action, Actor = entry.Actor, ActorName = user.Email ?? entry.Actor,
-                Target = entry.Target, Outcome = entry.Outcome
+                Target = entry.Target, Outcome = entry.Outcome, ClientIp = entry.ClientIp
             };
         if (Q is { } q)
         {
             var pattern = AdminInput.SearchPattern(q);
-            rows = rows.Where(a => EF.Functions.ILike(a.ActorName, pattern) || EF.Functions.ILike(a.Action, pattern) || EF.Functions.ILike(a.Target, pattern));
+            rows = rows.Where(a => EF.Functions.ILike(a.ActorName, pattern) || EF.Functions.ILike(a.Action, pattern) || EF.Functions.ILike(a.Target, pattern)
+                || EF.Functions.ILike(a.ClientIp!, pattern));
         }
         if (Code is { } action) rows = rows.Where(a => a.Action == action);
         if (State is { } outcome) rows = rows.Where(a => a.Outcome == outcome);
@@ -440,6 +444,7 @@ public sealed class OperationsModel(AcreDb db, Acre.Notifications.MailControl ma
         public string ActorName { get; init; } = "";
         public string Target { get; init; } = "";
         public string Outcome { get; init; } = "";
+        public string? ClientIp { get; init; }
     }
 }
 

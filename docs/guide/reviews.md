@@ -80,7 +80,9 @@ The page of a review shows:
 While a review is open or blocked, these actions are available:
 
 - **Send the review mail again** checks the routing and sends the recipient one email with a new link for all open
-  review items of their packet. The old link stops working. Use it when an owner lost the email.
+  review items of their packet. The old link stops working at once. Use it when an owner lost the
+  email, or after the deadline when their link expired: the new one works for the full response time. If the owner's
+  mailbox rejected mail before, this tries it again, so use it also once the mailbox is repaired.
 - **Move to the fallback mailbox** routes the review to the fallback instead, for example when the owner is on leave.
   It appears in the *Fallback* tab and in the next fallback summary, at most once a day.
 - **Cancel review** closes it without a decision. The owner is not notified.

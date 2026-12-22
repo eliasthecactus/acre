@@ -15,7 +15,7 @@
 ## Search, filter and sort
 
 - **Search** looks in the message or alert code, the source or diagnostic, the review item, member or mail (changes),
-  the error message, or (audit) the person, action and target.
+  the error message, or (audit) the person, action, target and IP address.
 - **Filters** depend on the tab: status or outcome, source, folder and type of change, job type, audit action, and a
   **from/to** date range in the instance's time zone. Selections apply immediately.
 - The folder filter on **Changes** includes subfolders and uses the folder a review item is in now. *Root (unplaced)*
@@ -42,7 +42,10 @@ runs, or the changes of a review item or folder.
 
 The audit log records:
 
-- setup, sign-in factors and administrator recovery,
+- sign-ins and sign-outs with the browser's IP address, including rejected ones and locked accounts; an email address
+  that belongs to no administrator is recorded as `unknown`, because people type passwords into the wrong field,
+- administrators: added, reset and removed, password and recovery code changes, sign-in factors and recovery,
+- setup,
 - changes to settings, branding, schedules, folders, placements and owners,
 - directory sources: creation, changes, connection tests and sync requests,
 - reviews: start, snapshots, routing changes, reissues, decisions and resolutions,
