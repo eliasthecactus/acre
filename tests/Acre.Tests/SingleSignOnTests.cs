@@ -50,15 +50,26 @@ public sealed class SignInTicketTests
     public void The_higher_role_wins()
     {
         SignInGroup[] groups = [new() { ExternalId = "a", Role = ConsoleRole.Maintainer }, new() { ExternalId = "b", Role = ConsoleRole.Admin }];
-        Assert.Equal(ConsoleRole.Admin, SsoAccess.RoleOf(["a", "B"], groups));
+        Assert.Equal(ConsoleRole.Admin, SsoAccess.RoleOf(["a", "b"], groups));
         Assert.Equal(ConsoleRole.Maintainer, SsoAccess.RoleOf(["a", "c"], groups));
-        Assert.Null(SsoAccess.RoleOf(["c"], groups));
+        Assert.Null(SsoAccess.RoleOf(["c", "B"], groups));
     }
 
     [Theory]
     [InlineData("Example.com, @example.org", "example.com,example.org")]
     [InlineData("  ", null)]
     public void Domains_are_normalized(string value, string? expected) => Assert.Equal(expected, SsoSettings.Domains(value));
+
+    [Theory]
+    [InlineData(" https://id.example.com/realms/a/ ", "https://id.example.com/realms/a")]
+    [InlineData("https://id.example.com/application/o/acre/.well-known/openid-configuration", "https://id.example.com/application/o/acre")]
+    public void Issuer_addresses_are_normalized(string value, string expected) => Assert.Equal(expected, SsoSettings.Authority(value));
+
+    [Theory]
+    [InlineData("http://id.example.com")]
+    [InlineData("https://id.example.com/?a=b")]
+    [InlineData("")]
+    public void Only_https_addresses_are_issuers(string value) => Assert.Throws<UserError>(() => SsoSettings.Authority(value));
 
     [Fact]
     public void Something_else_is_not_a_domain() => Assert.Throws<UserError>(() => SsoSettings.Domains("example.com, a@b.example"));
@@ -74,11 +85,71 @@ public sealed class SingleSignOnTests : IAsyncLifetime
     private readonly PostgreSqlContainer postgres = new PostgreSqlBuilder("postgres:16-alpine").Build();
     private readonly Clock clock = new();
     private readonly Microsoft microsoft;
+    private readonly OpenIdProvider provider;
     private ServiceProvider services = null!;
     private long adminGroup, helperGroup, source;
     private string local = "";
 
-    public SingleSignOnTests() => microsoft = new Microsoft(clock);
+    public SingleSignOnTests() => (microsoft, provider) = (new Microsoft(clock), new OpenIdProvider(clock));
+
+    private sealed class Clients(Microsoft microsoft, OpenIdProvider provider) : IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name) => name == AppApi.HttpClientName ? provider.CreateClient(name) : microsoft.CreateClient(name);
+    }
+
+    /// <summary>Behaves like Keycloak or authentik, whose refresh tokens work once.</summary>
+    private sealed class OpenIdProvider(TimeProvider time) : FakeApi
+    {
+        public const string Realm = "https://id.example.test/realms/company";
+        private readonly RSA key = RSA.Create(2048);
+        private int count;
+        public string Issuer = Realm, Subject = "subject-1", Nonce = "", InfoSubject = "";
+        public string? Party = "acre", Refresh;
+        public string[] Groups = [];
+        public bool Renews = true, Disabled, Down, SharedKey, ClaimsInToken = true;
+        public Dictionary<string, string> Last = [];
+
+        protected override (HttpStatusCode Status, string Body) Answer(HttpRequestMessage request, string path, string query)
+        {
+            if (Down)
+                throw new HttpRequestException("Connection refused");
+            if (path.EndsWith("/openid-configuration", StringComparison.Ordinal))
+                return (HttpStatusCode.OK, JsonSerializer.Serialize(new
+                {
+                    issuer = Issuer, authorization_endpoint = Realm + "/auth", token_endpoint = Realm + "/token", userinfo_endpoint = Realm + "/userinfo", jwks_uri = Realm + "/certs"
+                }));
+            if (path.EndsWith("/certs", StringComparison.Ordinal))
+            {
+                var p = key.ExportParameters(false);
+                return (HttpStatusCode.OK, $$"""{"keys":[{"kty":"RSA","use":"sig","kid":"k1","n":"{{Base64UrlEncoder.Encode(p.Modulus)}}","e":"{{Base64UrlEncoder.Encode(p.Exponent)}}"}]}""");
+            }
+            if (path.EndsWith("/userinfo", StringComparison.Ordinal))
+                return request.Headers.Authorization?.Parameter == "access"
+                    ? (HttpStatusCode.OK, JsonSerializer.Serialize(new { sub = InfoSubject.Length > 0 ? InfoSubject : Subject, name = "First Person", email = Address, groups = Groups }))
+                    : (HttpStatusCode.Unauthorized, "{}");
+            Last = Form(request);
+            if (Last["client_secret"] != "shared-secret-that-is-long-enough")
+                return (HttpStatusCode.Unauthorized, """{"error":"invalid_client"}""");
+            if (Disabled || (Last["grant_type"] == "refresh_token" ? Last["refresh_token"] != Refresh : Last["code"] != "good"))
+                return (HttpStatusCode.BadRequest, """{"error":"invalid_grant"}""");
+            Refresh = Renews ? $"refresh-{++count}" : null;
+            return (HttpStatusCode.OK, JsonSerializer.Serialize(new { access_token = "access", id_token = Token(), refresh_token = Refresh }));
+        }
+
+        private string Token()
+        {
+            var claims = new Dictionary<string, object> { ["sub"] = Subject, ["nonce"] = Nonce };
+            if (Party is not null) claims["azp"] = Party;
+            if (ClaimsInToken) (claims["groups"], claims["email"], claims["name"]) = (Groups, Address, "First Person");
+            return new JsonWebTokenHandler { SetDefaultTimesOnTokenCreation = false }.CreateToken(new SecurityTokenDescriptor
+            {
+                Issuer = Issuer, Audience = "acre", NotBefore = time.GetUtcNow().UtcDateTime, Expires = time.GetUtcNow().AddMinutes(5).UtcDateTime, Claims = claims,
+                SigningCredentials = SharedKey
+                    ? new SigningCredentials(new SymmetricSecurityKey(System.Text.Encoding.UTF8.GetBytes("shared-secret-that-is-long-enough")), SecurityAlgorithms.HmacSha256)
+                    : new SigningCredentials(new RsaSecurityKey(key) { KeyId = "k1" }, SecurityAlgorithms.RsaSha256)
+            });
+        }
+    }
 
     private sealed class Clock : TimeProvider
     {
@@ -134,10 +205,11 @@ public sealed class SingleSignOnTests : IAsyncLifetime
             SigningCredentials = new SigningCredentials(new RsaSecurityKey(WrongKey ? foreign : key) { KeyId = "k1" }, SecurityAlgorithms.RsaSha256)
         });
 
-        private static string Read(HttpRequestMessage request) => request.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
-        private static Dictionary<string, string> Form(HttpRequestMessage request) =>
-            Read(request).Split('&').Select(p => p.Split('=', 2)).ToDictionary(p => p[0], p => Uri.UnescapeDataString(p[1].Replace('+', ' ')));
     }
+
+    private static string Read(HttpRequestMessage request) => request.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+    private static Dictionary<string, string> Form(HttpRequestMessage request) =>
+        Read(request).Split('&').Select(p => p.Split('=', 2)).ToDictionary(p => p[0], p => Uri.UnescapeDataString(p[1].Replace('+', ' ')));
 
     public async Task InitializeAsync()
     {
@@ -150,11 +222,13 @@ public sealed class SingleSignOnTests : IAsyncLifetime
         collection.AddIdentityCore<IdentityUser>(o => o.User.RequireUniqueEmail = true)
             .AddRoles<IdentityRole>().AddEntityFrameworkStores<AcreDb>().AddDefaultTokenProviders().AddClaimsPrincipalFactory<ConsoleClaims>();
         collection.AddSingleton<TimeProvider>(clock);
-        collection.AddSingleton<IHttpClientFactory>(microsoft);
+        collection.AddSingleton<IHttpClientFactory>(new Clients(microsoft, provider));
         collection.AddSingleton<SecretBox>();
         collection.AddSingleton<GraphThrottle>();
         collection.AddSingleton<EntraConnector>();
+        collection.AddSingleton<IdentityTokens>();
         collection.AddSingleton<EntraSignIn>();
+        collection.AddSingleton<OpenIdSignIn>();
         collection.AddSingleton<WorkerSignal>();
         collection.AddScoped<AuditLog>();
         collection.AddScoped<AdministratorService>();
@@ -184,9 +258,9 @@ public sealed class SingleSignOnTests : IAsyncLifetime
         db.Objects.AddRange(a, h);
         await db.SaveChangesAsync();
         (adminGroup, helperGroup) = (a.Id, h.Id);
-        await RunAsync<SsoSettings, string>(s => s.SetGroupAsync(source, adminGroup, ConsoleRole.Admin, local, default));
-        await RunAsync<SsoSettings, string>(s => s.SetGroupAsync(source, helperGroup, ConsoleRole.Maintainer, local, default));
-        await RunAsync<SsoSettings, bool>(s => s.SaveAsync(source, true, false, null, local, default));
+        await RunAsync<SsoSettings, string>(s => s.SetGroupAsync($"s{source}", $"{adminGroup}", ConsoleRole.Admin, local, default));
+        await RunAsync<SsoSettings, string>(s => s.SetGroupAsync($"s{source}", $"{helperGroup}", ConsoleRole.Maintainer, local, default));
+        await RunAsync<SsoSettings, bool>(s => s.SaveAsync($"s{source}", true, false, null, local, default));
     }
 
     public async Task DisposeAsync()
@@ -310,7 +384,7 @@ public sealed class SingleSignOnTests : IAsyncLifetime
         clock.Ahead += TimeSpan.FromMinutes(50);
         await RecheckAsync();
         Assert.Equal(ConsoleRole.Admin, (await SessionAsync(id)).Role());
-        Assert.NotNull((await RunAsync<SsoSettings, IReadOnlyList<SsoSourceRow>>(s => s.ListAsync(default))).Single().Accounts.Single().CheckError);
+        Assert.NotNull((await RunAsync<SsoSettings, IReadOnlyList<SsoProviderRow>>(s => s.ListAsync(default))).Single().Accounts.Single().CheckError);
         clock.Ahead += TimeSpan.FromMinutes(11);
         Assert.False((await SessionAsync(id)).MayEnter());
         // Once it answers again, the open session works again.
@@ -324,18 +398,18 @@ public sealed class SingleSignOnTests : IAsyncLifetime
     {
         microsoft.MemberOf.UnionWith([Admins, Helpers]);
         var id = await SignInAsync();
-        var admins = (await RunAsync<SsoSettings, IReadOnlyList<SsoSourceRow>>(s => s.ListAsync(default))).Single().Groups.Single(g => g.Name == "Admins").Id;
+        var admins = (await RunAsync<SsoSettings, IReadOnlyList<SsoProviderRow>>(s => s.ListAsync(default))).Single().Groups.Single(g => g.Name == "Admins").Id;
         await RunAsync<SsoSettings, string>(s => s.RemoveGroupAsync(admins, local, default));
         Assert.Equal(ConsoleRole.Maintainer, (await SessionAsync(id)).Role());
 
-        await RunAsync<SsoSettings, bool>(s => s.SaveAsync(source, true, true, null, local, default));
+        await RunAsync<SsoSettings, bool>(s => s.SaveAsync($"s{source}", true, true, null, local, default));
         Assert.Equal((ConsoleRole.Maintainer, false), ((await SessionAsync(id)).Role(), (await SessionAsync(id)).MayEnter()));
-        await RunAsync<SsoSettings, bool>(s => s.SaveAsync(source, true, false, null, local, default));
+        await RunAsync<SsoSettings, bool>(s => s.SaveAsync($"s{source}", true, false, null, local, default));
         Assert.True((await SessionAsync(id)).MayEnter());
 
-        var last = (await RunAsync<SsoSettings, IReadOnlyList<SsoSourceRow>>(s => s.ListAsync(default))).Single().Groups.Single().Id;
+        var last = (await RunAsync<SsoSettings, IReadOnlyList<SsoProviderRow>>(s => s.ListAsync(default))).Single().Groups.Single().Id;
         await Assert.ThrowsAsync<UserError>(() => RunAsync<SsoSettings, string>(s => s.RemoveGroupAsync(last, local, default)));
-        await RunAsync<SsoSettings, bool>(s => s.SaveAsync(source, false, false, null, local, default));
+        await RunAsync<SsoSettings, bool>(s => s.SaveAsync($"s{source}", false, false, null, local, default));
         Assert.Null((await SessionAsync(id)).Role());
         Assert.Empty(await RunAsync<SsoService, SignInOption[]>(s => s.OptionsAsync(default)));
     }
@@ -370,5 +444,170 @@ public sealed class SingleSignOnTests : IAsyncLifetime
         Assert.NotEqual(stamp, await StampAsync(id));
         Assert.False(await RunAsync<UserManager<IdentityUser>, bool>(async u => (await u.FindByIdAsync(id))!.TwoFactorEnabled));
         await Assert.ThrowsAsync<UserError>(() => RunAsync<SsoSettings, string>(s => s.ResetFactorAsync(local, id, default)));
+    }
+
+    private Task<SignInProvider> SaveProviderAsync(SignInKind kind, string? key = null, string authority = OpenIdProvider.Realm, string? secret = "shared-secret-that-is-long-enough", string name = "Company login") =>
+        RunAsync<SsoSettings, SignInProvider>(s => s.SaveProviderAsync(key, new ProviderInput(kind, name, authority, "acre", secret, null), local, default));
+
+    private async Task<string> AddProviderAsync(SignInKind kind)
+    {
+        var key = $"p{(await SaveProviderAsync(kind)).Id}";
+        await RunAsync<SsoSettings, string>(s => s.SetGroupAsync(key, "/acre/admins", ConsoleRole.Admin, local, default));
+        await RunAsync<SsoSettings, string>(s => s.SetGroupAsync(key, "/acre/helpers", ConsoleRole.Maintainer, local, default));
+        await RunAsync<SsoSettings, bool>(s => s.SaveAsync(key, true, false, null, local, default));
+        return key;
+    }
+
+    private async Task<string> OpenIdSignInAsync(string code = "good", string? nonce = null)
+    {
+        var ticket = SignInTicket.Create((await RunAsync<SsoService, SignInOption[]>(s => s.OptionsAsync(default))).Single(o => o.Kind != SignInKind.Entra).Id, null);
+        provider.Nonce = nonce ?? ticket.Nonce;
+        var id = await RunAsync<SsoService, string>(async s => (await s.CompleteAsync(ticket, code, "10.0.0.1", default)).User.Id);
+        Assert.Equal(ticket.Verifier, provider.Last["code_verifier"]);
+        return id;
+    }
+
+    private Task<SsoAccount> AccountAsync(string id) => RunAsync<AcreDb, SsoAccount>(db => db.SsoAccounts.AsNoTracking().SingleAsync(a => a.UserId == id));
+
+    [DatabaseFact]
+    public async Task Keycloak_is_asked_again_with_renewed_tokens()
+    {
+        await AddProviderAsync(SignInKind.Keycloak);
+        var url = await RunAsync<SsoService, string>(async s => await s.StartAsync(SignInTicket.Create((await s.OptionsAsync(default)).Single(o => o.Kind == SignInKind.Keycloak).Id, null), Address, null, default));
+        Assert.StartsWith(OpenIdProvider.Realm + "/auth?client_id=acre&", url);
+        Assert.Contains("scope=openid%20profile%20email&", url);
+
+        provider.Groups = ["/acre/helpers", "/ACRE/ADMINS", "admins"];
+        var id = await OpenIdSignInAsync();
+        Assert.Equal((ConsoleRole.Maintainer, $"{Address} (Company login)"), ((await SessionAsync(id)).Role(), (await SessionAsync(id)).Identity!.Name));
+        Assert.DoesNotContain("refresh-1", (await AccountAsync(id)).RefreshToken);
+
+        // Each refresh token works once, so the second round proves that the new one was kept.
+        foreach (var role in new[] { ConsoleRole.Admin, ConsoleRole.Maintainer })
+        {
+            provider.Groups = role == ConsoleRole.Admin ? ["/acre/helpers", "/acre/admins"] : ["/acre/helpers"];
+            clock.Ahead += TimeSpan.FromMinutes(16);
+            await RecheckAsync();
+            Assert.Equal("refresh_token", provider.Last["grant_type"]);
+            Assert.Equal(role, (await SessionAsync(id)).Role());
+        }
+
+        var stamp = await StampAsync(id);
+        provider.Disabled = true;
+        clock.Ahead += TimeSpan.FromMinutes(16);
+        await RecheckAsync();
+        Assert.Null((await SessionAsync(id)).Role());
+        Assert.NotEqual(stamp, await StampAsync(id));
+        Assert.Null((await AccountAsync(id)).RefreshToken);
+    }
+
+    [DatabaseFact]
+    public async Task Authentik_may_keep_groups_out_of_the_token_and_send_an_address_as_the_id()
+    {
+        provider.Issuer = OpenIdProvider.Realm + "/";
+        (provider.Party, provider.ClaimsInToken, provider.Subject, provider.Groups) = (null, false, Address, ["/acre/admins"]);
+        await AddProviderAsync(SignInKind.Authentik);
+        var url = await RunAsync<SsoService, string>(async s => await s.StartAsync(SignInTicket.Create((await s.OptionsAsync(default)).Single(o => o.Kind == SignInKind.Authentik).Id, null), null, null, default));
+        Assert.Contains("offline_access", url);
+        var id = await OpenIdSignInAsync();
+        Assert.NotEqual(local, id);
+        Assert.Equal((ConsoleRole.Admin, "Company login"), ((await SessionAsync(id)).Role(), (await SessionAsync(id)).Provider()));
+        // The same address at Microsoft is a third account.
+        microsoft.MemberOf.Add(Helpers);
+        var ticket = SignInTicket.Create((await RunAsync<SsoService, SignInOption[]>(s => s.OptionsAsync(default))).Single(o => o.Kind == SignInKind.Entra).Id, null);
+        microsoft.Nonce = ticket.Nonce;
+        Assert.DoesNotContain(await RunAsync<SsoService, string>(async s => (await s.CompleteAsync(ticket, "good", null, default)).User.Id), new[] { local, id });
+        clock.Ahead += TimeSpan.FromMinutes(16);
+        provider.InfoSubject = "somebody-else";
+        await RecheckAsync();
+        Assert.Contains("sso.token-invalid", (await AccountAsync(id)).CheckError);
+    }
+
+    [DatabaseFact]
+    public async Task Without_a_refresh_token_access_ends_after_one_hour()
+    {
+        (provider.Renews, provider.Groups) = (false, ["/acre/admins"]);
+        await AddProviderAsync(SignInKind.Authentik);
+        var id = await OpenIdSignInAsync();
+        var requests = provider.Requests.Count;
+        clock.Ahead += TimeSpan.FromMinutes(59);
+        await RecheckAsync();
+        Assert.Equal(requests, provider.Requests.Count);
+        Assert.True((await SessionAsync(id)).MayEnter());
+        clock.Ahead += TimeSpan.FromMinutes(2);
+        Assert.False((await SessionAsync(id)).MayEnter());
+    }
+
+    [DatabaseFact]
+    public async Task An_outage_keeps_the_refresh_token_and_the_session_for_up_to_one_hour()
+    {
+        provider.Groups = ["/acre/admins"];
+        await AddProviderAsync(SignInKind.Keycloak);
+        var id = await OpenIdSignInAsync();
+        provider.Down = true;
+        clock.Ahead += TimeSpan.FromMinutes(30);
+        await RecheckAsync();
+        Assert.True((await SessionAsync(id)).MayEnter());
+        Assert.Contains("app.unreachable", (await AccountAsync(id)).CheckError);
+        provider.Down = false;
+        clock.Ahead += TimeSpan.FromMinutes(40);
+        Assert.False((await SessionAsync(id)).MayEnter());
+        await RecheckAsync();
+        Assert.True((await SessionAsync(id)).MayEnter());
+        // Nothing is asked and kept once every session is over.
+        clock.Ahead += TimeSpan.FromHours(9);
+        await RecheckAsync();
+        Assert.Null((await AccountAsync(id)).RefreshToken);
+    }
+
+    [DatabaseFact]
+    public async Task Other_providers_tokens_that_fail_a_check_are_refused()
+    {
+        provider.Groups = ["/acre/admins"];
+        var key = await AddProviderAsync(SignInKind.Keycloak);
+        async Task Refused(string outcome, Action breaks, Action repairs, string? nonce = null, string code = "good")
+        {
+            breaks();
+            Assert.Equal("sso.failed", (await Assert.ThrowsAsync<UserError>(() => OpenIdSignInAsync(code, nonce))).Text.Key);
+            Assert.Equal(outcome, (await OutcomesAsync())[^1]);
+            repairs();
+        }
+        await Refused("sso.token-invalid", () => provider.SharedKey = true, () => provider.SharedKey = false);
+        await Refused("sso.token-invalid", () => provider.Party = "other", () => provider.Party = "acre");
+        await Refused("sso.token-invalid", () => { }, () => { }, nonce: "other");
+        await Refused("sso.code-rejected", () => { }, () => { }, code: "bad");
+        await SaveProviderAsync(SignInKind.Keycloak, key, secret: "wrong");
+        await Refused("sso.client-rejected", () => { }, () => { });
+        await SaveProviderAsync(SignInKind.Keycloak, key);
+        provider.Groups = [];
+        Assert.Equal("sso.no-access", (await Assert.ThrowsAsync<UserError>(() => OpenIdSignInAsync())).Text.Key);
+        provider.Groups = ["/acre/admins"];
+        await OpenIdSignInAsync();
+    }
+
+    [DatabaseFact]
+    public async Task A_provider_is_tied_to_its_address_and_accounts()
+    {
+        async Task Refused<T>(string error, Func<Task<T>> act) => Assert.Equal(error, (await Assert.ThrowsAsync<UserError>(act)).Text.Key);
+        await Refused("err.sso-secret", () => SaveProviderAsync(SignInKind.Keycloak, secret: null));
+        await Refused("err.sso-source", () => SaveProviderAsync(SignInKind.Entra));
+        await Refused("err.sso-name-used", () => SaveProviderAsync(SignInKind.Keycloak, name: "TENANT"));
+        var key = await AddProviderAsync(SignInKind.Keycloak);
+        await Refused("err.sso-name-used", () => SaveProviderAsync(SignInKind.Authentik, name: "company LOGIN"));
+        // A stored secret stays with its address.
+        await Refused("err.sso-secret", () => SaveProviderAsync(SignInKind.Keycloak, key, "https://other.example.test", null));
+        await SaveProviderAsync(SignInKind.Keycloak, key, secret: null, name: "Renamed");
+        provider.Groups = ["/acre/admins"];
+        await OpenIdSignInAsync();
+        await Refused("err.sso-issuer-used", () => SaveProviderAsync(SignInKind.Keycloak, key, "https://other.example.test"));
+        await Refused("err.sso-provider-used", () => RunAsync<SsoSettings, string>(s => s.RemoveProviderAsync(key, local, default)));
+        var unused = $"p{(await SaveProviderAsync(SignInKind.Authentik, authority: "https://unused.example.test")).Id}";
+        await RunAsync<SsoSettings, string>(s => s.SetGroupAsync(unused, "x", ConsoleRole.Admin, local, default));
+        Assert.Equal("Company login", await RunAsync<SsoSettings, string>(s => s.RemoveProviderAsync(unused, local, default)));
+        await Refused("err.sso-source", () => RunAsync<SsoSettings, string>(s => s.RemoveProviderAsync($"s{source}", local, default)));
+
+        provider.Issuer = "https://elsewhere.example.test";
+        var moved = new SignInProvider { Kind = SignInKind.Keycloak, Authority = OpenIdProvider.Realm + "/sub", ClientId = "acre" };
+        Assert.Contains("sso.issuer-differs", (await Assert.ThrowsAsync<DirectoryFailure>(() => services.GetRequiredService<OpenIdSignIn>().TestAsync(moved, default))).Message);
     }
 }

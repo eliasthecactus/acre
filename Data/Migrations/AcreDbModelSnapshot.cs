@@ -1074,6 +1074,14 @@ namespace Acre.Data.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
 
+                    b.Property<string>("Authority")
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)");
+
+                    b.Property<string>("ClientId")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
                     b.Property<string>("Domains")
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)");
@@ -1081,7 +1089,21 @@ namespace Acre.Data.Migrations
                     b.Property<bool>("Enabled")
                         .HasColumnType("boolean");
 
-                    b.Property<long>("SourceId")
+                    b.Property<string>("GroupsClaim")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Name")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("Secret")
+                        .HasColumnType("text");
+
+                    b.Property<long?>("SourceId")
                         .HasColumnType("bigint");
 
                     b.Property<bool>("TwoFactor")
@@ -1156,6 +1178,9 @@ namespace Acre.Data.Migrations
 
                     b.Property<long>("ProviderId")
                         .HasColumnType("bigint");
+
+                    b.Property<string>("RefreshToken")
+                        .HasColumnType("text");
 
                     b.Property<DateTimeOffset>("SignedInAt")
                         .HasColumnType("timestamp with time zone");
@@ -1659,8 +1684,7 @@ namespace Acre.Data.Migrations
                     b.HasOne("Acre.Data.DirectorySource", null)
                         .WithMany()
                         .HasForeignKey("SourceId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Acre.Data.Snapshot", b =>

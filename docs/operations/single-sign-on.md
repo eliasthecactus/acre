@@ -1,24 +1,36 @@
 # Single sign-on
 
-With single sign-on, people sign in to the console with their Microsoft account. You choose the Entra groups that may
-enter and the role each group gives. Set it up under **Settings → Single sign-on**.
+With single sign-on, people sign in to the console with their account at **Microsoft Entra ID**, **Keycloak** or
+**authentik**. You choose the groups that may enter and the role each group gives. Set it up under
+**Settings → Single sign-on**. Several providers can be on at the same time.
 
-Single sign-on reuses an [Entra ID source](../guide/entra-id.md): the same app registration, the same certificate or
-secret, and the groups that were synchronized. It needs no further application permissions.
+| | Microsoft Entra ID | Keycloak and authentik |
+| --- | --- | --- |
+| Set up as | [Directory source](../guide/entra-id.md), whose app registration and credential are reused | Provider on the settings page, only for signing in |
+| Groups | Chosen from the synchronized groups | Entered by name |
+| Nested groups | Count too | Only direct membership counts |
+| Renamed group | Keeps its role | Loses its role until you enter the new name |
 
 ## Local accounts stay separate
 
-The accounts under [Users](administrators.md) keep signing in with their Acre password and are never sent to Microsoft,
-even if their address is in the same domain. Someone who has both a local account and a Microsoft account with the same
-address has two separate accounts, which are never linked.
+The accounts under [Users](administrators.md) keep signing in with their Acre password and are never sent to a provider,
+even if their address is in the same domain. Someone who has both a local account and one at a provider with the same address
+has two separate accounts, which are never linked. The same is true for accounts at two providers.
 
-Acre keeps at least one local administrator with a password. Use it when Entra is unavailable or something is set up
+Acre keeps at least one local administrator with a password. Use it when a provider is unavailable or something is set up
 wrong.
 
-## Step 1: Allow the sign-in in Entra
+## Redirect address
 
-Copy the redirect address from **Settings → Single sign-on**. It is the public address of Acre followed by
-`/Account/Callback`. Then add it to the app registration, either in the Entra admin center or with the Azure CLI.
+Every provider has to allow the redirect address shown on the settings page. It is the public address of Acre followed by
+`/Account/Callback`.
+
+## Connect Microsoft Entra ID
+
+Single sign-on needs an [Entra ID source](../guide/entra-id.md) but no further application permissions.
+
+Add the redirect address to the app registration, either in the Entra admin center or with the Azure CLI. Then synchronize
+the source once, so its groups are known.
 
 In the admin center, open the app registration, choose **Authentication** and add the address for the platform **Web**.
 Under **API permissions**, add the delegated Microsoft Graph permissions `openid`, `profile` and `email`, and grant admin
@@ -38,26 +50,81 @@ az ad app permission admin-consent --id "$APP_ID"
 > [!NOTE]
 > The first command replaces redirect addresses that are already registered. If the app has others, list them all.
 
-## Step 2: Choose groups and roles
+## Connect Keycloak
 
-1. Synchronize the Entra source once, so its groups are known.
-2. Search a group, choose the role and then **Add**. To change a role, add the group again with the other one.
-3. Turn on **Allow sign-in with this source** and save.
+In the admin console of your realm:
 
-- Members of nested groups count too.
+1. Create a client of type **OpenID Connect**. Turn on **Client authentication** and leave **Standard flow** on.
+2. Enter the redirect address under **Valid redirect URIs**.
+3. Open the **Client scopes** tab of the client, then its dedicated scope (`<client>-dedicated`), and add the mapper
+   **Group Membership** by configuration. Enter `groups` as **Token Claim Name**.
+4. Copy the secret from the **Credentials** tab.
+
+In Acre, choose **Keycloak** under **Add a provider** and enter:
+
+| Field | Value |
+| --- | --- |
+| Issuer address | `https://keycloak.example.com/realms/company` |
+| Client ID and secret | From the client |
+| Groups claim | `groups`, or what you entered as **Token Claim Name** |
+
+> [!IMPORTANT]
+> With **Full group path** on, which is the default of the mapper, Keycloak sends `/acre-admins` or `/it/acre-admins`. Enter
+> exactly that in Acre, with the slash. With the option off it sends only the name, which can be the same for two groups in
+> different places.
+
+## Connect authentik
+
+In the admin interface:
+
+1. Create an application with an **OAuth2/OpenID** provider and the client type **Confidential**.
+2. Enter the redirect address as a strict redirect URI.
+3. Select a **Signing Key**. Without one, authentik signs with the client secret, which Acre refuses.
+4. In the advanced protocol settings, add the scope mapping `offline_access` to the selected scopes. Keep `openid`,
+   `profile` and `email`, and leave the issuer mode at one issuer per application.
+
+In Acre, choose **authentik** under **Add a provider** and enter:
+
+| Field | Value |
+| --- | --- |
+| Issuer address | `https://authentik.example.com/application/o/acre/`, with the slug of your application |
+| Client ID and secret | From the provider |
+| Groups claim | `groups` |
+
+> [!NOTE]
+> Without `offline_access`, Acre cannot ask authentik again. Access then ends one hour after the sign-in, and people have to
+> sign in again.
+
+## Check the connection
+
+**Save and check** reads the address you entered and shows whether it answers. The client ID and the secret are only used
+at the first sign-in. If the provider has a certificate from your own certificate authority, upload that authority under
+[Trusted CAs](certificates.md) first.
+
+The address of a provider can no longer be changed once someone has signed in, because the accounts belong to it. Add the new
+address as another provider and turn the old one off.
+
+## Choose groups and roles
+
+1. Search the Entra group, or enter the name of the group at Keycloak or authentik. Upper and lower case matter.
+2. Choose the role and then **Add**. To change a role, add the group again with the other one.
+3. Turn on **Allow sign-in with this provider** and save.
+
 - Whoever is in several groups gets the higher role.
 - Without one of these groups there is no access.
-- Groups with hidden membership need the application permission `Member.Read.Hidden`.
+- Entra groups with hidden membership need the application permission `Member.Read.Hidden`.
 
 Test it in a private browser window while you stay signed in with your local account.
 
 ## How people sign in
 
 The sign-in page asks for the email address first. A local account then gets the password step. Every other address goes to
-Microsoft. **Sign in with Microsoft** skips the address.
+the provider. The buttons below skip the address.
 
-If several Entra sources are on, enter the **Mail domains** of each source. Addresses in these domains go straight to that
-source. Everyone else chooses one.
+If several providers are on, enter the **Mail domains** of each one. Addresses in these domains go straight to that
+provider. Everyone else chooses one.
+
+Signing out ends the session in Acre, not the one at the provider.
 
 > [!NOTE]
 > The sign-in page reveals whether an address belongs to a local account, because only those get a password step. If that
@@ -65,7 +132,7 @@ source. Everyone else chooses one.
 
 ## Second factor
 
-Microsoft decides about multi-factor sign-in on its side, for example with Conditional Access. To ask for a code from Acre
+The provider decides about multi-factor sign-in on its side, for example with Conditional Access in Entra. To ask for a code from Acre
 in addition, turn on **Also ask for Acre's own code**. People add an authenticator app at their next sign-in and then
 need its code every time. Open sessions without it lose access at once.
 
@@ -73,16 +140,18 @@ If someone loses the device, choose **Reset 2FA** next to the person. The next s
 
 ## When access ends
 
-Acre asks Microsoft at every sign-in, and again about every 15 minutes while someone is signed in.
+Acre asks the provider at every sign-in, and again about every 15 minutes while someone is signed in.
 
 | What happened | When it applies |
 | --- | --- |
-| Account disabled or deleted, or removed from all groups in Entra | Within about 15 minutes, plus the time Entra needs itself |
-| Moved to a group with another role in Entra | Within about 15 minutes, plus the time Entra needs itself |
+| Account disabled or deleted, or removed from all groups at the provider | Within about 15 minutes, plus the time the provider needs itself |
+| Moved to a group with another role at the provider | Within about 15 minutes, plus the time the provider needs itself |
 | Group removed or role changed in Acre, single sign-on turned off, or source disabled | At once |
-| Entra cannot be reached | Open sessions go on for up to one hour after the last confirmation |
+| Session ended at Keycloak, or its tokens revoked | Within about 15 minutes |
+| Provider cannot be reached | Open sessions go on for up to one hour after the last confirmation |
 
-A session ends after eight hours in any case. The page lists everyone who has signed in, with the role and the last
+A session ends after eight hours in any case. In Keycloak, **SSO Session Idle** has to be longer than 15 minutes, which it is
+by default; otherwise the session ends at the next check. The page lists everyone who has signed in, with the role and the last
 confirmation. People who have not signed in for longer than the retention period are removed from it.
 
 ## If it does not work
@@ -92,6 +161,9 @@ The person sees only a general message. The audit log under **Activity** shows t
 | Outcome | What to do |
 | --- | --- |
 | Microsoft shows `AADSTS50011` | The redirect address in the app registration differs from the one in Acre. |
-| Rejected, in none of the groups | Add the person to a selected group in Entra. |
+| Rejected, in none of the groups | Add the person to a selected group. For Keycloak and authentik, compare the name in Acre with the one in the token, including the slash and upper and lower case. |
 | Microsoft Entra rejected the application credentials | Check the certificate or secret with **Save and test** in the source. |
+| The provider rejected the client | Check the client ID and secret, and for authentik whether `offline_access` is among the scopes. |
+| The identity token did not pass the checks | For authentik, select a signing key. Otherwise compare the clocks of both servers. |
+| The provider names another issuer | Enter the address exactly as the provider's metadata names it as `issuer`. |
 | This sign-in is no longer valid | Open Acre at its public address, not under another name, and start again. |

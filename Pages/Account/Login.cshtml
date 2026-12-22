@@ -56,7 +56,7 @@ else
                 <div class="d-grid gap-2">
                     @foreach (var option in Model.Options)
                     {
-                        <a class="btn" href="@Url.Page("Sso", new { id = option.Id, returnUrl = Model.ReturnUrl })"><icon name="brand-azure" class="me-1" /> @(Model.Options.Count == 1 ? Ui.T("login.microsoft") : Ui.T("login.with", option.Name))</a>
+                        <a class="btn" href="@Url.Page("Sso", new { id = option.Id, returnUrl = Model.ReturnUrl })"><icon name="@(option.Kind == Acre.Data.SignInKind.Entra ? "brand-azure" : "key")" class="me-1" /> @(Model.Options.Count == 1 && option.Kind == Acre.Data.SignInKind.Entra ? Ui.T("login.microsoft") : Ui.T("login.with", option.Name))</a>
                     }
                 </div>
             }

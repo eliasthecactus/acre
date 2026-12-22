@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Acre.Administration;
 using Acre.Data;
 using Microsoft.AspNetCore.Identity;
@@ -25,14 +27,19 @@ public static class SsoAccess
     /// <summary>The lifetime of a session, after which an account no longer needs checks.</summary>
     public static readonly TimeSpan Session = TimeSpan.FromHours(8);
 
-    /// <summary>The name of the user behind an SSO account. Local names are addresses, so without an @ the two never meet.</summary>
-    public static string UserName(long provider, string subject) => $"sso-{provider}-{subject}";
+    /// <summary>
+    /// The name of the user behind an SSO account. Local names are addresses, so without an @ the two never meet. Only Microsoft's
+    /// IDs are known to be short and plain; authentik can even be set to send the address.
+    /// </summary>
+    public static string UserName(long provider, string subject) =>
+        $"sso-{provider}-{(Guid.TryParseExact(subject, "D", out _) ? subject : Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(subject))))}";
     public static bool IsSso(IdentityUser user) => user.UserName?.Contains('@') != true;
 
     /// <summary>The higher role wins.</summary>
     public static ConsoleRole? RoleOf(IEnumerable<string> memberOf, IEnumerable<SignInGroup> groups)
     {
-        var ids = memberOf.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // Exactly: two groups at a provider may differ only in upper and lower case.
+        var ids = memberOf.ToHashSet(StringComparer.Ordinal);
         return groups.Where(g => ids.Contains(g.ExternalId) && Enum.IsDefined(g.Role)).Select(g => (ConsoleRole?)g.Role).Max();
     }
 
@@ -42,8 +49,9 @@ public static class SsoAccess
         var found = await (from account in db.SsoAccounts.AsNoTracking()
                            where account.UserId == userId
                            join provider in db.SignInProviders.AsNoTracking() on account.ProviderId equals provider.Id
-                           join source in db.Sources.AsNoTracking() on provider.SourceId equals source.Id
-                           select new { account.Groups, account.CheckedAt, account.Label, provider.Id, provider.Enabled, provider.TwoFactor, SourceEnabled = source.Enabled, source.Name }).SingleOrDefaultAsync(ct);
+                           join s in db.Sources.AsNoTracking() on provider.SourceId equals s.Id into sources
+                           from source in sources.DefaultIfEmpty()
+                           select new { account.Groups, account.CheckedAt, account.Label, provider.Id, provider.Enabled, provider.TwoFactor, SourceEnabled = provider.SourceId == null || source.Enabled, Name = source.Name ?? provider.Name ?? "" }).SingleOrDefaultAsync(ct);
         if (found is null)
             return null;
         var valid = found.Enabled && found.SourceEnabled && now - found.CheckedAt < Grace;

@@ -16,14 +16,7 @@
                 <h2 class="mb-1">@Ui.T("sso.title")</h2>
                 <p class="text-secondary mb-0">@Ui.T("sso.intro")</p>
             </div>
-            @if (Model.Rows.Count == 0)
-            {
-                <div class="card-body border-top">
-                    <partial name="_Empty" model='("cloud", Ui.T("sso.empty"), Ui.T("sso.empty-text"))' />
-                    <div class="text-center"><a class="btn btn-primary" asp-page="Integrations">@Ui.T("nav.integrations")</a></div>
-                </div>
-            }
-            else
+            @if (Model.Rows.Count > 0 || Model.Add is not null)
             {
                 <div class="card-body border-top">
                     <h3 class="mb-1"><icon name="link" class="me-1 text-secondary" /> @Ui.T("sso.redirect")</h3>
@@ -38,18 +31,33 @@
             }
             @foreach (var row in Model.Rows)
             {
-                <section class="border-top" aria-labelledby="source-@row.SourceId">
+                var entra = row.Kind == SignInKind.Entra;
+                <section class="border-top" aria-labelledby="source-@row.Key">
                     <div class="card-body">
-                        <h3 class="mb-3" id="source-@row.SourceId">
-                            <icon name="brand-azure" class="me-1 text-secondary" /> @row.Name
-                            <span class="badge @(row.Enabled && row.SourceEnabled ? "bg-green-lt" : "bg-secondary-lt") ms-1">@Ui.T(row.Enabled && row.SourceEnabled ? "sso.on" : "sso.off")</span>
+                        <h3 class="mb-3" id="source-@row.Key">
+                            <icon name="@(entra ? "brand-azure" : "key")" class="me-1 text-secondary" /> @row.Name
+                            <span class="badge @(row.Enabled && row.Available ? "bg-green-lt" : "bg-secondary-lt") ms-1">@Ui.T(row.Enabled && row.Available ? "sso.on" : "sso.off")</span>
                         </h3>
-                        @if (row.Enabled && !row.SourceEnabled)
+                        @if (row.Enabled && !row.Available)
                         {
                             <div class="alert alert-warning mb-3"><div class="alert-icon"><icon name="alert-triangle" /></div><div>@Ui.T("sso.source-disabled")</div></div>
                         }
+                        @if (row.Connection is { } connection)
+                        {
+                            <details class="mb-4" id="connection-@row.Key">
+                                <summary class="mb-3">@Ui.T("sso.connection"): <span class="text-secondary text-break">@connection.Authority</span></summary>
+                                <partial name="_SignInProvider" model="(row.Key, connection, row.HasSecret)" />
+                                @if (row.Accounts.Count == 0)
+                                {
+                                    <form method="post" asp-page-handler="RemoveProvider" class="mt-2" data-confirm="@Ui.T("sso.provider-remove-confirm", row.Name)">
+                                        <input type="hidden" name="key" value="@row.Key" />
+                                        <button type="submit" class="btn btn-sm btn-ghost-danger"><icon name="trash" class="me-1" /> @Ui.T("sso.provider-remove")</button>
+                                    </form>
+                                }
+                            </details>
+                        }
                         <h4 class="mb-1">@Ui.T("sso.groups")</h4>
-                        <p class="text-secondary">@Ui.T("sso.groups-hint")</p>
+                        <p class="text-secondary">@Ui.T(row.Kind switch { SignInKind.Entra => "sso.groups-hint", SignInKind.Keycloak => "sso.groups-hint-keycloak", _ => "sso.groups-hint-authentik" })</p>
                         @if (row.Groups.Count > 0)
                         {
                             <div class="table-responsive mb-3">
@@ -80,16 +88,23 @@
                             </div>
                         }
                         <form method="post" asp-page-handler="Group" class="row g-2 align-items-end">
-                            <input type="hidden" name="source" value="@row.SourceId" />
+                            <input type="hidden" name="key" value="@row.Key" />
                             <div class="col-12 col-sm">
-                                <label class="form-label required" for="group-@row.SourceId">@Ui.T("sso.group")</label>
-                                <select id="group-@row.SourceId" name="group" class="form-select" required data-people="/Admin/api/groups/@row.SourceId" data-empty="@Ui.T("sso.group-none")" placeholder="@Ui.T("sso.group-search")">
+                                <label class="form-label required" for="group-@row.Key">@Ui.T("sso.group")</label>
+                                @if (entra)
+                                {
+                                <select id="group-@row.Key" name="group" class="form-select" required data-people="/Admin/api/groups/@row.Key[1..]" data-empty="@Ui.T("sso.group-none")" placeholder="@Ui.T("sso.group-search")">
                                     <option value="">@Ui.T("sso.group-search")</option>
                                 </select>
+                                }
+                                else
+                                {
+                                <input id="group-@row.Key" name="group" class="form-control" required maxlength="256" autocomplete="off" placeholder="@(row.Kind == SignInKind.Keycloak ? "/acre-admins" : "acre-admins")" />
+                                }
                             </div>
                             <div class="col-auto">
-                                <label class="form-label" for="role-@row.SourceId">@Ui.T("admins.role")</label>
-                                <select id="role-@row.SourceId" name="role" class="form-select">
+                                <label class="form-label" for="role-@row.Key">@Ui.T("admins.role")</label>
+                                <select id="role-@row.Key" name="role" class="form-select">
                                     @foreach (var role in Enum.GetValues<ConsoleRole>())
                                     {
                                         <option value="@role">@Ui.Enum(role)</option>
@@ -102,7 +117,7 @@
                         </form>
                     </div>
                     <form method="post" asp-page-handler="Save" class="card-body border-top">
-                        <input type="hidden" name="source" value="@row.SourceId" />
+                        <input type="hidden" name="key" value="@row.Key" />
                         <label class="form-check form-switch mb-3">
                             <input type="checkbox" name="enabled" value="true" class="form-check-input" checked="@row.Enabled" />
                             <span class="form-check-label">@Ui.T("sso.enable")</span>
@@ -116,8 +131,8 @@
                         @if (Model.Rows.Count > 1 || row.Domains is not null)
                         {
                             <div class="mb-3">
-                                <label class="form-label" for="domains-@row.SourceId">@Ui.T("sso.domains")</label>
-                                <input id="domains-@row.SourceId" name="domains" value="@row.Domains?.Replace(",", ", ")" class="form-control" maxlength="1000" autocomplete="off" placeholder="example.com" />
+                                <label class="form-label" for="domains-@row.Key">@Ui.T("sso.domains")</label>
+                                <input id="domains-@row.Key" name="domains" value="@row.Domains?.Replace(",", ", ")" class="form-control" maxlength="1000" autocomplete="off" placeholder="example.com" />
                                 <div class="form-hint">@Ui.T("sso.domains-hint")</div>
                             </div>
                         }
@@ -130,7 +145,7 @@
                             <p class="text-secondary mb-0">@Ui.T("sso.accounts-hint")</p>
                         </div>
                         <div class="table-responsive">
-                            <table class="table table-vcenter card-table" id="accounts-@row.SourceId">
+                            <table class="table table-vcenter card-table" id="accounts-@row.Key">
                                 <thead><tr><th>@Ui.T("sso.person")</th><th>@Ui.T("admins.role")</th><th>@Ui.T("sso.checked")</th><th class="w-1"><span class="visually-hidden">@Ui.T("admins.actions")</span></th></tr></thead>
                                 <tbody>
                                     @foreach (var account in row.Accounts)
@@ -165,6 +180,10 @@
                                                 {
                                                     <div class="text-danger">@Ui.Msg(problem)</div>
                                                 }
+                                                else if (!account.Renews)
+                                                {
+                                                    <div class="text-secondary">@Ui.T("sso.no-renewal")</div>
+                                                }
                                             </td>
                                             <td>
                                                 @if (account.TwoFactor && account.UserId != Model.Self)
@@ -183,6 +202,25 @@
                     }
                 </section>
             }
+            <div class="card-body border-top" id="add">
+                @if (Model.Add is SignInKind.Keycloak or SignInKind.Authentik)
+                {
+                    <h3 class="mb-3"><icon name="plus" class="me-1 text-secondary" /> @Ui.T("sso.add-title", Ui.Enum(Model.Add.Value))</h3>
+                    <partial name="_SignInProvider" model="(null as string, Model.Draft ?? new Acre.SingleSignOn.ProviderInput(Model.Add.Value, Ui.Enum(Model.Add.Value), null, null, null, null), false)" />
+                }
+                else
+                {
+                    <h3 class="mb-1">@Ui.T("sso.add")</h3>
+                    <p class="text-secondary">@Ui.T("sso.add-hint")</p>
+                    <div class="d-flex flex-wrap gap-2">
+                        @foreach (var kind in new[] { SignInKind.Keycloak, SignInKind.Authentik })
+                        {
+                            <a class="btn" asp-page="SignIn" asp-route-add="@kind" asp-fragment="add"><icon name="key" class="me-1" /> @Ui.Enum(kind)</a>
+                        }
+                        <a class="btn" asp-page="Integrations"><icon name="brand-azure" class="me-1" /> @Ui.T("sso.add-entra")</a>
+                    </div>
+                }
+            </div>
         </div>
     </div>
 </div>

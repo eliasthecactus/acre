@@ -200,6 +200,10 @@ public sealed class AcreDb(DbContextOptions<AcreDb> options) : IdentityDbContext
         providers.HasIndex(x => x.SourceId).IsUnique();
         providers.HasOne<DirectorySource>().WithMany().HasForeignKey(x => x.SourceId).OnDelete(DeleteBehavior.Restrict);
         providers.Property(x => x.Domains).HasMaxLength(1000);
+        providers.Property(x => x.Name).HasMaxLength(100);
+        providers.Property(x => x.Authority).HasMaxLength(2048);
+        providers.Property(x => x.ClientId).HasMaxLength(256);
+        providers.Property(x => x.GroupsClaim).HasMaxLength(100);
         var signInGroups = model.Entity<SignInGroup>();
         signInGroups.HasOne<SignInProvider>().WithMany().HasForeignKey(x => x.ProviderId).OnDelete(DeleteBehavior.Cascade);
         signInGroups.HasIndex(x => new { x.ProviderId, x.ExternalId }).IsUnique();

@@ -113,6 +113,7 @@ public partial class LocalizationTests
         AssertEnum<Acre.Data.ReviewState>();
         AssertEnum<Acre.Data.ReviewDecision>();
         AssertEnum<Acre.Data.DirectoryKind>();
+        AssertEnum<Acre.Data.SignInKind>();
         AssertEnum<Acre.Data.JobKind>();
         AssertEnum<Acre.Data.JobState>();
         AssertEnum<Acre.Data.CertificateSource>();

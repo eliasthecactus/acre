@@ -1,0 +1,47 @@
+@using Acre.SingleSignOn
+@model (string? Key, ProviderInput Input, bool HasSecret)
+@{
+    var id = Model.Key ?? "new";
+    var keycloak = Model.Input.Kind == SignInKind.Keycloak;
+}
+<form method="post" asp-page="SignIn" asp-page-handler="Provider" id="provider-@id">
+    <input type="hidden" name="key" value="@Model.Key" />
+    <input type="hidden" name="kind" value="@Model.Input.Kind" />
+    <div class="row g-3">
+        <div class="col-12 col-lg-6">
+            <label class="form-label required" for="name-@id">@Ui.T("field.name")</label>
+            <input id="name-@id" name="name" value="@Model.Input.Name" class="form-control" maxlength="100" required autocomplete="off" />
+            <div class="form-hint">@Ui.T("sso.name-hint")</div>
+        </div>
+        <div class="col-12 col-lg-6">
+            <label class="form-label required" for="claim-@id">@Ui.T("sso.claim")</label>
+            <input id="claim-@id" name="groupsClaim" value="@(Model.Input.GroupsClaim ?? "groups")" class="form-control" maxlength="100" required autocomplete="off" />
+            <div class="form-hint">@Ui.T(keycloak ? "sso.claim-hint-keycloak" : "sso.claim-hint-authentik")</div>
+        </div>
+        <div class="col-12">
+            <label class="form-label required" for="authority-@id">@Ui.T("sso.authority")</label>
+            <input id="authority-@id" name="authority" value="@Model.Input.Authority" class="form-control" type="url" maxlength="2048" required autocomplete="off"
+                   placeholder="@(keycloak ? "https://keycloak.example.com/realms/company" : "https://authentik.example.com/application/o/acre/")" />
+            <div class="form-hint">@Ui.T("sso.authority-hint")</div>
+        </div>
+        <div class="col-12 col-lg-6">
+            <label class="form-label required" for="client-@id">@Ui.T("sso.client")</label>
+            <input id="client-@id" name="clientId" value="@Model.Input.ClientId" class="form-control" maxlength="256" required autocomplete="off" />
+        </div>
+        <div class="col-12 col-lg-6">
+            <label class="form-label@(Model.HasSecret ? null : " required")" for="secret-@id">@Ui.T("sso.secret")</label>
+            <input id="secret-@id" name="secret" class="form-control" type="password" maxlength="1000" autocomplete="new-password" required="@(!Model.HasSecret)" />
+            @if (Model.HasSecret)
+            {
+                <div class="form-hint">@Ui.T("sso.secret-hint")</div>
+            }
+        </div>
+    </div>
+    <div class="mt-3 d-flex gap-2">
+        <button type="submit" class="btn btn-primary"><icon name="plug-connected" class="me-1" /> @Ui.T("sso.provider-save")</button>
+        @if (Model.Key is null)
+        {
+            <a class="btn" asp-page="SignIn" asp-route-add="">@Ui.T("common.cancel")</a>
+        }
+    </div>
+</form>

@@ -501,14 +501,25 @@ public sealed class SavedView
     public DateTimeOffset CreatedAt { get; set; }
 }
 
+public enum SignInKind { Entra, Keycloak, Authentik }
+
 /// <summary>
 /// A service whose people may sign in to the console, once they are in one of its <see cref="SignInGroup"/>s. Microsoft Entra
-/// reuses the app registration and credential of a directory source.
+/// reuses the app registration and credential of a directory source; the others are configured here.
 /// </summary>
 public sealed class SignInProvider
 {
     public long Id { get; set; }
-    public long SourceId { get; set; }
+    public SignInKind Kind { get; set; }
+    /// <summary>The directory source of Microsoft Entra, whose name also counts; null for the others.</summary>
+    public long? SourceId { get; set; }
+    public string? Name { get; set; }
+    /// <summary>The issuer address without a trailing slash.</summary>
+    public string? Authority { get; set; }
+    public string? ClientId { get; set; }
+    public string? Secret { get; set; }
+    /// <summary>The claim that lists the groups.</summary>
+    public string? GroupsClaim { get; set; }
     public bool Enabled { get; set; }
     /// <summary>Whether Acre asks for a code of its own after the provider's sign-in.</summary>
     public bool TwoFactor { get; set; }
@@ -521,7 +532,7 @@ public sealed class SignInGroup
 {
     public long Id { get; set; }
     public long ProviderId { get; set; }
-    /// <summary>The group's ID at the provider.</summary>
+    /// <summary>The group's ID in Microsoft Entra, or its name exactly as the other providers send it.</summary>
     public string ExternalId { get; set; } = "";
     public string Name { get; set; } = "";
     public Acre.Administration.ConsoleRole Role { get; set; }
@@ -547,6 +558,11 @@ public sealed class SsoAccount
     /// <summary>When the provider last confirmed the account. Access ends when this gets too old.</summary>
     public DateTimeOffset CheckedAt { get; set; }
     public DateTimeOffset CheckDueAt { get; set; }
+    /// <summary>
+    /// Encrypted. Keycloak and authentik are asked again with it; without one, access ends an hour after the sign-in. Microsoft
+    /// Entra needs none.
+    /// </summary>
+    public string? RefreshToken { get; set; }
     /// <summary>Why the last check failed, as an encoded message.</summary>
     public string? CheckError { get; set; }
 }

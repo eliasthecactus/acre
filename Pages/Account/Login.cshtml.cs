@@ -85,9 +85,12 @@ public sealed class LoginModel : PageModel
             return Page();
         }
         var ticket = SignInTicket.Create(option.Id, ReturnUrl);
-        ContinueUrl = await sso.StartAsync(ticket, Input.IsMailbox(Email) ? Email : null, ct);
-        if (ContinueUrl is null)
-            return RedirectToPage(new { ReturnUrl });
+        try { ContinueUrl = await sso.StartAsync(ticket, Input.IsMailbox(Email) ? Email : null, NetworkList.Text(HttpContext.Connection.RemoteIpAddress), ct); }
+        catch (UserError error)
+        {
+            ModelState.AddModelError(string.Empty, ui.Msg(error.Text.Encode()));
+            return Page();
+        }
         ContinueName = option.Name;
         tickets.Store(HttpContext, ticket);
         return Page();

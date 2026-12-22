@@ -18,10 +18,10 @@
 - Signing in requires a password (at least 14 characters) and, if the account has one, a TOTP authenticator; recovery
   codes are one-time. Two-factor sign-in is optional per account. Adding it needs the password, removing it needs the
   password and a current or recovery code.
-- With [single sign-on](../operations/single-sign-on.md), people sign in at Microsoft Entra ID: OpenID Connect with an
-  authorization code, PKCE, state and nonce. Acre checks the signature, issuer, audience, tenant and lifetime of the token
-  and identifies people by their object ID, never by address. Groups are asked live from Microsoft Graph at sign-in and
-  about every 15 minutes. Without a confirmation, access ends after one hour.
+- With [single sign-on](../operations/single-sign-on.md), people sign in at Microsoft Entra ID, Keycloak or authentik: OpenID Connect with an
+  authorization code, PKCE, state and nonce. Acre checks the signature, issuer, audience and lifetime of the token
+  and identifies people by the ID at the provider, never by address. Tokens signed with the shared secret are refused. Groups
+  are asked again about every 15 minutes: live from Microsoft Graph, or by renewing the tokens at Keycloak and authentik. Without a confirmation, access ends after one hour.
 - Local accounts never use single sign-on, and one local administrator always remains.
 - Ten failed sign-ins lock the account for 15 minutes. Sessions expire after eight hours.
 - The session cookie is `__Host-` prefixed, `Secure`, `HttpOnly` and `SameSite=Lax`. All forms carry anti-forgery
@@ -45,7 +45,7 @@
 
 ## Data protection
 
-- Directory passwords, client secrets, certificate passwords, SMTP credentials and pending invitation tokens are
+- Directory passwords, client secrets, certificate passwords, secrets and refresh tokens of sign-in providers, SMTP credentials and pending invitation tokens are
   encrypted with the ASP.NET Core Data Protection key ring stored in the volume.
 - The private keys of the HTTPS certificate (Acre's root, the server certificate and a pending signing request) are
   stored in the database, encrypted with the same key ring. Acre's root carries a critical name constraint, so it can
