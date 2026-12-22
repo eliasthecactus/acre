@@ -21,9 +21,11 @@ Acre asks you to look at the members and confirm them or report a problem.
 
 Decided review items move to the *Done* list. You can come back to the link until the deadline and finish the rest later.
 
-!!! note "Your decision does not change access"
-    Acre records your decision. It does not add or remove anyone. If you report a problem, an administrator makes the
-    change in the directory and records the resolution.
+> [!NOTE]
+> **Your decision does not change access**
+>
+> Acre records your decision. It does not add or remove anyone. If you report a problem, an administrator makes the
+> change in the directory and records the resolution.
 
 ## Good to know
 

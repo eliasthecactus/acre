@@ -68,9 +68,9 @@ folder, add `acre-reader` with folder permission **View** and secret permission 
 inherit. Secrets and folders that do not inherit need the same entry, otherwise Acre cannot see them. *List* never
 reveals a secret's value.
 
-!!! note
-    The entry for `acre-reader` itself appears in the folder permission review items. Its owners can recognise it as the
-    review account.
+> [!NOTE]
+> The entry for `acre-reader` itself appears in the folder permission review items. Its owners can recognise it as the
+> review account.
 
 ## Step 4: Check the access
 

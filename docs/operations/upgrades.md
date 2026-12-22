@@ -20,10 +20,12 @@
 5. Check readiness, the external certificate, sign-in and the integrations. The footer of the administration pages
    shows the running version and links to its release notes.
 
-!!! tip "Start without sending mail"
-    Add `Acre__PauseMail=true` to the container's environment for the first start after an upgrade or restore. Acre
-    then sends nothing until you remove the variable and restart. Check the queue under *Activity → Mail delivery*
-    first, and discard it there if it holds mail you do not want to send.
+> [!TIP]
+> **Start without sending mail**
+>
+> Add `Acre__PauseMail=true` to the container's environment for the first start after an upgrade or restore. Acre
+> then sends nothing until you remove the variable and restart. Check the queue under *Activity → Mail delivery*
+> first, and discard it there if it holds mail you do not want to send.
 
 ## Roll back
 

@@ -73,13 +73,15 @@ az ad app credential reset --id "$APP_ID" --cert @graph.crt --append
 rm graph.key
 ```
 
-??? note "Without a certificate: client secret"
-    If you cannot use a certificate, create a client secret instead, skip step 5 and paste the secret into
-    *New credential secret* in Acre, leaving the certificate path empty:
-
-    ```bash
-    az ad app credential reset --id "$APP_ID" --display-name Acre --years 1 --append --query password -o tsv
-    ```
+> [!NOTE]
+> **Without a certificate: client secret**
+>
+> If you cannot use a certificate, create a client secret instead, skip step 5 and paste the secret into
+> *New credential secret* in Acre, leaving the certificate path empty:
+>
+> ```bash
+> az ad app credential reset --id "$APP_ID" --display-name Acre --years 1 --append --query password -o tsv
+> ```
 
 ## Step 5: Install the certificate on the Acre host
 

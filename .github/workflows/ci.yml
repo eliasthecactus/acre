@@ -1,11 +1,12 @@
 name: Tests
 
+# The documentation is part of the app and has tests of its own, so changes to docs/ run them too.
 on:
   push:
     branches: [main]
-    paths-ignore: ['docs/**', 'mkdocs.yml', '**.md']
+    paths-ignore: ['README.md']
   pull_request:
-    paths-ignore: ['docs/**', 'mkdocs.yml', '**.md']
+    paths-ignore: ['README.md']
   workflow_dispatch:
   # The release runs these tests before it builds an image.
   workflow_call:

@@ -5,22 +5,18 @@
 
 ## Lifecycle
 
-```mermaid
-stateDiagram-v2
-  [*] --> Blocked: scheduled or manual start
-  Blocked --> Open: snapshot complete and owner verified
-  Open --> Blocked: membership incomplete or owner unverifiable
-  Open --> Approved: owner approves
-  Open --> IssueReported: owner reports an issue
-  Open --> Expired: next occurrence supersedes it
-  Blocked --> Expired: next occurrence supersedes it
-  Open --> Cancelled: review item removed or source disabled
-  Blocked --> Cancelled: review item removed or source disabled
-  Approved --> [*]
-  IssueReported --> [*]: resolution recorded
-  Expired --> [*]
-  Cancelled --> [*]
-```
+A review starts as **Blocked**, on schedule or by hand. From there:
+
+| From | To | When |
+| --- | --- | --- |
+| Blocked | Open | The snapshot is complete and the owner verified |
+| Open | Blocked | The membership is incomplete or the owner cannot be verified |
+| Open | Approved | The owner approves |
+| Open | Issue reported | The owner reports an issue. An administrator or maintainer then records the resolution. |
+| Blocked, Open | Expired | The next occurrence supersedes it |
+| Blocked, Open | Cancelled | The review item was removed, its source disabled, or the review cancelled by hand |
+
+Approved, expired and cancelled reviews are finished.
 
 ## Review mails
 

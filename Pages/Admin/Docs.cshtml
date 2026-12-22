@@ -1,0 +1,88 @@
+@page "{**path}"
+@model Acre.Pages.Admin.DocsModel
+@{
+    ViewData["Title"] = Model.Hits is not null ? Ui.T("docs.results") : Model.Current?.Title ?? Ui.T("docs.missing");
+}
+@section Pretitle { @(Model.Current?.Section ?? Ui.T("docs.title")) }
+<div class="docs-layout">
+    <aside class="docs-nav d-print-none">
+        <form method="get" action="@Acre.Web.Documentation.Root" role="search" class="mb-3">
+            <div class="input-icon">
+                <span class="input-icon-addon"><icon name="search" /></span>
+                <input type="search" name="q" value="@Model.Q" class="form-control" maxlength="200" placeholder="@Ui.T("common.search")" aria-label="@Ui.T("docs.search")" />
+            </div>
+        </form>
+        <button type="button" class="btn w-100 d-lg-none mb-3" data-bs-toggle="collapse" data-bs-target="#docs-pages" aria-expanded="false" aria-controls="docs-pages">
+            <icon name="menu-2" class="me-1" /> @Ui.T("docs.pages")
+        </button>
+        <nav id="docs-pages" class="collapse d-lg-block" aria-label="@Ui.T("docs.title")" lang="en">
+            @foreach (var part in Model.Sections)
+            {
+                <div class="docs-nav-title">@part.Title</div>
+                <ul class="list-unstyled mb-3">
+                    @foreach (var item in part.Pages)
+                    {
+                        <li><a class="docs-nav-link @(item == Model.Current ? "active" : null)" href="@item.Url" aria-current="@(item == Model.Current ? "page" : null)">@item.Title</a></li>
+                    }
+                </ul>
+            }
+        </nav>
+    </aside>
+    <div class="docs-main">
+        @if (Model.Hits is { } hits)
+        {
+            <div class="card">
+                @if (hits.Count == 0)
+                {
+                    <div class="card-body"><partial name="_Empty" model='("search", Ui.T("docs.none", Model.Q), Ui.T("docs.none-text"))' /></div>
+                }
+                else
+                {
+                    <div class="list-group list-group-flush" lang="en">
+                        @foreach (var hit in hits)
+                        {
+                            <a class="list-group-item list-group-item-action" href="@hit.Page.Url">
+                                <span class="d-block fw-medium text-body">@hit.Page.Title <span class="text-secondary small fw-normal ms-1">@hit.Page.Section</span></span>
+                                <span class="d-block text-secondary small mt-1">@hit.Snippet</span>
+                            </a>
+                        }
+                    </div>
+                }
+            </div>
+        }
+        else if (Model.Current is null)
+        {
+            <p>@Ui.T("docs.missing-text") <a href="@Acre.Web.Documentation.Root">@Ui.T("docs.title")</a></p>
+        }
+        else
+        {
+            @if (Ui.Language != "en")
+            {
+                <p class="text-secondary small">@Ui.T("docs.english")</p>
+            }
+            <article class="card docs" lang="en"><div class="card-body">@Html.Raw(Model.Html)</div></article>
+            <nav class="docs-pager mt-3 d-print-none" aria-label="@Ui.T("docs.pages")">
+                @if (Model.Previous is { } previous)
+                {
+                    <a class="card card-link card-body" href="@previous.Url" rel="prev"><span class="text-secondary small">@Ui.T("docs.previous")</span><span lang="en">@previous.Title</span></a>
+                }
+                @if (Model.Next is { } next)
+                {
+                    <a class="card card-link card-body docs-next" href="@next.Url" rel="next"><span class="text-secondary small">@Ui.T("docs.next")</span><span lang="en">@next.Title</span></a>
+                }
+            </nav>
+        }
+    </div>
+    @if (Model.Headings.Count > 1)
+    {
+        <aside class="docs-toc d-print-none">
+            <div class="docs-nav-title">@Ui.T("docs.on-this-page")</div>
+            <ul class="list-unstyled" lang="en">
+                @foreach (var heading in Model.Headings)
+                {
+                    <li><a class="docs-toc-link @(heading.Level == 3 ? "ps-3" : null)" href="#@heading.Id">@heading.Text</a></li>
+                }
+            </ul>
+        </aside>
+    }
+</div>

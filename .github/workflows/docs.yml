@@ -3,9 +3,9 @@ name: Documentation
 on:
   push:
     branches: [main]
-    paths: ['docs/**', 'mkdocs.yml', '.github/workflows/docs.yml']
+    paths: ['docs/**', '.github/workflows/docs.yml']
   pull_request:
-    paths: ['docs/**', 'mkdocs.yml', '.github/workflows/docs.yml']
+    paths: ['docs/**', '.github/workflows/docs.yml']
   workflow_dispatch:
 
 permissions: {}
@@ -23,19 +23,16 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.13'
-      - name: Install MkDocs Material
-        run: pip install mkdocs-material==9.8.2
+          # For the date of the last change on each page.
+          fetch-depth: 0
+      # Node.js is part of the runner image. A link to a page that does not exist fails the build.
       - name: Build the site
-        env:
-          NO_MKDOCS_2_WARNING: '1'
-        run: mkdocs build --strict
+        working-directory: docs
+        run: npm ci && npm run build
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         if: github.event_name != 'pull_request'
         with:
-          path: site
+          path: docs/.vitepress/dist
 
   deploy:
     if: github.event_name != 'pull_request'

@@ -38,10 +38,12 @@ docker volume create "$ACRE_VOLUME"
 | `1.8` | The newest patch release of 1.8. |
 | `latest` | The newest release. Only for tests. |
 
-!!! warning "Do not run `latest` or `1.8` in production"
-    Every new version can migrate the database, and a migrated database cannot go back to the old version. With a
-    moving tag, a `docker pull` or an update tool upgrades Acre without the backup an upgrade needs. Pin an exact
-    version and upgrade as described in [Upgrades](../operations/upgrades.md).
+> [!WARNING]
+> **Do not run `latest` or `1.8` in production**
+>
+> Every new version can migrate the database, and a migrated database cannot go back to the old version. With a
+> moving tag, a `docker pull` or an update tool upgrades Acre without the backup an upgrade needs. Pin an exact
+> version and upgrade as described in [Upgrades](../operations/upgrades.md).
 
 For a private package, sign in to `ghcr.io` with credentials that can read packages before pulling.
 

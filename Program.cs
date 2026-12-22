@@ -152,6 +152,7 @@ builder.Services.AddScoped<OrganizationService>();
 builder.Services.AddScoped<AdministrationService>();
 builder.Services.AddScoped<AdministratorService>();
 builder.Services.AddSingleton<EnrollmentTicket>();
+builder.Services.AddSingleton<Documentation>();
 builder.Services.AddScoped<Branding>();
 builder.Services.AddScoped<ReviewService>();
 builder.Services.AddSingleton<Acre.Pages.Review.ReviewSession>();
@@ -208,6 +209,7 @@ app.MapStaticAssets();
 app.MapRazorPages();
 app.MapBranding();
 app.MapAdminApi(ConsoleAccess.Policy);
+Documentation.MapImages(app, ConsoleAccess.Policy);
 app.MapGet("/health/ready", async (AcreDb db, WorkerPulse pulse, CancellationToken ct) =>
     pulse.IsReady && await db.Database.CanConnectAsync(ct) ? Results.Text("ready\n") : Results.StatusCode(503));
 await app.RunAsync();

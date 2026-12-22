@@ -37,10 +37,12 @@ synchronized by Entra Connect: the AD group is reviewed, the d.velop copy is lis
 not reviewed a second time. What remains for review are the groups maintained in d.velop itself and the
 administrators.
 
-!!! note "Check after the first synchronization"
-    d.velop does not document how its identity provider names groups read from AD. If an AD group still appears as a
-    group of its own after the first synchronization, its ID in d.velop is not the AD object GUID. In that case it is
-    reviewed in both places; tell the person maintaining Acre so the link can be adapted.
+> [!NOTE]
+> **Check after the first synchronization**
+>
+> d.velop does not document how its identity provider names groups read from AD. If an AD group still appears as a
+> group of its own after the first synchronization, its ID in d.velop is not the AD object GUID. In that case it is
+> reviewed in both places; tell the person maintaining Acre so the link can be adapted.
 
 ### Account state
 

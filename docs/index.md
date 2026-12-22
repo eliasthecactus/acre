@@ -1,8 +1,3 @@
----
-hide:
-  - navigation
----
-
 # Acre
 
 **Self-hosted access reviews for Active Directory and Microsoft Entra ID groups, Abacus, Delinea Secret Server and d.velop.**
@@ -13,42 +8,17 @@ keeps an audit trail of everything that happened. It never writes to a directory
 
 ![Acre dashboard](assets/screens/dashboard.png)
 
-<div class="grid cards" markdown>
+## Where to start
 
--   :material-rocket-launch-outline: **Quick start**
+- **[Quick start](getting-started/quickstart.md)**: run Acre with one Docker command and finish the setup in your browser.
+- **[Connect a directory](guide/directories.md)**: step-by-step guides for a least-privilege account in Active Directory,
+  Microsoft Entra ID, Abacus, Secret Server or d.velop.
+- **[Run reviews](guide/reviews.md)**: owners, folders, schedules, reminders, fallback routing and how decisions are
+  resolved.
+- **[Operate it safely](operations/certificates.md)**: certificates, backups, upgrades, monitoring and the security model.
 
-    ---
-
-    Run Acre with one Docker command and finish the setup in your browser.
-
-    [:octicons-arrow-right-24: Quick start](getting-started/quickstart.md)
-
--   :material-server-network: **Connect a directory**
-
-    ---
-
-    Step-by-step guides for a least-privilege account in Active Directory, Microsoft Entra ID, Abacus, Secret
-    Server or d.velop.
-
-    [:octicons-arrow-right-24: Directory sources](guide/directories.md)
-
--   :material-clipboard-check-outline: **Run reviews**
-
-    ---
-
-    Owners, folders, schedules, reminders, fallback routing and how decisions are resolved.
-
-    [:octicons-arrow-right-24: Running reviews](guide/reviews.md)
-
--   :material-shield-lock-outline: **Operate it safely**
-
-    ---
-
-    Certificates, backups, upgrades, monitoring and the security model.
-
-    [:octicons-arrow-right-24: Operations](operations/certificates.md)
-
-</div>
+This documentation is also part of Acre: administrators and maintainers find the pages for their version under
+**Documentation** in the navigation.
 
 ## What Acre does
 
@@ -74,25 +44,25 @@ keeps an audit trail of everything that happened. It never writes to a directory
 
 ## Screenshots
 
-=== "Directories"
+### Directories
 
-    ![Directory sources with test buttons](assets/screens/integrations.png)
+![Directory sources with test buttons](assets/screens/integrations.png)
 
-=== "Activity"
+### Activity
 
-    ![Activity log with filters, sorting and CSV export](assets/screens/activity.png)
+![Activity log with filters, sorting and CSV export](assets/screens/activity.png)
 
-=== "Branding"
+### Branding
 
-    ![Branding settings](assets/screens/branding.png)
+![Branding settings](assets/screens/branding.png)
 
-=== "Email"
+### Email
 
-    ![Email delivery with test emails](assets/screens/email.png)
+![Email delivery with test emails](assets/screens/email.png)
 
-=== "Dark mode"
+### Dark mode
 
-    ![Dashboard in dark mode](assets/screens/dashboard-dark.png)
+![Dashboard in dark mode](assets/screens/dashboard-dark.png)
 
 ## License
 

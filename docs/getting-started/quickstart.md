@@ -19,9 +19,11 @@ docker pull "$ACRE_IMAGE"
 docker volume create "$ACRE_VOLUME"
 ```
 
-!!! tip "Build from source instead"
-    Without a published image, build one from a checkout: `docker build --pull -t acre:local .` and set
-    `ACRE_IMAGE=acre:local`.
+> [!TIP]
+> **Build from source instead**
+>
+> Without a published image, build one from a checkout: `docker build --pull -t acre:local .` and set
+> `ACRE_IMAGE=acre:local`.
 
 ## 2. Start the container
 
@@ -60,9 +62,11 @@ Acre then switches to a certificate from its own authority for the public addres
 root under *Settings → HTTPS certificate* and install it on your devices, or upload a certificate from your own CA
 there. See [Certificates](../operations/certificates.md#https-certificate).
 
-!!! warning "Setup is open until the first administrator exists"
-    Anyone who can reach the instance before you finish can become its administrator. Keep it on a trusted network
-    until setup is done. Afterwards setup is closed for good. See [First-time setup](first-setup.md).
+> [!WARNING]
+> **Setup is open until the first administrator exists**
+>
+> Anyone who can reach the instance before you finish can become its administrator. Keep it on a trusted network
+> until setup is done. Afterwards setup is closed for good. See [First-time setup](first-setup.md).
 
 ## 4. Connect email and a directory
 

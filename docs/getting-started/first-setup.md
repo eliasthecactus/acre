@@ -16,13 +16,15 @@ certificate, so the browser warns once. Until an administrator exists, every pag
 | **Public HTTPS address** | The address owners use to open review links, for example `https://acre.example.com`, including the port if it is not 443. Acre issues its HTTPS certificate for this host name right after setup. |
 | **Fallback mailbox** | Receives reviews that cannot be routed to an owner, and alert digests. Defaults to the administrator email. |
 
-!!! warning "Setup is open to the first visitor"
-    Acre does not use a setup token. Until the first administrator exists, anyone who can reach the instance can
-    complete setup and become the administrator. Keep the instance reachable only from a trusted network, or do not
-    publish the port to other hosts, until you have finished this step.
-
-    Setup closes for good once the administrator is created. It cannot be reopened from the web; use
-    [Administrator recovery](../operations/admin-recovery.md) to regain access.
+> [!WARNING]
+> **Setup is open to the first visitor**
+>
+> Acre does not use a setup token. Until the first administrator exists, anyone who can reach the instance can
+> complete setup and become the administrator. Keep the instance reachable only from a trusted network, or do not
+> publish the port to other hosts, until you have finished this step.
+>
+> Setup closes for good once the administrator is created. It cannot be reopened from the web; use
+> [Administrator recovery](../operations/admin-recovery.md) to regain access.
 
 ## Two-factor authentication
 

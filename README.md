@@ -9,8 +9,8 @@
 [![.NET 10](https://img.shields.io/badge/.NET-10-512bd4.svg)](https://dotnet.microsoft.com/)
 
 [Documentation](https://eliasthecactus.github.io/acre/) ·
-[Quick start](https://eliasthecactus.github.io/acre/getting-started/quickstart/) ·
-[Security model](https://eliasthecactus.github.io/acre/reference/security/)
+[Quick start](https://eliasthecactus.github.io/acre/getting-started/quickstart) ·
+[Security model](https://eliasthecactus.github.io/acre/reference/security)
 
 ![Acre dashboard](docs/assets/screens/dashboard.png)
 
@@ -41,7 +41,7 @@ audit trail of everything that happened. **It never writes to a directory.**
 - **Your branding.** Name, colour, logo, typeface and corners for the console, review pages and emails.
 - **English and Swiss German**, light and dark mode.
 - **One hardened container.** App, worker and PostgreSQL in one read-only container with a strict Content Security
-  Policy and TOTP-protected administration.
+  Policy and optional TOTP two-factor sign-in for the console.
 
 <table>
   <tr>
@@ -64,32 +64,33 @@ docker volume create acre-data
 ```
 
 Then start the container with the `docker run` command from the
-[quick start](https://eliasthecactus.github.io/acre/getting-started/quickstart/), open `https://<your-host>/`
+[quick start](https://eliasthecactus.github.io/acre/getting-started/quickstart), open `https://<your-host>/`
 and follow the setup: administrator account, a directory source, SMTP and your branding. Under
 *Settings → HTTPS certificate* you download Acre's root for your devices, upload your own certificate or create a
 signing request for your CA.
 
 ## Documentation
 
-The full documentation lives at **<https://eliasthecactus.github.io/acre/>**:
+The full documentation lives at **<https://eliasthecactus.github.io/acre/>**, and inside Acre under *Documentation*, where
+it matches the installed version. The pages are in [docs/](docs/index.md):
 
-- [Installation](https://eliasthecactus.github.io/acre/getting-started/installation/) and
-  [first setup](https://eliasthecactus.github.io/acre/getting-started/first-setup/)
-- [Active Directory](https://eliasthecactus.github.io/acre/guide/active-directory/) and
-  [Microsoft Entra ID](https://eliasthecactus.github.io/acre/guide/entra-id/) setup with least privilege
-- [Abacus](https://eliasthecactus.github.io/acre/guide/abacus/) and
-  [Delinea Secret Server](https://eliasthecactus.github.io/acre/guide/secret-server/) and
-  [d.velop documents](https://eliasthecactus.github.io/acre/guide/dvelop/) as review sources
-- [Running reviews](https://eliasthecactus.github.io/acre/guide/reviews/) and the
-  [reviewer guide](https://eliasthecactus.github.io/acre/reviewers/)
-- [Backup and restore](https://eliasthecactus.github.io/acre/operations/backup-restore/),
-  [upgrades](https://eliasthecactus.github.io/acre/operations/upgrades/) and
-  [troubleshooting](https://eliasthecactus.github.io/acre/reference/troubleshooting/)
+- [Installation](https://eliasthecactus.github.io/acre/getting-started/installation) and
+  [first setup](https://eliasthecactus.github.io/acre/getting-started/first-setup)
+- [Active Directory](https://eliasthecactus.github.io/acre/guide/active-directory) and
+  [Microsoft Entra ID](https://eliasthecactus.github.io/acre/guide/entra-id) setup with least privilege
+- [Abacus](https://eliasthecactus.github.io/acre/guide/abacus) and
+  [Delinea Secret Server](https://eliasthecactus.github.io/acre/guide/secret-server) and
+  [d.velop documents](https://eliasthecactus.github.io/acre/guide/dvelop) as review sources
+- [Running reviews](https://eliasthecactus.github.io/acre/guide/reviews) and the
+  [reviewer guide](https://eliasthecactus.github.io/acre/reviewers)
+- [Backup and restore](https://eliasthecactus.github.io/acre/operations/backup-restore),
+  [upgrades](https://eliasthecactus.github.io/acre/operations/upgrades) and
+  [troubleshooting](https://eliasthecactus.github.io/acre/reference/troubleshooting)
 
 ## Roadmap
 
 Next up is administrator sign-in with Active Directory and Microsoft Entra ID accounts. See the
-[roadmap](https://eliasthecactus.github.io/acre/roadmap/).
+[roadmap](https://eliasthecactus.github.io/acre/roadmap).
 
 ## Development
 
@@ -98,7 +99,7 @@ tools/run-local.sh            # local PostgreSQL + HTTPS on https://localhost:54
 dotnet test tests/Acre.Tests  # unit tests
 ```
 
-See [Development](https://eliasthecactus.github.io/acre/development/) for prerequisites, migrations, the asset
+See [Development](https://eliasthecactus.github.io/acre/development) for prerequisites, migrations, the asset
 build and the project layout.
 
 ## Security

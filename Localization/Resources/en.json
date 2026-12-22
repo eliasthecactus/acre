@@ -1728,5 +1728,18 @@
   "account.two-factor-add": "Add authenticator",
   "account.two-factor-remove": "Remove two-factor sign-in",
   "audit.action.admin.role.change": "Role changed",
-  "audit.action.admin.mfa.remove": "Two-factor removal"
+  "audit.action.admin.mfa.remove": "Two-factor removal",
+  "docs.title": "Documentation",
+  "docs.help": "Help",
+  "docs.search": "Search the documentation",
+  "docs.pages": "All pages",
+  "docs.on-this-page": "On this page",
+  "docs.previous": "Previous",
+  "docs.next": "Next",
+  "docs.results": "Search results",
+  "docs.none": "Nothing found for \"{0}\"",
+  "docs.none-text": "Try fewer or other words.",
+  "docs.missing": "Page not found",
+  "docs.missing-text": "This page does not exist in this version.",
+  "docs.english": "The documentation is available in English."
 }

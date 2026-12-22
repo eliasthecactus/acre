@@ -1728,5 +1728,18 @@
   "account.two-factor-add": "Authenticator hinzufügen",
   "account.two-factor-remove": "Zwei-Faktor-Anmeldung entfernen",
   "audit.action.admin.role.change": "Rolle geändert",
-  "audit.action.admin.mfa.remove": "Entfernung der Zwei-Faktor-Anmeldung"
+  "audit.action.admin.mfa.remove": "Entfernung der Zwei-Faktor-Anmeldung",
+  "docs.title": "Dokumentation",
+  "docs.help": "Hilfe",
+  "docs.search": "Dokumentation durchsuchen",
+  "docs.pages": "Alle Seiten",
+  "docs.on-this-page": "Auf dieser Seite",
+  "docs.previous": "Zurück",
+  "docs.next": "Weiter",
+  "docs.results": "Suchergebnisse",
+  "docs.none": "Nichts gefunden für \"{0}\"",
+  "docs.none-text": "Versuchen Sie es mit weniger oder anderen Wörtern.",
+  "docs.missing": "Seite nicht gefunden",
+  "docs.missing-text": "Diese Seite gibt es in dieser Version nicht.",
+  "docs.english": "Die Dokumentation gibt es nur auf Englisch."
 }

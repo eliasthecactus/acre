@@ -17,7 +17,7 @@ tools/run-local.sh
 ```
 
 The script creates a private PostgreSQL cluster and a data protection key ring under `.dev/` (ignored by Git),
-builds the app, applies the migrations and serves it on <https://localhost:5443>. Open the setup page to create the
+builds the app, applies the migrations and serves it on `https://localhost:5443`. Open the setup page to create the
 first administrator; with `https://localhost:5443` as the public address, Acre then issues its certificate for
 `localhost` from its own root, which you can download under *Settings → HTTPS certificate* and trust locally. Stop it with ++ctrl+c++; PostgreSQL is stopped with it.
 
@@ -83,17 +83,25 @@ Icons are used with the tag helper `<icon name="..."/>`; only icons listed in `b
 | `Reviews/` | Review lifecycle, snapshots and decisions |
 | `Web/` | Branding, icons, time zones, setup guides, UI helpers |
 | `deploy/` | Container entrypoint and PostgreSQL configuration |
-| `docs/` | This documentation (MkDocs Material) |
+| `docs/` | This documentation, also shown inside Acre |
 | `tests/` | xUnit tests |
 | `tools/` | Local run script and asset build |
 
 ## Documentation
 
-The site is built with MkDocs Material and published to GitHub Pages by `.github/workflows/docs.yml` on every push to
-`main` that touches `docs/` or `mkdocs.yml`. To preview locally:
+The Markdown files in `docs/` are used twice: they are built into Acre and shown under **Documentation**, and
+`.github/workflows/docs.yml` publishes them on GitHub Pages with VitePress on every push to `main` that touches `docs/`.
+`docs/nav.json` holds the sections and the page order for both. To preview the site locally (Node.js 20 or later):
 
 ```sh
-python3 -m venv .venv
-.venv/bin/pip install mkdocs-material==9.8.2
-.venv/bin/mkdocs serve
+cd docs
+npm ci
+npm run dev
 ```
+
+Write plain Markdown that both show the same way; the tests check it:
+
+- Every page is listed once in `docs/nav.json` and has one `#` title.
+- No HTML and no front matter. Placeholders such as `<host>` belong in code.
+- Callouts are written as `> [!NOTE]`, `[!TIP]`, `[!WARNING]` or `[!CAUTION]`.
+- Links to other pages are relative and end in `.md`.

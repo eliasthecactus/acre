@@ -35,7 +35,7 @@
 - Reviewers do not have accounts. Each invitation carries a random 256-bit token, stored only as a SHA-256 hash.
 - Links are revoked when a review is reissued, rerouted, superseded or closed, and when a new snapshot version is
   sent.
-- Links to the fallback mailbox only work for an administrator signed in with two factors.
+- Links to the fallback mailbox only work for someone signed in to the console as an administrator or maintainer.
 - A reviewer sees only the review item and snapshot of their own review.
 
 ## Data protection

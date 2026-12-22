@@ -28,11 +28,13 @@ Owners keep opening their links from home or on the road. Only administrators ne
 An empty list allows every network, as before. Rejected requests are logged as a warning with the client address, at
 most once per address every 15 minutes.
 
-!!! warning "Check the address Acre sees first"
-    Without a reverse proxy, Docker usually keeps the browser's IPv4 address. Two setups replace it with an address of
-    Docker itself, such as `172.17.0.1`: connections over **IPv6** to a published port, and **Docker Desktop**. Then
-    every browser looks the same, and the list cannot tell them apart. Check *This request* from two different
-    machines before you rely on the list.
+> [!WARNING]
+> **Check the address Acre sees first**
+>
+> Without a reverse proxy, Docker usually keeps the browser's IPv4 address. Two setups replace it with an address of
+> Docker itself, such as `172.17.0.1`: connections over **IPv6** to a published port, and **Docker Desktop**. Then
+> every browser looks the same, and the list cannot tell them apart. Check *This request* from two different
+> machines before you rely on the list.
 
 ## Behind a reverse proxy
 
@@ -48,10 +50,12 @@ Acre reads `X-Forwarded-For` from the right: it skips trusted proxies and takes 
 Anything a browser puts into the header itself stays further left and is ignored. The same address also drives the
 rate limits of the sign-in and review pages, which otherwise count all users behind the proxy as one.
 
-!!! danger "Trust only your proxies"
-    Every address in *Trusted reverse proxies* can claim any client address. Enter the proxy's own address, not a
-    whole Docker or server network that other containers or a published port share. Give the proxy a fixed address
-    if it runs in Docker (see the compose example below).
+> [!CAUTION]
+> **Trust only your proxies**
+>
+> Every address in *Trusted reverse proxies* can claim any client address. Enter the proxy's own address, not a
+> whole Docker or server network that other containers or a published port share. Give the proxy a fixed address
+> if it runs in Docker (see the compose example below).
 
 ### What the proxy needs
 

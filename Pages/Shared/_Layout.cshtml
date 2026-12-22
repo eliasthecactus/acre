@@ -21,7 +21,9 @@
         ("/Admin/Operations", "activity", "nav.activity", []),
         admin ? ("/Admin/Settings", "settings", "nav.settings", ["/Admin/Certificate", "/Admin/Trust", "/Admin/Access", "/Admin/Administrators", "/Admin/Exports"])
             : ("/Admin/Exports", "table-export", "settings.tab.exports", []),
+        ("/Admin/Docs", "file-text", "docs.title", []),
     ];
+    var help = DocsHelp.Url(page, Context.Request.Query["tab"]);
     bool Active(string target, string[] also) => page == target || also.Contains(page);
 }
 <!doctype html>
@@ -105,10 +107,16 @@
                             <div class="text-secondary mt-1">@RenderSection("Subtitle")</div>
                         }
                     </div>
-                    @if (IsSectionDefined("Actions"))
+                    @if (help is not null || IsSectionDefined("Actions"))
                     {
                         <div class="col-auto ms-auto d-print-none">
-                            <div class="btn-list">@RenderSection("Actions")</div>
+                            <div class="btn-list">
+                                @if (console && help is not null)
+                                {
+                                    <a class="btn btn-ghost-secondary" href="@help"><icon name="info-circle" class="me-1" /> @Ui.T("docs.help")</a>
+                                }
+                                @RenderSection("Actions", required: false)
+                            </div>
                         </div>
                     }
                 </div>

@@ -39,7 +39,7 @@ Acre already connects to these directories, so it reuses the existing directory 
 
 ### Unchanged
 
-- Local administrators stay as break-glass accounts with password and authenticator, and
+- Local administrators stay as break-glass accounts with password and optional authenticator, and
   `--recover-admin` keeps working when a directory is unavailable.
 
 ### Known limits of the first version

@@ -2,19 +2,12 @@
 
 This page explains the terms used throughout Acre and how they fit together.
 
-```mermaid
-flowchart TD
-  D[(AD DS / Entra ID)] -- read-only sync --> S[Directory source]
-  S --> G[Review items and members]
-  G --> F[Platform folders]
-  F -- inherited owner --> O[Owner]
-  G -- explicit owner --> O
-  G -- schedule --> R[Review]
-  R -- snapshot --> R
-  R -- one review mail per owner --> O
-  O -- approve / report issue --> R
-  R --> A[Audit log and alerts]
-```
+1. A **directory source** (Active Directory, Entra ID or an application) is synchronized, read-only.
+2. That gives **review items** and their members. You can sort review items into platform **folders**.
+3. Each review item has an **owner**, its own or inherited from a folder.
+4. A **schedule** starts a **review**, which captures the members in a **snapshot**.
+5. The owner gets one review mail for all due items and **approves** each or **reports an issue**.
+6. Everything is recorded in the **audit log**; problems raise **alerts**.
 
 ## Directory source
 

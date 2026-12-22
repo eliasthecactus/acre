@@ -15,3 +15,5 @@ tests
 .claude
 node_modules
 tools/assets/node_modules
+docs/.vitepress
+docs/node_modules

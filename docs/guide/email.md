@@ -16,12 +16,14 @@ Acre sends review mails (invitations, follow-ups, reminders) and alert digests t
 | **Sender name** | The name mail programs show as the sender, for example `IT Security`. Empty uses the application name from *Branding*. Changing it does not require a new acceptance test. |
 | **Relay username and password** | Optional. Leave both empty for an unauthenticated relay. Stored encrypted; leave empty to keep the stored values. |
 
-!!! warning "Unencrypted SMTP"
-    Review invitations contain personal links: whoever has one can record a decision. Unencrypted, anyone on the network
-    path to the relay can read them. Choose *Unencrypted* only for a relay in a trusted network that cannot offer TLS.
-    It works only without relay credentials, so a password never travels in clear text, and switching to it is recorded
-    in **Activity**. Most relays (Exchange, Postfix) offer STARTTLS on port 25: prefer that, with your CA uploaded
-    under *Trusted CAs*.
+> [!WARNING]
+> **Unencrypted SMTP**
+>
+> Review invitations contain personal links: whoever has one can record a decision. Unencrypted, anyone on the network
+> path to the relay can read them. Choose *Unencrypted* only for a relay in a trusted network that cannot offer TLS.
+> It works only without relay credentials, so a password never travels in clear text, and switching to it is recorded
+> in **Activity**. Most relays (Exchange, Postfix) offer STARTTLS on port 25: prefer that, with your CA uploaded
+> under *Trusted CAs*.
 
 The relay's certificate must be trusted. For an internal CA, upload its root under *Settings → Trusted CAs* (see
 [Certificates and trust](../operations/certificates.md#enterprise-ca-for-ldaps-and-smtp)).
@@ -40,10 +42,12 @@ The **Send a test email** box sends with the **saved** settings:
 
 Choose the recipient and the language. Samples carry `[Sample]` in the subject and use your branding.
 
-!!! info "The acceptance test"
-    A **test message to the fallback mailbox** is the acceptance test: invitations are only sent after one succeeded
-    with the current settings. Changing the SMTP settings or the fallback mailbox requires a new test. Other test
-    emails only report whether the relay accepted them.
+> [!NOTE]
+> **The acceptance test**
+>
+> A **test message to the fallback mailbox** is the acceptance test: invitations are only sent after one succeeded
+> with the current settings. Changing the SMTP settings or the fallback mailbox requires a new test. Other test
+> emails only report whether the relay accepted them.
 
 SMTP acceptance does not prove inbox delivery. Check spam filters, SPF, DKIM and DMARC for the sender domain.
 
