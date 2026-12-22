@@ -3,10 +3,10 @@
 ## Principles
 
 - **Read-only toward directories.** Acre never writes to AD DS or Entra ID. It needs only a plain domain user or four
-  read-only Graph application permissions.
+  read-only Graph application permissions. Sending through Exchange Online uses a separate application, which can be
+  limited to one mailbox.
 - **Fail closed.** Membership that cannot be read is incomplete, not empty. An owner that cannot be verified blocks the
-  review instead of rerouting it. Unencrypted LDAP and SMTP are not supported, and certificate validation cannot be
-  disabled.
+  review instead of rerouting it. Unencrypted LDAP is not supported, and certificate validation cannot be disabled.
 - **Least privilege at runtime.** The app, the migrations and PostgreSQL run as separate unprivileged identities in a
   read-only container. PostgreSQL listens only on a Unix socket.
 
@@ -48,7 +48,7 @@
 
 ## Data protection
 
-- Directory passwords, client secrets, certificate passwords, secrets and refresh tokens of sign-in providers, the passwords of directory reading accounts, SMTP credentials and pending invitation tokens are
+- Directory passwords, client secrets, certificate passwords, secrets and refresh tokens of sign-in providers, the passwords of directory reading accounts, SMTP credentials, the Exchange Online credential and pending invitation tokens are
   encrypted with the ASP.NET Core Data Protection key ring stored in the volume.
 - The private keys of the HTTPS certificate (Acre's root, the server certificate and a pending signing request) are
   stored in the database, encrypted with the same key ring. Acre's root carries a critical name constraint, so it can

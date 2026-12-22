@@ -32,6 +32,15 @@ public sealed class SettingsModel(AcreDb db, AdministrationService administratio
     public ChangePolicy ChangePolicy { get; private set; }
     public TimeOnly?[] ChangeTimes { get; private set; } = [null, null];
     public MailInput Smtp { get; private set; } = null!;
+    public ExchangeForm Exchange { get; private set; } = null!;
+    public bool ExchangeSecretStored { get; private set; }
+    /// <summary>The way of sending in use.</summary>
+    public MailRoute MailRoute { get; private set; }
+    /// <summary>The way of sending whose settings show first: the one just submitted, else the one in use.</summary>
+    public MailRoute ShownRoute { get; private set; }
+    /// <summary>SMTP with a password at Microsoft 365, which Microsoft is switching off.</summary>
+    public bool PasswordRetiring { get; private set; }
+    private MailRoute? submittedRoute;
     public bool RelayCredentialsConfigured { get; private set; }
     public DateTimeOffset? SmtpTestedAt { get; private set; }
     public string? SmtpTestError { get; private set; }
@@ -39,7 +48,7 @@ public sealed class SettingsModel(AcreDb db, AdministrationService administratio
     public MailDesignForm MailDesign { get; private set; } = null!;
     /// <summary>Whether mails can show a logo: a PNG or JPEG mail logo, page logo or icon.</summary>
     public bool MailLogoAvailable { get; private set; }
-    public bool SmtpConfigured { get; private set; }
+    public bool MailConfigured { get; private set; }
     public int MailDailyLimit { get; private set; }
     public bool MailPaused { get; private set; }
     public ViewDataDictionary ScheduleViewData => new(ViewData) { TemplateInfo = { HtmlFieldPrefix = nameof(Schedule) } };
@@ -72,9 +81,19 @@ public sealed class SettingsModel(AcreDb db, AdministrationService administratio
             ? "notice.changes-saved" : "notice.no-changes", ct);
     }
 
-    public Task<IActionResult> OnPostSmtpAsync(MailInput smtp, CancellationToken ct) =>
-        SaveAsync(async () => await smtpSettings.SaveAsync(new SmtpInput(smtp.Host, smtp.Port, smtp.Security, smtp.Sender, smtp.SenderName, smtp.User,
+    public Task<IActionResult> OnPostExchangeAsync(ExchangeForm exchange, CancellationToken ct)
+    {
+        submittedRoute = MailRoute.ExchangeOnline;
+        return SaveAsync(async () => await smtpSettings.SaveExchangeAsync(new ExchangeInput(exchange.TenantId, exchange.ClientId, exchange.CertificatePath,
+            exchange.Secret, exchange.Mailbox), Actor, ct) ? "notice.smtp-saved" : "notice.no-changes", ct);
+    }
+
+    public Task<IActionResult> OnPostSmtpAsync(MailInput smtp, CancellationToken ct)
+    {
+        submittedRoute = MailRoute.Smtp;
+        return SaveAsync(async () => await smtpSettings.SaveAsync(new SmtpInput(smtp.Host, smtp.Port, smtp.Security, smtp.Sender, smtp.SenderName, smtp.User,
             smtp.Password, smtp.ClearCredentials), Actor, ct) ? "notice.smtp-saved" : "notice.no-changes", ct);
+    }
 
     public Task<IActionResult> OnPostMailLimitAsync(int mailDailyLimit, CancellationToken ct) =>
         SaveAsync(async () => { await mailControl.SetLimitAsync(mailDailyLimit, Actor, ct); return "notice.mail-limit"; }, ct);
@@ -167,7 +186,14 @@ public sealed class SettingsModel(AcreDb db, AdministrationService administratio
         SmtpTestedAt = settings.SmtpTestedAt;
         MailDailyLimit = settings.MailDailyLimit;
         MailPaused = settings.MailPaused || HttpContext.RequestServices.GetRequiredService<MailPolicy>().ForcedPause;
-        SmtpConfigured = settings.SmtpHost is not null && settings.SmtpSender is not null;
+        MailConfigured = settings.MailConfigured;
+        MailRoute = settings.MailRoute;
+        ShownRoute = submittedRoute ?? settings.MailRoute;
+        Exchange = new ExchangeForm { TenantId = settings.ExchangeTenantId, ClientId = settings.ExchangeClientId,
+            CertificatePath = settings.ExchangeCertificatePath, Mailbox = settings.ExchangeMailbox };
+        ExchangeSecretStored = settings.ExchangeSecret is not null;
+        PasswordRetiring = settings.MailRoute == MailRoute.Smtp && settings.SmtpUser is not null &&
+            settings.SmtpHost?.EndsWith(".office365.com", StringComparison.OrdinalIgnoreCase) == true;
         MailTest = new MailTestForm { Recipient = settings.FallbackEmail, Language = Ui.Language };
         MailDesign = new MailDesignForm
         {
@@ -212,6 +238,15 @@ public sealed class SettingsModel(AcreDb db, AdministrationService administratio
         public SmtpSettings.SampleKind Kind { get; set; }
         [StringLength(320, ErrorMessage = "val.length"), Display(Name = "field.recipient")] public string? Recipient { get; set; }
         [StringLength(16, ErrorMessage = "val.length")] public string? Language { get; set; }
+    }
+
+    public sealed class ExchangeForm
+    {
+        [Required(ErrorMessage = "val.required"), StringLength(100, ErrorMessage = "val.length"), Display(Name = "field.tenant-id")] public string? TenantId { get; set; }
+        [Required(ErrorMessage = "val.required"), StringLength(100, ErrorMessage = "val.length"), Display(Name = "field.client-id")] public string? ClientId { get; set; }
+        [Required(ErrorMessage = "val.required"), StringLength(320, ErrorMessage = "val.length"), Display(Name = "field.sender")] public string? Mailbox { get; set; }
+        [StringLength(2048, ErrorMessage = "val.length"), Display(Name = "field.certificate-path")] public string? CertificatePath { get; set; }
+        [StringLength(8192, ErrorMessage = "val.length"), Display(Name = "field.secret")] public string? Secret { get; set; }
     }
 
     public sealed class MailInput

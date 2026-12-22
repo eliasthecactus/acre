@@ -66,7 +66,7 @@ docker volume create acre-data
 
 Then start the container with the `docker run` command from the
 [quick start](https://eliasthecactus.github.io/acre/getting-started/quickstart), open `https://<your-host>/`
-and follow the setup: administrator account, a directory source, SMTP and your branding. Under
+and follow the setup: administrator account, a directory source, email delivery and your branding. Under
 *Settings → HTTPS certificate* you download Acre's root for your devices, upload your own certificate or create a
 signing request for your CA.
 
@@ -90,7 +90,7 @@ it matches the installed version. The pages are in [docs/](docs/index.md):
 
 ## Roadmap
 
-Next up is mail through Exchange Online. See the
+Nothing is planned at the moment. Future plans appear in the
 [roadmap](https://eliasthecactus.github.io/acre/roadmap).
 
 ## Development

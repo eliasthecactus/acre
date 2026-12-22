@@ -10,7 +10,10 @@ namespace Acre.Notifications;
 public sealed record SmtpInput(string? Host, int Port, SmtpSecurity Security, string? Sender, string? SenderName, string? User, string? Password,
     bool ClearCredentials);
 
-/// <summary>SMTP transport configuration and its acceptance test to the fallback mailbox.</summary>
+/// <param name="Secret">The client secret, or the password of the certificate file; empty keeps the stored one.</param>
+public sealed record ExchangeInput(string? TenantId, string? ClientId, string? CertificatePath, string? Secret, string? Mailbox);
+
+/// <summary>How mail is sent (SMTP or Exchange Online) and its acceptance test to the fallback mailbox.</summary>
 public sealed class SmtpSettings(AcreDb db, AlertService alerts, AuditLog audit, SecretBox secrets, IMailTransport mail,
     MailTemplates templates, Text text, TimeProvider clock)
 {
@@ -45,7 +48,7 @@ public sealed class SmtpSettings(AcreDb db, AlertService alerts, AuditLog audit,
         var protectedUser = input.ClearCredentials ? null : user is null ? settings.SmtpUser : secrets.Protect(user);
         var protectedPassword = input.ClearCredentials ? null
             : string.IsNullOrEmpty(input.Password) ? settings.SmtpSecret : secrets.Protect(input.Password);
-        var changed = settings.SmtpHost != host || settings.SmtpPort != input.Port || settings.SmtpSecurity != input.Security ||
+        var changed = settings.MailRoute != MailRoute.Smtp || settings.SmtpHost != host || settings.SmtpPort != input.Port || settings.SmtpSecurity != input.Security ||
             settings.SmtpSender != sender || settings.SmtpUser != protectedUser || settings.SmtpSecret != protectedPassword;
         // The display name does not affect delivery, so changing it keeps the acceptance test.
         var renamed = settings.SmtpSenderName != senderName;
@@ -53,6 +56,7 @@ public sealed class SmtpSettings(AcreDb db, AlertService alerts, AuditLog audit,
             settings.SmtpSenderName = senderName;
         if (changed)
         {
+            settings.MailRoute = MailRoute.Smtp;
             settings.SmtpHost = host;
             settings.SmtpPort = input.Port;
             if (input.Security == SmtpSecurity.None && settings.SmtpSecurity != SmtpSecurity.None)
@@ -72,13 +76,47 @@ public sealed class SmtpSettings(AcreDb db, AlertService alerts, AuditLog audit,
         return changed || renamed;
     }
 
-    /// <summary>Sends a test to the fallback mailbox and records whether SMTP accepted it.</summary>
+    /// <summary>Saves Exchange Online as the way of sending. The SMTP settings stay stored. Returns false when nothing changed.</summary>
+    public async Task<bool> SaveExchangeAsync(ExchangeInput input, string actor, CancellationToken ct)
+    {
+        var tenant = Guid.TryParse(Optional(input.TenantId), out var t) && t != Guid.Empty ? t.ToString("D") : throw new UserError("err.source-tenant");
+        var client = Guid.TryParse(Optional(input.ClientId), out var c) && c != Guid.Empty ? c.ToString("D") : throw new UserError("err.source-client");
+        var certificate = Optional(input.CertificatePath);
+        var mailbox = Optional(input.Mailbox);
+        if (certificate is not null && !Path.IsPathFullyQualified(certificate))
+            throw new UserError("err.source-certificate");
+        if (mailbox is null || !Input.IsMailbox(mailbox))
+            throw new UserError("err.exchange-mailbox");
+
+        await using var tx = await db.WriteAsync(ct);
+        var settings = await db.Settings.SingleAsync(ct);
+        // A stored secret belongs to one application, or one certificate file.
+        var other = settings.ExchangeTenantId != tenant || settings.ExchangeClientId != client || settings.ExchangeCertificatePath != certificate;
+        var secret = !string.IsNullOrEmpty(input.Secret) ? secrets.Protect(input.Secret) : other ? null : settings.ExchangeSecret;
+        if (certificate is null && secret is null)
+            throw new UserError("err.exchange-secret");
+        if (settings.MailRoute == MailRoute.ExchangeOnline && !other && settings.ExchangeSecret == secret && settings.ExchangeMailbox == mailbox)
+            return false;
+        settings.MailRoute = MailRoute.ExchangeOnline;
+        settings.ExchangeTenantId = tenant;
+        settings.ExchangeClientId = client;
+        settings.ExchangeCertificatePath = certificate;
+        settings.ExchangeSecret = secret;
+        settings.ExchangeMailbox = mailbox;
+        await InvalidateTestAsync(settings, ct);
+        audit.Record(actor, "exchange.settings.update", "organization");
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return true;
+    }
+
+    /// <summary>Sends a test to the fallback mailbox and records whether the server accepted it.</summary>
     public async Task<TestOutcome> TestAsync(string actor, CancellationToken ct) =>
         (await SendAsync(SampleKind.Test, null, null, actor, ct)).Outcome;
 
     /// <summary>
     /// Sends a test message or a sample of a real template. A test message to the fallback mailbox is the acceptance test that
-    /// invitations wait for; anything else only reports whether SMTP accepted it.
+    /// invitations wait for; anything else only reports whether the server accepted it.
     /// </summary>
     public async Task<(TestOutcome Outcome, Msg? Problem, string Recipient)> SendAsync(SampleKind kind, string? recipient, string? language,
         string actor, CancellationToken ct)
@@ -116,7 +154,7 @@ public sealed class SmtpSettings(AcreDb db, AlertService alerts, AuditLog audit,
         var settings = await db.Settings.SingleAsync(ct);
         if (acceptance)
         {
-            if (Signature(settings) != Signature(candidate))
+            if (!Signature(settings).Equals(Signature(candidate)))
                 return (TestOutcome.Changed, problem, to);
             settings.SmtpTestedAt = problem is null ? clock.GetUtcNow() : null;
             await alerts.SetAsync(AlertService.SmtpTest, problem is null ? null : new Msg("alert.smtp-test", problem), "/Admin/Settings", ct);
@@ -201,6 +239,8 @@ public sealed class SmtpSettings(AcreDb db, AlertService alerts, AuditLog audit,
 
     private static string? Optional(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
-    private static (string, string?, int, SmtpSecurity, string?, string?, string?) Signature(Settings s) =>
-        (s.FallbackEmail, s.SmtpHost, s.SmtpPort, s.SmtpSecurity, s.SmtpSender, s.SmtpUser, s.SmtpSecret);
+    /// <summary>Everything a test result depends on.</summary>
+    private static object Signature(Settings s) => s.MailRoute == MailRoute.ExchangeOnline
+        ? (s.FallbackEmail, s.ExchangeTenantId, s.ExchangeClientId, s.ExchangeCertificatePath, s.ExchangeSecret, s.ExchangeMailbox)
+        : (s.FallbackEmail, s.SmtpHost, s.SmtpPort, s.SmtpSecurity, s.SmtpSender, s.SmtpUser, s.SmtpSecret);
 }

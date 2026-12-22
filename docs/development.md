@@ -77,7 +77,7 @@ Icons are used with the tag helper `<icon name="..."/>`; only icons listed in `b
 | `Directory/` | AD DS (LDAP) and Entra ID (Microsoft Graph) connectors and sync |
 | `Infrastructure/` | Background worker, secret encryption, recovery command |
 | `Localization/` | Text lookup, cultures and resource files |
-| `Notifications/` | SMTP transport, mail templates and outbox |
+| `Notifications/` | Sending through SMTP or Exchange Online, mail templates and outbox |
 | `Organization/` | Review items, owners, schedules |
 | `Pages/` | Razor Pages: console (`Admin/`), review, setup, account |
 | `Reviews/` | Review lifecycle, snapshots and decisions |

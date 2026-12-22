@@ -19,7 +19,7 @@ public interface IMailTransport
     Task SendAsync(Settings settings, string recipient, MailMessageText message, CancellationToken ct);
 }
 
-/// <summary>A failed SMTP attempt. Its message is an encoded <see cref="Msg"/> so stored diagnostics stay localizable.</summary>
+/// <summary>A failed attempt to send. Its message is an encoded <see cref="Msg"/> so stored diagnostics stay localizable.</summary>
 public sealed class MailFailure(Msg message, bool permanent, bool recipientRejected = false) : Exception(message.Encode())
 {
     public bool Permanent { get; } = permanent;
@@ -41,7 +41,7 @@ public sealed class SmtpTransport(SecretBox secrets, TrustStore trust) : IMailTr
         return builder.ToMessageBody();
     }
 
-    private static string Extension(string contentType) => contentType switch
+    internal static string Extension(string contentType) => contentType switch
     {
         "image/png" => ".png",
         "image/jpeg" => ".jpg",

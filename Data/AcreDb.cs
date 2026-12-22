@@ -75,6 +75,11 @@ public sealed class AcreDb(DbContextOptions<AcreDb> options) : IdentityDbContext
         settings.Property(x => x.MailSignatureDe).HasMaxLength(MailDesign.SignatureLength);
         settings.Property(x => x.MailSignatureEn).HasMaxLength(MailDesign.SignatureLength);
         settings.Property(x => x.ChangeMailTimes).HasMaxLength(32).HasDefaultValue(ChangeMail.DefaultTimes);
+        settings.Ignore(x => x.MailConfigured);
+        settings.Property(x => x.ExchangeTenantId).HasMaxLength(36);
+        settings.Property(x => x.ExchangeClientId).HasMaxLength(36);
+        settings.Property(x => x.ExchangeCertificatePath).HasMaxLength(2048);
+        settings.Property(x => x.ExchangeMailbox).HasMaxLength(320);
         settings.Property(x => x.AdminNetworks).HasMaxLength(NetworkList.MaxLength);
         settings.Property(x => x.TrustedProxies).HasMaxLength(NetworkList.MaxLength);
         model.Entity<BrandAsset>().HasKey(x => x.Kind);

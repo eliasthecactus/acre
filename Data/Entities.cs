@@ -18,6 +18,8 @@ public enum ChangePolicy { Record, Mail, Review }
 public enum JobState { Pending, Accepted, Failed, Cancelled }
 public enum CertificateRole { Root, Server, Request }
 /// <summary>How Acre talks to the SMTP relay. <see cref="None"/> is only allowed without relay credentials.</summary>
+/// <summary>How mail leaves Acre.</summary>
+public enum MailRoute { Smtp, ExchangeOnline }
 public enum SmtpSecurity { Implicit, StartTls, None }
 /// <summary>Where the active HTTPS certificate comes from. Files mounted into the container are not stored.</summary>
 public enum CertificateSource { Setup, Managed, Uploaded, Signed }
@@ -31,6 +33,7 @@ public sealed class Settings
     public string ScheduleJson { get; set; } = ScheduleRule.DefaultJson;
     public int SnapshotHours { get; set; } = 24;
     public int RetentionDays { get; set; } = 365;
+    public MailRoute MailRoute { get; set; }
     public string? SmtpHost { get; set; }
     public int SmtpPort { get; set; } = 465;
     public SmtpSecurity SmtpSecurity { get; set; }
@@ -39,6 +42,19 @@ public sealed class Settings
     public string? SmtpSenderName { get; set; }
     public string? SmtpUser { get; set; }
     public string? SmtpSecret { get; set; }
+    /// <summary>The app registration that may send, and the mailbox it sends as.</summary>
+    public string? ExchangeTenantId { get; set; }
+    public string? ExchangeClientId { get; set; }
+    /// <summary>A mounted PKCS#12 file; without one, <see cref="ExchangeSecret"/> is the client secret.</summary>
+    public string? ExchangeCertificatePath { get; set; }
+    /// <summary>Encrypted: the client secret, or the password of the certificate file.</summary>
+    public string? ExchangeSecret { get; set; }
+    public string? ExchangeMailbox { get; set; }
+    /// <summary>Whether the chosen way of sending has everything it needs.</summary>
+    public bool MailConfigured => MailRoute == MailRoute.ExchangeOnline
+        ? ExchangeTenantId is not null && ExchangeClientId is not null && ExchangeMailbox is not null
+        : SmtpHost is not null && SmtpSender is not null;
+    /// <summary>When the chosen way of sending last passed its test, whichever it is.</summary>
     public DateTimeOffset? SmtpTestedAt { get; set; }
     public string BrandName { get; set; } = Brand.DefaultName;
     public string BrandColor { get; set; } = Brand.DefaultColor;

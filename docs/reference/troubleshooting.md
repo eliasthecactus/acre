@@ -51,6 +51,16 @@ in alerts, and in **Activity**. This page explains the common ones.
 | *The SMTP server rejected the relay credentials.* | Wrong username or password, or the relay does not allow this authentication. |
 | *The SMTP server rejected the message (status ...).* | The relay refused the sender or recipient. Check relay permissions and the sender address. |
 
+For Exchange Online ([setup](../guide/exchange-online.md)):
+
+| Message | Cause and fix |
+| --- | --- |
+| *Exchange Online did not allow Acre to send as ...* | The role assignment is missing, its scope does not contain the mailbox, or it is less than two hours old. Check it with `Test-ServicePrincipalAuthorization` ([step 3](../guide/exchange-online.md#step-3-allow-it-to-send-as-this-mailbox)). |
+| *Exchange Online has no usable mailbox ...* | Enter the user principal name, not an alias. The mailbox must be in Exchange Online, not on premises. |
+| *Microsoft Entra rejected the application credentials.* | The client secret or certificate is wrong or expired, or belongs to another application. |
+| *Exchange Online asked Acre to send more slowly.* | Temporary. The mail stays in the queue. |
+| *Exchange Online could not take the message right now.* | Temporary. Acre retries later. |
+
 ## Reviews
 
 | Situation | Explanation |

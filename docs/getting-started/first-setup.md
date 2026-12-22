@@ -59,7 +59,7 @@ See [Certificates and trust](../operations/certificates.md#https-certificate).
 The dashboard tracks the remaining steps:
 
 1. **Two-factor sign-in** (optional): add an authenticator to your account.
-2. **Email delivery**: configure SMTP and send a successful test to the fallback mailbox. See
+2. **Email delivery**: set up SMTP or Exchange Online and send a successful test to the fallback mailbox. See
    [Email delivery](../guide/email.md).
 3. **Directory connection**: add a source, test it and wait for the first complete synchronization. See
    [Directory sources](../guide/directories.md).

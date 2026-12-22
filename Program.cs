@@ -144,7 +144,10 @@ builder.Services.AddSingleton<WorkerSignal>();
 builder.Services.AddScoped<AuditLog>();
 builder.Services.AddScoped<AlertService>();
 builder.Services.AddSingleton<MailTemplates>();
-builder.Services.AddScoped<IMailTransport, SmtpTransport>();
+builder.Services.AddScoped<SmtpTransport>();
+builder.Services.AddSingleton(sp => new ExchangeTransport(sp.GetRequiredService<IHttpClientFactory>(),
+    sp.GetRequiredService<Acre.Directory.EntraConnector>(), sp.GetRequiredService<TimeProvider>()));
+builder.Services.AddScoped<IMailTransport, MailRouter>();
 builder.Services.AddScoped<SmtpSettings>();
 builder.Services.AddScoped<OutboxDelivery>();
 builder.Services.AddSingleton<MailPolicy>();

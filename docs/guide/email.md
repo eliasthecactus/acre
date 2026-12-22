@@ -1,11 +1,20 @@
 # Email delivery
 
-Acre sends review mails (invitations, follow-ups, reminders) and alert digests through an SMTP relay. Configure it in
-*Settings → Email delivery*.
+Acre sends review mails (invitations, follow-ups, reminders) and alert digests through an SMTP server or through
+Exchange Online. Choose one in *Settings → Email delivery*.
 
 ![Email settings](../assets/screens/email.png)
 
-## Transport
+## SMTP or Exchange Online
+
+| | Use it for |
+| --- | --- |
+| **SMTP** | Your own mail server or relay, or another provider. The fields are described below. |
+| **Exchange Online** | A Microsoft 365 mailbox, without a mailbox password. Follow [Exchange Online](exchange-online.md). |
+
+Saving one of them switches to it and requires a new test. The settings of the other one stay stored, encrypted.
+
+## SMTP
 
 | Field | Meaning |
 | --- | --- |
@@ -46,10 +55,10 @@ Choose the recipient and the language. Samples carry `[Sample]` in the subject a
 > **The acceptance test**
 >
 > A **test message to the fallback mailbox** is the acceptance test: invitations are only sent after one succeeded
-> with the current settings. Changing the SMTP settings or the fallback mailbox requires a new test. Other test
-> emails only report whether the relay accepted them.
+> with the current settings. Changing how mail is sent or the fallback mailbox requires a new test. Other test
+> emails only report whether the mail server accepted them.
 
-SMTP acceptance does not prove inbox delivery. Check spam filters, SPF, DKIM and DMARC for the sender domain.
+An accepted mail has not necessarily reached the inbox. Check spam filters, SPF, DKIM and DMARC for the sender domain.
 
 ## Who gets which email
 
@@ -106,7 +115,7 @@ down over a weekend. A definitive rejection of an owner's address reroutes the o
 Failed jobs raise an alert; the dashboard counts them, and **Activity → Mail delivery** lists every job with its
 state, attempts and error.
 
-Errors that waiting does not fix, such as wrong relay credentials or an untrusted certificate, fail at once. Fix the
+Errors that waiting does not fix, such as wrong credentials, a missing permission or an untrusted certificate, fail at once. Fix the
 cause, then choose **Retry failed mail** at the top of **Activity → Mail delivery**: it sends everything again that
 failed in the last seven days, and brings forward mail that waits for its next attempt. Older mail has **Send again** in
 its row. Review mails get a new link. Mails whose reviews are closed meanwhile are cancelled instead.

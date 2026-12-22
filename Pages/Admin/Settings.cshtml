@@ -123,6 +123,10 @@
                     {
                         <div class="alert alert-warning mb-0"><div class="alert-icon"><icon name="alert-triangle" /></div><div>@Ui.T("settings.smtp-untested")</div></div>
                     }
+                    @if (Model.PasswordRetiring)
+                    {
+                        <div class="alert alert-warning mt-3 mb-0"><div class="alert-icon"><icon name="alert-triangle" /></div><div>@Ui.T("settings.mail-password-retiring")</div></div>
+                    }
                     @if (Model.SmtpTestError is { } error)
                     {
                         <div class="alert alert-danger mt-3 mb-0"><div class="alert-icon"><icon name="alert-circle" /></div><div>@Ui.Msg(error)</div></div>
@@ -156,18 +160,80 @@
                             </select>
                         </div>
                         <div class="col-md-2 d-grid">
-                            <button type="submit" class="btn btn-primary" disabled="@(!Model.SmtpConfigured)"><icon name="send" class="me-1" /> @Ui.T("settings.mail-send")</button>
+                            <button type="submit" class="btn btn-primary" disabled="@(!Model.MailConfigured)"><icon name="send" class="me-1" /> @Ui.T("settings.mail-send")</button>
                         </div>
                     </div>
-                    @if (!Model.SmtpConfigured)
+                    @if (!Model.MailConfigured)
                     {
                         <div class="form-hint mt-2">@Ui.T("settings.mail-test-unconfigured")</div>
                     }
                 </form>
-                <form method="post" asp-page-handler="Smtp" class="d-flex flex-column flex-fill">
+                <div class="card-body pb-0">
+                    <h3 class="mb-1" id="mail-route">@Ui.T("settings.smtp-transport")</h3>
+                    <p class="text-secondary mb-3">@Ui.T("settings.mail-route-hint")</p>
+                    <div class="form-selectgroup-boxes row g-2" role="radiogroup" aria-labelledby="mail-route">
+                        @foreach (var (route, icon, hint) in new[] { (Acre.Data.MailRoute.Smtp, "server", "settings.mail-route.smtp-hint"), (Acre.Data.MailRoute.ExchangeOnline, "cloud", "settings.mail-route.exchange-hint") })
+                        {
+                            <div class="col-md-6"><label class="form-selectgroup-item d-block h-100 m-0">
+                                <input type="radio" name="mail-route" value="@route" class="form-selectgroup-input" checked="@(route == Model.ShownRoute)" data-kind-choice />
+                                <span class="form-selectgroup-label d-flex align-items-center gap-3 p-3 h-100">
+                                    <span class="avatar flex-shrink-0"><icon name="@icon" /></span>
+                                    <span class="text-start">
+                                        <span class="d-block fw-semibold text-body">@Ui.Enum(route)
+                                            @if (route == Model.MailRoute && Model.MailConfigured)
+                                            {
+                                                <span class="badge bg-green-lt ms-1">@Ui.T("settings.mail-route-used")</span>
+                                            }
+                                        </span>
+                                        <span class="d-block small text-secondary">@Ui.T(hint)</span>
+                                    </span>
+                                </span>
+                            </label></div>
+                        }
+                    </div>
+                </div>
+                <form method="post" asp-page-handler="Exchange" data-kind="ExchangeOnline">
                     <input type="hidden" name="tab" value="email" />
                     <div class="card-body">
-                        <h3 class="mb-3">@Ui.T("settings.smtp-transport")</h3>
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label class="form-label required" asp-for="Exchange.TenantId">@Ui.T("source.entra.tenant")</label>
+                                <input asp-for="Exchange.TenantId" class="form-control" maxlength="100" required />
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label required" asp-for="Exchange.ClientId">@Ui.T("source.entra.client")</label>
+                                <input asp-for="Exchange.ClientId" class="form-control" maxlength="100" required />
+                                <div class="form-hint">@Ui.T("settings.exchange-client-hint")</div>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label required" asp-for="Exchange.Mailbox">@Ui.T("settings.smtp-sender")</label>
+                                <input asp-for="Exchange.Mailbox" class="form-control" type="email" maxlength="320" placeholder="acre@example.com" required />
+                                <div class="form-hint">@Ui.T("settings.exchange-mailbox-hint")</div>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label" asp-for="Exchange.CertificatePath">@Ui.T("source.entra.certificate")</label>
+                                <input asp-for="Exchange.CertificatePath" class="form-control" maxlength="2048" />
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label" for="Exchange_Secret">@Ui.T("settings.exchange-secret")
+                                    @if (Model.ExchangeSecretStored)
+                                    {
+                                        <span class="badge bg-green-lt ms-1"><icon name="lock" class="icon-sm" /> @Ui.T("source.secret-stored")</span>
+                                    }
+                                </label>
+                                <input id="Exchange_Secret" type="password" name="Exchange.Secret" class="form-control" autocomplete="new-password" maxlength="8192"
+                                       placeholder="@Ui.T(Model.ExchangeSecretStored ? "source.secret-keep" : "source.secret-enter")" />
+                                <div class="form-hint">@Ui.T("settings.exchange-secret-hint")</div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="card-footer bg-transparent text-end">
+                        <button type="submit" class="btn btn-primary">@Ui.T("settings.save-exchange")</button>
+                    </div>
+                </form>
+                <form method="post" asp-page-handler="Smtp" data-kind="Smtp">
+                    <input type="hidden" name="tab" value="email" />
+                    <div class="card-body">
                         @if (Model.Smtp.Security == Acre.Data.SmtpSecurity.None)
                         {
                             <div class="alert alert-warning"><div class="alert-icon"><icon name="alert-triangle" /></div><div>@Ui.T("settings.smtp-plaintext-warning")</div></div>
@@ -223,7 +289,7 @@
                             </div>
                         </div>
                     </div>
-                    <div class="card-footer bg-transparent mt-auto text-end">
+                    <div class="card-footer bg-transparent text-end">
                         <button type="submit" class="btn btn-primary">@Ui.T("settings.save-smtp")</button>
                     </div>
                 </form>

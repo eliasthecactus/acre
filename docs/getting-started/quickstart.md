@@ -7,7 +7,7 @@ which explains every option and the hardening behind it.
 
 - A Linux Docker host (amd64 or arm64) with persistent storage.
 - A DNS name for Acre. Acre creates its HTTPS certificate itself; you can upload your own later.
-- Outbound access to your domain controllers or to Microsoft Graph, and to an SMTP relay.
+- Outbound access to your domain controllers or to Microsoft Graph, and to an SMTP relay or Exchange Online.
 
 ## 1. Pull the image and create a volume
 
@@ -72,7 +72,7 @@ there. See [Certificates](../operations/certificates.md#https-certificate).
 
 The dashboard's *Getting started* list walks you through the rest:
 
-1. **Email delivery:** enter your SMTP relay in *Settings → Email delivery* and send a test message to the fallback
+1. **Email delivery:** enter your SMTP relay or Exchange Online in *Settings → Email delivery* and send a test message to the fallback
    mailbox. See [Email delivery](../guide/email.md).
 2. **Directory:** create a read-only account with the [Active Directory](../guide/active-directory.md) or
    [Entra ID](../guide/entra-id.md) guide, add the source under *Directories* and choose **Save and test**.

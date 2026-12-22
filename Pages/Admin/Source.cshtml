@@ -87,16 +87,16 @@
                     {
                         <div class="col-12">
                             <div class="form-label">@Ui.T("source.kind")</div>
-                            <div class="form-selectgroup form-selectgroup-boxes row g-2">
+                            <div class="form-selectgroup-boxes row g-2">
                                 @foreach (var (kind, tone, hint) in kinds)
                                 {
-                                    <label class="form-selectgroup-item col-md-6 m-0">
+                                    <div class="col-md-6"><label class="form-selectgroup-item d-block h-100 m-0">
                                         <input type="radio" asp-for="Input.Kind" value="@kind" class="form-selectgroup-input" />
                                         <span class="form-selectgroup-label d-flex align-items-center gap-3 p-3 h-100">
                                             <span class="avatar flex-shrink-0 bg-@(tone)-lt"><icon name="@SourceIcons.For(kind)" /></span>
                                             <span class="text-start"><span class="d-block fw-semibold text-body">@Ui.Enum(kind)</span><span class="d-block small text-secondary">@Ui.T(hint)</span></span>
                                         </span>
-                                    </label>
+                                    </label></div>
                                 }
                             </div>
                             <div class="form-hint">@Ui.T("source.kind-hint")</div>

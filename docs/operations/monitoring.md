@@ -40,7 +40,7 @@ The fallback mailbox receives a digest when alerts open or change. Alerts includ
 | Review items without owner | Assign owners to review items or folders. |
 | Owner unusable | Fix the directory account or assign another owner. |
 | Review overdue / issue reported | Follow up with the owner or record a resolution. |
-| SMTP test failed / delivery failing | Check the relay; see **Activity → Mail delivery**. |
+| Test email failed / delivery failing | Check the mail server or Exchange Online; see **Activity → Mail delivery**. |
 | Background task failed | Read the container logs. |
 
 All alerts, including cleared ones, are listed under **Activity → Alerts**.

@@ -932,6 +932,25 @@ namespace Acre.Data.Migrations
                     b.Property<int>("ChangePolicy")
                         .HasColumnType("integer");
 
+                    b.Property<string>("ExchangeCertificatePath")
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)");
+
+                    b.Property<string>("ExchangeClientId")
+                        .HasMaxLength(36)
+                        .HasColumnType("character varying(36)");
+
+                    b.Property<string>("ExchangeMailbox")
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)");
+
+                    b.Property<string>("ExchangeSecret")
+                        .HasColumnType("text");
+
+                    b.Property<string>("ExchangeTenantId")
+                        .HasMaxLength(36)
+                        .HasColumnType("character varying(36)");
+
                     b.Property<string>("FallbackEmail")
                         .IsRequired()
                         .HasColumnType("text");
@@ -961,6 +980,9 @@ namespace Acre.Data.Migrations
 
                     b.Property<DateTimeOffset?>("MailResumedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("MailRoute")
+                        .HasColumnType("integer");
 
                     b.Property<string>("MailSalutation")
                         .IsRequired()

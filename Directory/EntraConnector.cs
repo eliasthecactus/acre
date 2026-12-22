@@ -193,6 +193,13 @@ internal sealed class EntraConnector(IHttpClientFactory clients, SecretBox secre
         return value;
     }
 
+    /// <summary>A new application token for an app registration that is not a directory source, such as the one that sends mail.</summary>
+    internal async Task<(string Token, TimeSpan Lifetime)> AppTokenAsync(DirectorySource application, CancellationToken ct)
+    {
+        using var client = clients.CreateClient(HttpClientName);
+        return await RequestTokenAsync(client, application, ct);
+    }
+
     private async Task<(string Token, TimeSpan Lifetime)> RequestTokenAsync(HttpClient client, DirectorySource source, CancellationToken ct)
     {
         if (!Guid.TryParse(source.TenantId, out var tenant) || tenant == Guid.Empty ||
@@ -210,7 +217,7 @@ internal sealed class EntraConnector(IHttpClientFactory clients, SecretBox secre
         using var response = await SendAsync(client, request, ct);
         if (!response.IsSuccessStatusCode)
             throw new DirectoryFailure(response.StatusCode is HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable
-                ? "graph.auth-throttled" : "graph.auth-failed");
+                ? "graph.auth-throttled" : response.StatusCode >= HttpStatusCode.InternalServerError ? "graph.failed" : "graph.auth-failed");
         using var document = await ReadJsonAsync(response, ct);
         var token = StringProperty(document.RootElement, "access_token");
         if (string.IsNullOrWhiteSpace(token))

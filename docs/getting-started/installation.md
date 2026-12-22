@@ -13,7 +13,7 @@ Acre, its background worker and PostgreSQL 16 run in **one Linux container**. No
 
 - Use a Docker host with reliable storage, DNS and time synchronization.
 - Allow outbound traffic from Acre to your domain controllers (636/3269 or 389/3268), to
-  `login.microsoftonline.com` and `graph.microsoft.com`, to your SMTP relay, and over HTTPS to Abacus, Secret
+  `login.microsoftonline.com` and `graph.microsoft.com`, to your SMTP relay (unless you send through Exchange Online), and over HTTPS to Abacus, Secret
   Server and d.velop if you connect them.
 - Create a DNS name that owners will use to open their review links. Acre issues its HTTPS certificate for it, or
   you upload one later in the console (see [Certificates](../operations/certificates.md)).

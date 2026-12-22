@@ -162,11 +162,11 @@
     });
   }
 
-  // New directory source: show only the settings of the chosen type.
-  var kinds = document.querySelectorAll('input[type=radio][name="Input.Kind"]');
+  // New directory source and mail settings: show only the settings of the chosen type.
+  var kinds = document.querySelectorAll('input[type=radio][name="Input.Kind"], input[type=radio][data-kind-choice]');
   if (kinds.length) {
     var showKind = function () {
-      var chosen = document.querySelector('input[type=radio][name="Input.Kind"]:checked');
+      var chosen = Array.prototype.find.call(kinds, function (radio) { return radio.checked; });
       document.querySelectorAll("[data-kind]").forEach(function (fieldset) {
         fieldset.hidden = !!chosen && fieldset.getAttribute("data-kind") !== chosen.value;
         // Types share field names (client ID, account), so only the chosen type's fields may be sent.
