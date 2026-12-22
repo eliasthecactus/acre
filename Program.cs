@@ -17,7 +17,6 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 
-const string admin = "Admin";
 var migrate = args is ["--migrate"];
 var recoverAdmin = args is ["--recover-admin"];
 var resetCertificate = args is ["--reset-certificate"];
@@ -51,7 +50,7 @@ builder.Services.AddIdentity<IdentityUser, IdentityRole>(options =>
     options.User.RequireUniqueEmail = true;
     options.Lockout.MaxFailedAccessAttempts = 10;
     options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
-}).AddEntityFrameworkStores<AcreDb>().AddDefaultTokenProviders().AddErrorDescriber<LocalizedIdentityErrors>();
+}).AddEntityFrameworkStores<AcreDb>().AddDefaultTokenProviders().AddErrorDescriber<LocalizedIdentityErrors>().AddClaimsPrincipalFactory<ConsoleClaims>();
 builder.Services.ConfigureApplicationCookie(options =>
 {
     options.Cookie.Name = "__Host-acre-admin";
@@ -61,7 +60,7 @@ builder.Services.ConfigureApplicationCookie(options =>
     // Lax is required on a fallback link arriving from an email client.
     options.Cookie.SameSite = SameSiteMode.Lax;
     options.LoginPath = "/Account/Login";
-    options.AccessDeniedPath = "/Account/Enroll";
+    options.AccessDeniedPath = "/Account/Denied";
     options.SlidingExpiration = false;
     options.ExpireTimeSpan = TimeSpan.FromHours(8);
 });
@@ -82,14 +81,18 @@ builder.Services.Configure<SecurityStampValidatorOptions>(x =>
 });
 builder.Services.AddAntiforgery(x => x.Cookie.SecurePolicy = CookieSecurePolicy.Always);
 builder.Services.AddAuthorizationBuilder()
-    .AddPolicy("AdminAccount", policy => policy.RequireRole(admin))
-    .AddPolicy(admin, policy => policy.RequireRole(admin).RequireClaim("amr", "mfa"));
+    .AddPolicy(ConsoleAccess.Policy, policy => policy.RequireAuthenticatedUser().RequireAssertion(context => context.User.MayEnter()));
 builder.Services.AddAcreLocalization();
 // German text renders as UTF-8 characters rather than numeric entities; markup characters are still encoded.
 builder.Services.Configure<Microsoft.Extensions.WebEncoders.WebEncoderOptions>(options =>
     options.TextEncoderSettings = new TextEncoderSettings(UnicodeRanges.BasicLatin, UnicodeRanges.Latin1Supplement,
         UnicodeRanges.GeneralPunctuation));
-builder.Services.AddRazorPages(options => options.Conventions.AuthorizeFolder("/Admin", admin))
+builder.Services.AddRazorPages(options =>
+    {
+        options.Conventions.AuthorizeFolder("/Admin", ConsoleAccess.Policy);
+        // Which role: each page and action says so itself.
+        options.Conventions.AddFolderApplicationModelConvention("/Admin", page => page.Filters.Add(new ConsoleAccessFilter()));
+    })
     // Required fields carry an explicit, localized [Required]. Without this, every non-nullable string (such as an optional
     // ?tab= query value) would be required too, with an untranslated message.
     .AddMvcOptions(options => options.SuppressImplicitRequiredAttributeForNonNullableReferenceTypes = true)
@@ -148,6 +151,7 @@ builder.Services.AddScoped<OwnershipMonitor>();
 builder.Services.AddScoped<OrganizationService>();
 builder.Services.AddScoped<AdministrationService>();
 builder.Services.AddScoped<AdministratorService>();
+builder.Services.AddSingleton<EnrollmentTicket>();
 builder.Services.AddScoped<Branding>();
 builder.Services.AddScoped<ReviewService>();
 builder.Services.AddSingleton<Acre.Pages.Review.ReviewSession>();
@@ -160,7 +164,7 @@ if (recoverAdmin)
     await using (app)
     {
         await using var scope = app.Services.CreateAsyncScope();
-        Environment.ExitCode = await AdminRecovery.RunAsync(scope.ServiceProvider, admin);
+        Environment.ExitCode = await AdminRecovery.RunAsync(scope.ServiceProvider);
     }
     return;
 }
@@ -203,7 +207,7 @@ app.UseAuthorization();
 app.MapStaticAssets();
 app.MapRazorPages();
 app.MapBranding();
-app.MapAdminApi(admin);
+app.MapAdminApi(ConsoleAccess.Policy);
 app.MapGet("/health/ready", async (AcreDb db, WorkerPulse pulse, CancellationToken ct) =>
     pulse.IsReady && await db.Database.CanConnectAsync(ct) ? Results.Text("ready\n") : Results.StatusCode(503));
 await app.RunAsync();

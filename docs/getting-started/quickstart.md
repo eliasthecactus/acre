@@ -54,7 +54,7 @@ warns once; continue to the site. The first visitor sees the setup page:
 1. Name the application, choose the organization language and time zone.
 2. Create the administrator account (password with at least 14 characters).
 3. Confirm the public HTTPS address and the fallback mailbox.
-4. Enroll an authenticator app and store the recovery codes.
+4. Optionally add an authenticator app and store the recovery codes.
 
 Acre then switches to a certificate from its own authority for the public address, without a restart. Download its
 root under *Settings → HTTPS certificate* and install it on your devices, or upload a certificate from your own CA

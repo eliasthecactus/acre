@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using Acre.Administration;
 using Acre.Audit;
 using Acre.Certificates;
 using Acre.Data;
@@ -14,7 +15,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Acre.Pages;
 
 public sealed class SetupModel(AcreDb db, RoleManager<IdentityRole> roles, UserManager<IdentityUser> users,
-    SignInManager<IdentityUser> signIn, AuditLog audit, SiteDefaults defaults, Ui ui, TimeProvider time, CertificateService certificates) : PageModel
+    SignInManager<IdentityUser> signIn, AuditLog audit, SiteDefaults defaults, Ui ui, TimeProvider time, CertificateService certificates, EnrollmentTicket tickets) : PageModel
 {
     [BindProperty, Required(ErrorMessage = "val.required"), StringLength(80, ErrorMessage = "val.length"), Display(Name = "field.brand-name")] public string Name { get; set; } = Brand.DefaultName;
     [BindProperty, Required(ErrorMessage = "val.required"), StringLength(254, ErrorMessage = "val.length"), Display(Name = "field.email")] public string Email { get; set; } = "";
@@ -62,8 +63,8 @@ public sealed class SetupModel(AcreDb db, RoleManager<IdentityRole> roles, UserM
             return RedirectToPage("/Account/Login");
         var user = new IdentityUser { UserName = Email, Email = Email };
         if (!Accept(await users.CreateAsync(user, Password)) ||
-            !Accept(await roles.CreateAsync(new IdentityRole("Admin"))) ||
-            !Accept(await users.AddToRoleAsync(user, "Admin")))
+            !Accept(await roles.CreateAsync(new IdentityRole(nameof(ConsoleRole.Admin)))) ||
+            !Accept(await users.AddToRoleAsync(user, nameof(ConsoleRole.Admin))))
             return Page();
         db.Settings.Add(new Settings
         {
@@ -71,13 +72,14 @@ public sealed class SetupModel(AcreDb db, RoleManager<IdentityRole> roles, UserM
             BrandName = name
         });
         audit.Record(user.Id, "setup.complete", "acre");
+        audit.Record(user.Id, AdministratorService.SignIn, Email, clientIp: NetworkList.Text(HttpContext.Connection.RemoteIpAddress));
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         defaults.Invalidate();
         // The public address is known now: replace the setup certificate with one from Acre's own authority.
         await certificates.MaintainAsync(ct);
         await signIn.SignInAsync(user, isPersistent: false);
-        return RedirectToPage("/Account/Enroll");
+        return RedirectToPage("/Account/Enroll", new { ticket = tickets.Issue(user.Id) });
     }
 
     private bool Accept(IdentityResult result)

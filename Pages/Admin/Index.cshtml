@@ -5,7 +5,7 @@
     var directoryReady = Model.Sources.Any(s => s.Enabled && s.Tested is not null && s.LastSuccess is not null);
     (bool Done, string Icon, string Title, string Text, string Page, string? Tab, bool Optional)[] steps =
     [
-        (true, "shield-check", "dashboard.step.admin", "dashboard.step.admin-text", "/Admin/Index", null, false),
+        (User.HasTwoFactor(), "shield-check", "dashboard.step.two-factor", "dashboard.step.two-factor-text", "/Admin/Account", null, true),
         (Model.SmtpReady, "mail", "dashboard.step.smtp", "dashboard.step.smtp-text", "/Admin/Settings", "email", false),
         (directoryReady, "plug-connected", "dashboard.step.directory", "dashboard.step.directory-text", "/Admin/Integrations", null, false),
         (Ui.Brand.IsCustomized, "palette", "dashboard.step.branding", "dashboard.step.branding-text", "/Admin/Settings", "branding", true),
@@ -25,7 +25,7 @@
 @section Actions {
     <a class="btn btn-primary" asp-page="Reviews"><icon name="clipboard-check" class="me-1" /> @Ui.T("dashboard.go-reviews")</a>
 }
-@if (!Model.SmtpReady || !directoryReady)
+@if (User.IsAdmin() && (!Model.SmtpReady || !directoryReady))
 {
     <div class="card mb-4">
         <div class="card-header">
@@ -115,7 +115,10 @@
             {
                 <div class="card-body">
                     <partial name="_Empty" model='("plug-connected", Ui.T("integrations.none"), (string?)null)' />
-                    <div class="text-center"><a class="btn btn-primary" asp-page="Source"><icon name="plus" class="me-1" /> @Ui.T("integrations.add")</a></div>
+                    @if (User.IsAdmin())
+                    {
+                        <div class="text-center"><a class="btn btn-primary" asp-page="Source"><icon name="plus" class="me-1" /> @Ui.T("integrations.add")</a></div>
+                    }
                 </div>
             }
             else
@@ -123,7 +126,7 @@
                 <div class="list-group list-group-flush">
                     @foreach (var source in Model.Sources)
                     {
-                        <a class="list-group-item list-group-item-action" asp-page="Source" asp-route-id="@source.Id">
+                        <a class="list-group-item list-group-item-action" href="@(User.IsAdmin() ? Url.Page("Source", new { id = source.Id }) : Url.Page("Integrations"))">
                             <div class="d-flex align-items-center gap-3">
                                 <span class="avatar avatar-sm bg-secondary-lt"><icon name="@SourceIcons.For(source.Kind)" /></span>
                                 <div class="flex-fill text-truncate">

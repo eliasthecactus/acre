@@ -1,3 +1,4 @@
+using Acre.Administration;
 using Acre.Data;
 using Acre.Directory;
 using Acre.Infrastructure;
@@ -6,12 +7,14 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Acre.Pages.Admin;
 
+[Requires(ConsoleRole.Maintainer)]
 public sealed class IntegrationsModel(AcreDb db, DirectoryService directory, TimeProvider time) : AdminPage
 {
     public IntegrationSummary[] Sources { get; private set; } = [];
 
     public async Task OnGetAsync(CancellationToken ct) => Sources = await IntegrationSummary.Query(db, time.GetUtcNow()).ToArrayAsync(ct);
 
+    [Requires(ConsoleRole.Admin)]
     public async Task<IActionResult> OnPostTestAsync(long id, CancellationToken ct)
     {
         await TestSourceAsync(directory, db, id, ct);

@@ -9,10 +9,10 @@ Acre already connects to these directories, so it reuses the existing directory 
 
 ### Configuration
 
-- Configured in the existing **Settings → Administrators**, not on the integration pages. There you choose an existing directory
+- Configured in the existing **Settings → Users**, not on the integration pages. There you choose an existing directory
   source and enable it for administrator sign-in.
 - For each enabled source you grant access to specific **users and groups**, picked from the synchronized inventory.
-  Everyone granted becomes an administrator.
+  Each granted group gives the administrator or the maintainer role; the higher one wins.
 - The tab also lists directory administrators with their source, and lets you end their sessions or block an account.
 
 ### Sign-in
@@ -44,7 +44,6 @@ Acre already connects to these directories, so it reuses the existing directory 
 
 ### Known limits of the first version
 
-- One role only: every granted person is a full administrator.
 - In AD, grants through the primary group (such as Domain Users) and memberships from other domains are not
   evaluated.
 - No Kerberos single sign-on.

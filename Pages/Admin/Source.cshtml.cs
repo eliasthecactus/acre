@@ -1,3 +1,4 @@
+using Acre.Administration;
 using System.ComponentModel.DataAnnotations;
 using Acre.Data;
 using Acre.Directory;
@@ -7,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Acre.Pages.Admin;
 
+[Requires(ConsoleRole.Admin)]
 public sealed class SourceModel(AcreDb db, DirectoryService directory) : AdminPage
 {
     public DirectorySource? Source { get; private set; }

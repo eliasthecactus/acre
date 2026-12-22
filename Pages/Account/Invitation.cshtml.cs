@@ -8,8 +8,8 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace Acre.Pages.Account;
 
-/// <summary>An invited or reset administrator chooses a password with a one-time link, then enrolls an authenticator.</summary>
-public sealed class InvitationModel(AdministratorService administrators, SignInManager<IdentityUser> signIn, Ui ui) : PageModel
+/// <summary>An invited or reset person chooses a password with a one-time link, then may add an authenticator.</summary>
+public sealed class InvitationModel(AdministratorService administrators, SignInManager<IdentityUser> signIn, EnrollmentTicket tickets, Ui ui) : PageModel
 {
     [BindProperty(SupportsGet = true)] public string? Id { get; set; }
     [BindProperty(SupportsGet = true)] public string? Token { get; set; }
@@ -45,6 +45,6 @@ public sealed class InvitationModel(AdministratorService administrators, SignInM
             return Page();
         }
         await signIn.SignInAsync(user, isPersistent: false);
-        return RedirectToPage("./Enroll");
+        return RedirectToPage("./Enroll", new { ticket = tickets.Issue(user.Id) });
     }
 }

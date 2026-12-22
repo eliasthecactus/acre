@@ -85,7 +85,7 @@ Check that the final file exists and trial-restore it. A `.part` file is not a b
    reach directories. The health check still works over loopback.
 6. **Production restore:** remove the old stopped container with `docker rm acre` (keep its volume) and run the
    original `docker run` command with the restored volume.
-7. Confirm health, administrator sign-in with two factors, directory connection tests and SMTP.
+7. Confirm health, administrator sign-in, directory connection tests and SMTP.
 
 Reconcile reviews and outbox jobs whose state reverted since the backup before relying on the delivery history.
 

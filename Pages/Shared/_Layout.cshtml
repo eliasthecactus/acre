@@ -2,7 +2,8 @@
 @{
     var brand = Ui.Brand;
     var page = ViewContext.RouteData.Values["page"] as string ?? "";
-    var admin = User.IsInRole("Admin") && User.HasClaim("amr", "mfa");
+    var console = User.MayEnter();
+    var admin = User.IsAdmin();
     var account = User.Identity?.Name ?? "";
     var notice = (ViewContext.ViewData.Model as AdminPage)?.Notice;
     var noticeFailed = (ViewContext.ViewData.Model as AdminPage)?.NoticeFailed == true;
@@ -18,7 +19,8 @@
     [
         ("/Admin/Integrations", "plug-connected", "nav.integrations", ["/Admin/Source"]),
         ("/Admin/Operations", "activity", "nav.activity", []),
-        ("/Admin/Settings", "settings", "nav.settings", ["/Admin/Certificate", "/Admin/Trust", "/Admin/Access", "/Admin/Administrators", "/Admin/Exports"]),
+        admin ? ("/Admin/Settings", "settings", "nav.settings", ["/Admin/Certificate", "/Admin/Trust", "/Admin/Access", "/Admin/Administrators", "/Admin/Exports"])
+            : ("/Admin/Exports", "table-export", "settings.tab.exports", []),
     ];
     bool Active(string target, string[] also) => page == target || also.Contains(page);
 }
@@ -38,7 +40,7 @@
             </button>
             <a class="navbar-brand app-brand" asp-page="/Index"><partial name="_BrandMark" /></a>
             <div class="collapse navbar-collapse" id="sidebar-menu">
-                @if (admin)
+                @if (console)
                 {
                     <ul class="navbar-nav pt-lg-3">
                         @foreach (var item in main)
@@ -68,14 +70,14 @@
                             <span class="avatar avatar-sm bg-primary-lt">@(account.Length > 0 ? char.ToUpperInvariant(account[0]) : '?')</span>
                             <span class="ms-2 text-truncate">
                                 <span class="d-block text-body text-truncate small fw-medium">@account</span>
-                                <span class="d-block text-secondary small">@Ui.T("nav.administrator")</span>
+                                <span class="d-block text-secondary small">@(User.Role() is { } role ? Ui.Enum(role) : null)</span>
                             </span>
                             <icon name="chevron-down" class="ms-auto" />
                         </button>
                         <div class="dropdown-menu w-100">
                             <partial name="_Preferences" />
                             <div class="dropdown-divider"></div>
-                            @if (admin)
+                            @if (console)
                             {
                                 <a class="dropdown-item" asp-page="/Admin/Account"><icon name="user" class="dropdown-item-icon" /> @Ui.T("account.title")</a>
                             }

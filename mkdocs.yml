@@ -91,7 +91,7 @@ nav:
       - Monitoring: operations/monitoring.md
       - Backup and restore: operations/backup-restore.md
       - Upgrades and releases: operations/upgrades.md
-      - Administrators: operations/administrators.md
+      - Users and roles: operations/administrators.md
       - Administrator recovery: operations/admin-recovery.md
   - Reference:
       - Security model: reference/security.md

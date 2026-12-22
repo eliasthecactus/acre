@@ -29,34 +29,70 @@
         </form>
     </div>
     <div class="col-12 col-lg-6">
-        <div class="card">
+        <div class="card mb-3">
             <div class="card-body">
-                <h2 class="card-title mb-1"><icon name="shield-lock" class="me-1 text-secondary" /> @Ui.T("account.codes")</h2>
-                @if (Model.RecoveryCodes is { } codes)
+                <h2 class="card-title mb-1">
+                    <icon name="shield-lock" class="me-1 text-secondary" /> @Ui.T("account.two-factor")
+                    <span class="badge @(Model.TwoFactor ? "bg-green-lt" : "bg-yellow-lt") ms-1">@Ui.T(Model.TwoFactor ? "account.two-factor-on" : "account.two-factor-off")</span>
+                </h2>
+                <p class="text-secondary">@Ui.T(Model.TwoFactor ? "account.two-factor-remove-hint" : "account.two-factor-hint")</p>
+                @if (Model.TwoFactor)
                 {
-                    <p class="text-secondary">@Ui.T("enroll.codes-body")</p>
-                    <ul class="recovery-codes p-0 mb-3" id="recovery-codes">
-                        @foreach (var code in codes)
-                        {
-                            <li>@code</li>
-                        }
-                    </ul>
-                    <button type="button" class="btn" data-copy="recovery-codes" data-copied="@Ui.T("common.copied")">
-                        <icon name="copy" class="me-1" /> <span data-copy-label>@Ui.T("enroll.copy-codes")</span>
-                    </button>
+                    <form method="post" asp-page-handler="RemoveFactor">
+                        <div class="mb-3">
+                            <label class="form-label required" for="remove-password">@Ui.T("field.password-current")</label>
+                            <input id="remove-password" name="CurrentPassword" class="form-control" type="password" autocomplete="current-password" maxlength="128" required />
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label required" for="remove-code">@Ui.T("verify.code")</label>
+                            <input id="remove-code" name="Code" class="form-control" autocomplete="one-time-code" maxlength="32" required />
+                        </div>
+                        <button type="submit" class="btn btn-outline-danger"><icon name="trash" class="me-1" /> @Ui.T("account.two-factor-remove")</button>
+                    </form>
                 }
                 else
                 {
-                    <p class="text-secondary">@Ui.T("account.codes-hint", Model.CodesLeft)</p>
-                    <form method="post" asp-page-handler="Codes">
+                    <form method="post" asp-page-handler="Enroll">
                         <div class="mb-3">
-                            <label class="form-label required" for="codes-password">@Ui.T("field.password-current")</label>
-                            <input id="codes-password" name="CurrentPassword" class="form-control" type="password" autocomplete="current-password" maxlength="128" required />
+                            <label class="form-label required" for="enroll-password">@Ui.T("field.password-current")</label>
+                            <input id="enroll-password" name="CurrentPassword" class="form-control" type="password" autocomplete="current-password" maxlength="128" required />
                         </div>
-                        <button type="submit" class="btn btn-primary"><icon name="refresh" class="me-1" /> @Ui.T("account.codes-submit")</button>
+                        <button type="submit" class="btn btn-primary"><icon name="plus" class="me-1" /> @Ui.T("account.two-factor-add")</button>
                     </form>
                 }
             </div>
         </div>
+        @if (Model.TwoFactor)
+        {
+            <div class="card">
+                    <div class="card-body">
+                        <h2 class="card-title mb-1"><icon name="list-check" class="me-1 text-secondary" /> @Ui.T("account.codes")</h2>
+                        @if (Model.RecoveryCodes is { } codes)
+                        {
+                            <p class="text-secondary">@Ui.T("enroll.codes-body")</p>
+                            <ul class="recovery-codes p-0 mb-3" id="recovery-codes">
+                                @foreach (var code in codes)
+                                {
+                                    <li>@code</li>
+                                }
+                            </ul>
+                            <button type="button" class="btn" data-copy="recovery-codes" data-copied="@Ui.T("common.copied")">
+                                <icon name="copy" class="me-1" /> <span data-copy-label>@Ui.T("enroll.copy-codes")</span>
+                            </button>
+                        }
+                        else
+                        {
+                            <p class="text-secondary">@Ui.T("account.codes-hint", Model.CodesLeft)</p>
+                            <form method="post" asp-page-handler="Codes">
+                                <div class="mb-3">
+                                    <label class="form-label required" for="codes-password">@Ui.T("field.password-current")</label>
+                                    <input id="codes-password" name="CurrentPassword" class="form-control" type="password" autocomplete="current-password" maxlength="128" required />
+                                </div>
+                                <button type="submit" class="btn btn-primary"><icon name="refresh" class="me-1" /> @Ui.T("account.codes-submit")</button>
+                            </form>
+                        }
+                    </div>
+                </div>
+        }
     </div>
 </div>

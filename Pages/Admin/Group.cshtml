@@ -13,7 +13,15 @@
 @section Pretitle { <a asp-page="Groups"><icon name="arrow-left" class="icon-sm" /> @Ui.T("groups.title")</a> }
 @section Subtitle {
     <icon name="@SourceIcons.For(source.Kind)" class="icon-sm" />
-    <a asp-page="Source" asp-route-id="@source.Id">@source.Name</a> · @Ui.Enum(source.Kind)
+    @if (User.IsAdmin())
+    {
+        <a asp-page="Source" asp-route-id="@source.Id">@source.Name</a>
+    }
+    else
+    {
+        @source.Name
+    }
+    <span>· @Ui.Enum(source.Kind)</span>
     @if (group.Facet is { } facet)
     {
         <span class="badge bg-secondary-lt ms-1">@Ui.T($"facet.{facet}")</span>
@@ -277,7 +285,10 @@
                     <input asp-for="Schedule.PauseReason" class="form-control" maxlength="1000" />
                 </div>
                 <div class="card-footer d-flex align-items-center">
-                    <a asp-page="Settings" asp-route-tab="schedule" class="text-secondary">@Ui.T("group.schedule.edit-global")</a>
+                    @if (User.IsAdmin())
+                    {
+                        <a asp-page="Settings" asp-route-tab="schedule" class="text-secondary">@Ui.T("group.schedule.edit-global")</a>
+                    }
                     <button type="submit" class="btn btn-primary ms-auto">@Ui.T("group.schedule.save")</button>
                 </div>
             </form>

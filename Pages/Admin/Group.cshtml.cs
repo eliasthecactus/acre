@@ -1,3 +1,4 @@
+using Acre.Administration;
 using Acre.Data;
 using Acre.Directory;
 using Acre.Infrastructure;
@@ -8,6 +9,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Acre.Pages.Admin;
 
+[Requires(ConsoleRole.Maintainer)]
 public sealed class GroupModel(AcreDb db, OrganizationService organization, ReviewService reviews) : AdminPage
 {
     [BindProperty(SupportsGet = true)] public string? OwnerQuery { get; set; }

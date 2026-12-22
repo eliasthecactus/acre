@@ -1,0 +1,21 @@
+@page
+@model Acre.Pages.Account.DeniedModel
+@{
+    ViewData["Title"] = Ui.T("denied.title");
+}
+<div class="card card-md">
+    <div class="card-body text-center">
+        <span class="avatar avatar-lg bg-primary-lt mb-3"><icon name="lock" /></span>
+        <h1 class="h2 mb-1">@Ui.T("denied.title")</h1>
+        <p class="text-secondary mb-4">@Ui.T(User.MayEnter() ? "denied.role" : "denied.none")</p>
+        <div class="d-flex justify-content-center gap-2">
+            @if (User.MayEnter())
+            {
+                <a class="btn btn-primary" asp-page="/Admin/Index">@Ui.T("denied.back")</a>
+            }
+            <form method="post" asp-page="/Account/Logout" class="m-0">
+                <button type="submit" class="btn">@Ui.T("nav.sign-out")</button>
+            </form>
+        </div>
+    </div>
+</div>

@@ -1,3 +1,4 @@
+using Acre.Administration;
 using Acre.Data;
 using Acre.Infrastructure;
 using Acre.Organization;
@@ -7,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Acre.Pages.Admin;
 
 /// <summary>What one owner is responsible for, and handing all of it over to someone else.</summary>
+[Requires(ConsoleRole.Maintainer)]
 public sealed class OwnerModel(AcreDb db, OrganizationService organization) : AdminPage
 {
     [BindProperty(SupportsGet = true)] public int P { get; set; } = 1;

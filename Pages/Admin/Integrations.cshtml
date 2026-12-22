@@ -5,16 +5,25 @@
 }
 @section Subtitle { @Ui.T("integrations.intro") }
 @section Actions {
-    <a class="btn" href="#setup-guide"><icon name="list-check" class="me-1" /> @Ui.T("guide.title")</a>
+    @if (User.IsAdmin())
+    {
+        <a class="btn" href="#setup-guide"><icon name="list-check" class="me-1" /> @Ui.T("guide.title")</a>
+    }
     <a class="btn" asp-page="Operations" asp-route-tab="sync"><icon name="history" class="me-1" /> @Ui.T("integrations.runs")</a>
-    <a class="btn btn-primary" asp-page="Source"><icon name="plus" class="me-1" /> @Ui.T("integrations.add")</a>
+    @if (User.IsAdmin())
+    {
+        <a class="btn btn-primary" asp-page="Source"><icon name="plus" class="me-1" /> @Ui.T("integrations.add")</a>
+    }
 }
 @if (Model.Sources.Length == 0)
 {
     <div class="card mb-4">
         <div class="card-body">
             <partial name="_Empty" model='("plug-connected", Ui.T("integrations.none"), Ui.T("integrations.none-text"))' />
-            <div class="text-center"><a class="btn btn-primary" asp-page="Source"><icon name="plus" class="me-1" /> @Ui.T("integrations.add")</a></div>
+            @if (User.IsAdmin())
+            {
+                <div class="text-center"><a class="btn btn-primary" asp-page="Source"><icon name="plus" class="me-1" /> @Ui.T("integrations.add")</a></div>
+            }
         </div>
     </div>
 }
@@ -29,7 +38,14 @@ else
                         <div class="d-flex align-items-center gap-3 mb-3">
                             <span class="avatar bg-primary-lt"><icon name="@SourceIcons.For(source.Kind)" /></span>
                             <div class="flex-fill text-truncate">
-                                <a class="fw-semibold text-body text-truncate d-block" asp-page="Source" asp-route-id="@source.Id">@source.Name</a>
+                                @if (User.IsAdmin())
+                                {
+                                    <a class="fw-semibold text-body text-truncate d-block" asp-page="Source" asp-route-id="@source.Id">@source.Name</a>
+                                }
+                                else
+                                {
+                                    <span class="fw-semibold text-body text-truncate d-block">@source.Name</span>
+                                }
                                 <div class="text-secondary small">@Ui.Enum(source.Kind)</div>
                             </div>
                             <span class="@Tone.Badge(Tone.OfSource(source.Status)) text-wrap text-end lh-base">@Ui.T(source.Status)</span>
@@ -54,53 +70,62 @@ else
                         }
                     </div>
                     <div class="card-footer d-flex flex-wrap align-items-center gap-2">
-                        <form method="post" asp-page-handler="Test" asp-route-id="@source.Id" class="m-0">
-                            <button type="submit" class="btn btn-sm"><icon name="plug-connected" class="me-1" /> @Ui.T("source.test")</button>
-                        </form>
+                        @if (User.IsAdmin())
+                        {
+                            <form method="post" asp-page-handler="Test" asp-route-id="@source.Id" class="m-0">
+                                <button type="submit" class="btn btn-sm"><icon name="plug-connected" class="me-1" /> @Ui.T("source.test")</button>
+                            </form>
+                        }
                         @if (source.Enabled && source.Tested is not null)
                         {
                             <form method="post" asp-page-handler="Sync" asp-route-id="@source.Id" class="m-0">
                                 <button type="submit" class="btn btn-sm"><icon name="refresh" class="me-1" /> @Ui.T("source.sync")</button>
                             </form>
                         }
-                        <a class="btn btn-sm btn-ghost-secondary ms-auto" asp-page="Source" asp-route-id="@source.Id"><icon name="settings" class="me-1" /> @Ui.T("integrations.configure")</a>
+                        @if (User.IsAdmin())
+                        {
+                            <a class="btn btn-sm btn-ghost-secondary ms-auto" asp-page="Source" asp-route-id="@source.Id"><icon name="settings" class="me-1" /> @Ui.T("integrations.configure")</a>
+                        }
                     </div>
                 </div>
             </div>
         }
     </div>
 }
-<div class="card" id="setup-guide">
-    <div class="card-header">
-        <div>
-            <h2 class="card-title"><icon name="list-check" class="me-2 text-secondary" /> @Ui.T("guide.title")</h2>
-            <div class="card-subtitle">@Ui.T("guide.subtitle")</div>
+@if (User.IsAdmin())
+{
+    <div class="card" id="setup-guide">
+        <div class="card-header">
+            <div>
+                <h2 class="card-title"><icon name="list-check" class="me-2 text-secondary" /> @Ui.T("guide.title")</h2>
+                <div class="card-subtitle">@Ui.T("guide.subtitle")</div>
+            </div>
+        </div>
+        <div class="card-header">
+            <ul class="nav nav-tabs card-header-tabs" role="tablist">
+                <li class="nav-item" role="presentation">
+                    <a href="#guide-ad" class="nav-link active" data-bs-toggle="tab" role="tab" aria-selected="true"><icon name="server" class="me-2" /> @Ui.Enum(DirectoryKind.AdDs)</a>
+                </li>
+                <li class="nav-item" role="presentation">
+                    <a href="#guide-entra" class="nav-link" data-bs-toggle="tab" role="tab" aria-selected="false" tabindex="-1"><icon name="brand-azure" class="me-2" /> @Ui.Enum(DirectoryKind.Entra)</a>
+                </li>
+                <li class="nav-item" role="presentation">
+                    <a href="#guide-abacus" class="nav-link" data-bs-toggle="tab" role="tab" aria-selected="false" tabindex="-1"><icon name="database" class="me-2" /> @Ui.Enum(DirectoryKind.Abacus)</a>
+                </li>
+                <li class="nav-item" role="presentation">
+                    <a href="#guide-delinea" class="nav-link" data-bs-toggle="tab" role="tab" aria-selected="false" tabindex="-1"><icon name="key" class="me-2" /> @Ui.Enum(DirectoryKind.Delinea)</a>
+                </li>
+                <li class="nav-item" role="presentation">
+                    <a href="#guide-dvelop" class="nav-link" data-bs-toggle="tab" role="tab" aria-selected="false" tabindex="-1"><icon name="file-text" class="me-2" /> @Ui.Enum(DirectoryKind.DVelop)</a>
+                </li>
+            </ul>
+        </div>
+        <div class="card-body tab-content">
+            <div class="tab-pane active show" id="guide-ad" role="tabpanel"><partial name="_SetupGuide" model="DirectoryKind.AdDs" /></div>
+            <div class="tab-pane" id="guide-entra" role="tabpanel"><partial name="_SetupGuide" model="DirectoryKind.Entra" /></div>
+            <div class="tab-pane" id="guide-abacus" role="tabpanel"><partial name="_SetupGuide" model="DirectoryKind.Abacus" /></div>
+            <div class="tab-pane" id="guide-delinea" role="tabpanel"><partial name="_SetupGuide" model="DirectoryKind.Delinea" /></div>
+            <div class="tab-pane" id="guide-dvelop" role="tabpanel"><partial name="_SetupGuide" model="DirectoryKind.DVelop" /></div>
         </div>
     </div>
-    <div class="card-header">
-        <ul class="nav nav-tabs card-header-tabs" role="tablist">
-            <li class="nav-item" role="presentation">
-                <a href="#guide-ad" class="nav-link active" data-bs-toggle="tab" role="tab" aria-selected="true"><icon name="server" class="me-2" /> @Ui.Enum(DirectoryKind.AdDs)</a>
-            </li>
-            <li class="nav-item" role="presentation">
-                <a href="#guide-entra" class="nav-link" data-bs-toggle="tab" role="tab" aria-selected="false" tabindex="-1"><icon name="brand-azure" class="me-2" /> @Ui.Enum(DirectoryKind.Entra)</a>
-            </li>
-            <li class="nav-item" role="presentation">
-                <a href="#guide-abacus" class="nav-link" data-bs-toggle="tab" role="tab" aria-selected="false" tabindex="-1"><icon name="database" class="me-2" /> @Ui.Enum(DirectoryKind.Abacus)</a>
-            </li>
-            <li class="nav-item" role="presentation">
-                <a href="#guide-delinea" class="nav-link" data-bs-toggle="tab" role="tab" aria-selected="false" tabindex="-1"><icon name="key" class="me-2" /> @Ui.Enum(DirectoryKind.Delinea)</a>
-            </li>
-            <li class="nav-item" role="presentation">
-                <a href="#guide-dvelop" class="nav-link" data-bs-toggle="tab" role="tab" aria-selected="false" tabindex="-1"><icon name="file-text" class="me-2" /> @Ui.Enum(DirectoryKind.DVelop)</a>
-            </li>
-        </ul>
-    </div>
-    <div class="card-body tab-content">
-        <div class="tab-pane active show" id="guide-ad" role="tabpanel"><partial name="_SetupGuide" model="DirectoryKind.AdDs" /></div>
-        <div class="tab-pane" id="guide-entra" role="tabpanel"><partial name="_SetupGuide" model="DirectoryKind.Entra" /></div>
-        <div class="tab-pane" id="guide-abacus" role="tabpanel"><partial name="_SetupGuide" model="DirectoryKind.Abacus" /></div>
-        <div class="tab-pane" id="guide-delinea" role="tabpanel"><partial name="_SetupGuide" model="DirectoryKind.Delinea" /></div>
-        <div class="tab-pane" id="guide-dvelop" role="tabpanel"><partial name="_SetupGuide" model="DirectoryKind.DVelop" /></div>
-    </div>
-</div>
+}

@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Acre.Pages.Admin;
 
 /// <summary>The daily membership exports: list, download and an export on demand.</summary>
+[Requires(ConsoleRole.Maintainer)]
 public sealed class ExportsModel(AcreDb db, MembershipExports exports) : AdminPage
 {
     public Row[] Rows { get; private set; } = [];

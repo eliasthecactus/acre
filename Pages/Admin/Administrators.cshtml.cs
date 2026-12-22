@@ -6,7 +6,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Acre.Pages.Admin;
 
-/// <summary>The people who can sign in to the administration: inviting, resetting and removing them.</summary>
+/// <summary>The people who can sign in to the console: inviting, resetting and removing them, and their role.</summary>
+[Requires(ConsoleRole.Admin)]
 public sealed class AdministratorsModel(AcreDb db, AdministratorService administrators) : AdminPage
 {
     public IReadOnlyList<AdministratorRow> Rows { get; private set; } = [];
@@ -16,23 +17,36 @@ public sealed class AdministratorsModel(AcreDb db, AdministratorService administ
     public string? InvitationUrl { get; private set; }
     public string? InvitationEmail { get; private set; }
     public string? Email { get; private set; }
+    public ConsoleRole Role { get; private set; } = ConsoleRole.Maintainer;
 
     public Task<IActionResult> OnGetAsync(CancellationToken ct) => ShowAsync(ct);
 
-    public Task<IActionResult> OnPostInviteAsync(string? email, CancellationToken ct)
+    public Task<IActionResult> OnPostInviteAsync(string? email, ConsoleRole role, CancellationToken ct)
     {
+        Role = role;
         Email = email;
-        return IssueAsync(() => administrators.InviteAsync(email, Actor, ct), ct);
+        return IssueAsync(() => administrators.InviteAsync(email, role, Actor, ct), ct);
     }
 
     public Task<IActionResult> OnPostResetAsync(string id, CancellationToken ct) =>
         IssueAsync(() => administrators.ResetAsync(id, Actor, ct), ct);
 
-    public async Task<IActionResult> OnPostRemoveAsync(string id, CancellationToken ct)
+    public Task<IActionResult> OnPostRoleAsync(string id, ConsoleRole role, CancellationToken ct) => ChangeAsync(async () =>
+    {
+        if (await administrators.ChangeRoleAsync(id, role, Actor, ct) is { } email)
+            Tell("notice.role-changed", email);
+        else
+            Tell("notice.no-changes");
+    }, ct);
+
+    public Task<IActionResult> OnPostRemoveAsync(string id, CancellationToken ct) =>
+        ChangeAsync(async () => Tell("notice.admin-removed", await administrators.RemoveAsync(id, Actor, ct)), ct);
+
+    private async Task<IActionResult> ChangeAsync(Func<Task> change, CancellationToken ct)
     {
         try
         {
-            Tell("notice.admin-removed", await administrators.RemoveAsync(id, Actor, ct));
+            await change();
             return RedirectToPage();
         }
         catch (UserError error)

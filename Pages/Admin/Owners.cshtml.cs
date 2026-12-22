@@ -1,9 +1,11 @@
+using Acre.Administration;
 using Acre.Data;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Acre.Pages.Admin;
 
 /// <summary>Everyone who owns groups, with what they own and whether their reviews can reach them.</summary>
+[Requires(ConsoleRole.Maintainer)]
 public sealed class OwnersModel(AcreDb db) : AdminPage
 {
     [BindProperty(SupportsGet = true)] public string? Q { get; set; }

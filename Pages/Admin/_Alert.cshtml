@@ -16,7 +16,7 @@
                 }
             </div>
         </div>
-        @if (Url.IsLocalUrl(Model.Link))
+        @if (Url.IsLocalUrl(Model.Link) && User.MayOpen(Model.Link))
         {
             <div class="col-auto">
                 <a href="@Model.Link" class="btn btn-sm">@Ui.T("common.details") <icon name="chevron-right" class="ms-1" /></a>

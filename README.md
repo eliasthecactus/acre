@@ -65,7 +65,7 @@ docker volume create acre-data
 
 Then start the container with the `docker run` command from the
 [quick start](https://eliasthecactus.github.io/acre/getting-started/quickstart/), open `https://<your-host>/`
-and follow the setup: administrator with two-factor sign-in, a directory source, SMTP and your branding. Under
+and follow the setup: administrator account, a directory source, SMTP and your branding. Under
 *Settings → HTTPS certificate* you download Acre's root for your devices, upload your own certificate or create a
 signing request for your CA.
 

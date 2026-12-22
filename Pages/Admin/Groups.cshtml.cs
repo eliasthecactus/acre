@@ -1,3 +1,4 @@
+using Acre.Administration;
 using System.Globalization;
 using Acre.Audit;
 using Acre.Data;
@@ -20,6 +21,7 @@ public sealed class GroupListRow
     public bool Overdue { get; init; }
 }
 
+[Requires(ConsoleRole.Maintainer)]
 public sealed class GroupsModel(AcreDb db, OrganizationService organization, AuditLog audit, TimeProvider clock) : AdminPage
 {
     internal const string ViewPage = "groups";

@@ -26,8 +26,9 @@ certificate, so the browser warns once. Until an administrator exists, every pag
 
 ## Two-factor authentication
 
-Right after setup, Acre asks you to enroll an authenticator app (TOTP). Scan the QR code or enter the key manually,
-then confirm with a code.
+Right after setup, Acre offers to add an authenticator app (TOTP). Scan the QR code or enter the key manually, then
+confirm with a code. This is optional: choose **Skip for now** to continue without it. You can add or remove it later
+under **Your account**. We recommend it, because otherwise only the password protects full access to Acre.
 
 ![Authenticator enrollment](../assets/screens/enroll.png)
 
@@ -35,11 +36,11 @@ Acre then shows **one-time recovery codes**. Store them in a password manager or
 If the authenticator is unavailable, sign in with the password and one unused recovery code at the second-factor
 prompt. Each code works once.
 
-The administrator console requires a sign-in with two factors. Sessions last up to eight hours. After ten failed
+Sessions last up to eight hours. After ten failed
 sign-ins, the account is locked for 15 minutes.
 
-Add a second administrator under **Settings → Administrators** soon, so a lost authenticator does not lock everyone out.
-See [Administrators](../operations/administrators.md).
+Add a second administrator under **Settings → Users** soon, so a lost password or authenticator does not lock everyone
+out. See [Users and roles](../operations/administrators.md).
 
 ## HTTPS certificate
 
@@ -55,7 +56,7 @@ See [Certificates and trust](../operations/certificates.md#https-certificate).
 
 The dashboard tracks the remaining steps:
 
-1. **Administrator with two-factor sign-in**: done after enrollment.
+1. **Two-factor sign-in** (optional): add an authenticator to your account.
 2. **Email delivery**: configure SMTP and send a successful test to the fallback mailbox. See
    [Email delivery](../guide/email.md).
 3. **Directory connection**: add a source, test it and wait for the first complete synchronization. See

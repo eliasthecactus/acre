@@ -1,3 +1,4 @@
+using Acre.Administration;
 using Acre.Audit;
 using Acre.Data;
 using Acre.Localization;
@@ -9,7 +10,7 @@ namespace Acre.Infrastructure;
 internal static class AdminRecovery
 {
     /// <summary>Runs in the operator's terminal language (LANG), falling back to English.</summary>
-    public static async Task<int> RunAsync(IServiceProvider services, string role)
+    public static async Task<int> RunAsync(IServiceProvider services)
     {
         var text = services.GetRequiredService<Text>();
         var f = Cultures.Formatting(Cultures.Current, TimeZoneInfo.Utc);
@@ -33,7 +34,7 @@ internal static class AdminRecovery
         var users = services.GetRequiredService<UserManager<IdentityUser>>();
         await using var tx = await db.WriteAsync(CancellationToken.None);
         var user = await users.FindByEmailAsync(email);
-        if (user is null || !await users.IsInRoleAsync(user, role) || !await db.Settings.AnyAsync())
+        if (user is null || !await users.IsInRoleAsync(user, nameof(ConsoleRole.Admin)) || !await db.Settings.AnyAsync())
             return Fail(T("cli.recover.not-found"));
 
         var resetToken = await users.GeneratePasswordResetTokenAsync(user);

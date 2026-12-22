@@ -1,3 +1,4 @@
+using Acre.Administration;
 using System.ComponentModel.DataAnnotations;
 using Acre.Data;
 using Acre.Infrastructure;
@@ -8,6 +9,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Acre.Pages.Admin;
 
+[Requires(ConsoleRole.Maintainer)]
 public sealed class ReviewModel(AcreDb db, ReviewService reviews) : AdminPage
 {
     [BindProperty(SupportsGet = true)] public int? Version { get; set; }

@@ -10,16 +10,20 @@
 - **Least privilege at runtime.** The app, the migrations and PostgreSQL run as separate unprivileged identities in a
   read-only container. PostgreSQL listens only on a Unix socket.
 
-## Administrator access
+## Console access
 
-- One administrator role. Signing in to the console requires a password (at least 14 characters) **and** a TOTP
-  authenticator; recovery codes are one-time.
+- Two roles: **administrators** may do everything, **maintainers** run the reviews but cannot open or change settings,
+  directory sources or users. The server checks the role on every page and action, and a page without a declared role is
+  open to administrators only. A changed role applies from the next request.
+- Signing in requires a password (at least 14 characters) and, if the account has one, a TOTP authenticator; recovery
+  codes are one-time. Two-factor sign-in is optional per account. Adding it needs the password, removing it needs the
+  password and a current or recovery code.
 - Ten failed sign-ins lock the account for 15 minutes. Sessions expire after eight hours.
 - The session cookie is `__Host-` prefixed, `Secure`, `HttpOnly` and `SameSite=Lax`. All forms carry anti-forgery
   tokens.
-- Every administrator has their own account. Nobody sets a password for someone else: new and reset accounts get a
-  one-time link that expires after 24 hours. Changing a password, resetting or removing an administrator ends the
-  affected sessions at once. See [Administrators](../operations/administrators.md).
+- Everyone has their own account. Nobody sets a password for someone else: new and reset accounts get a
+  one-time link that expires after 24 hours. Changing a password, adding or removing an authenticator,
+  resetting or removing an account ends the affected sessions at once. See [Users and roles](../operations/administrators.md).
 - Sign-ins, rejected sign-ins and sign-outs are in the audit log with the client address.
 - Setup is open only until the first administrator exists. Recovery requires shell access to the Docker host.
 - Optionally, the console, its sign-in and the setup answer only from allowed networks; elsewhere they return `404`.

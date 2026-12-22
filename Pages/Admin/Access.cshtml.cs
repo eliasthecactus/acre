@@ -1,3 +1,4 @@
+using Acre.Administration;
 using System.ComponentModel.DataAnnotations;
 using System.Net;
 using Acre.Data;
@@ -9,6 +10,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Acre.Pages.Admin;
 
 /// <summary>The networks allowed to reach the console and the reverse proxies whose X-Forwarded-For Acre believes.</summary>
+[Requires(ConsoleRole.Admin)]
 public sealed class AccessModel(AcreDb db, AccessSettings settings, NetworkAccess access) : AdminPage
 {
     [BindProperty]

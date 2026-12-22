@@ -1,3 +1,4 @@
+using Acre.Administration;
 using System.ComponentModel.DataAnnotations;
 using System.Text;
 using Acre.Certificates;
@@ -9,6 +10,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Acre.Pages.Admin;
 
 /// <summary>The HTTPS certificate: Acre's own authority, uploads and signing requests.</summary>
+[Requires(ConsoleRole.Admin)]
 public sealed class CertificateModel(CertificateService certificates, TlsCertificateStore store, AcreDb db) : AdminPage
 {
     public ActiveCertificate? Active { get; private set; }

@@ -1,3 +1,4 @@
+using Acre.Administration;
 using System.ComponentModel.DataAnnotations;
 using Acre.Data;
 using Acre.Infrastructure;
@@ -11,6 +12,7 @@ namespace Acre.Pages.Admin;
 /// The folder tree under one root and an overview of the selected folder, or of the root when no folder is selected.
 /// The root is virtual: folders and groups without a parent sit in it, and its reviews go to the fallback mailbox.
 /// </summary>
+[Requires(ConsoleRole.Maintainer)]
 public sealed class FoldersModel(AcreDb db, OrganizationService organization) : AdminPage
 {
     /// <summary>Rows shown in the exceptions and unplaced tables; bulk actions handle at most this many at once.</summary>

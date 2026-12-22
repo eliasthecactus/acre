@@ -43,8 +43,8 @@ runs, or the changes of a review item or folder.
 The audit log records:
 
 - sign-ins and sign-outs with the browser's IP address, including rejected ones and locked accounts; an email address
-  that belongs to no administrator is recorded as `unknown`, because people type passwords into the wrong field,
-- administrators: added, reset and removed, password and recovery code changes, sign-in factors and recovery,
+  that belongs to no account is recorded as `unknown`, because people type passwords into the wrong field,
+- users: added, reset and removed, role changes, password and recovery code changes, two-factor sign-in and recovery,
 - setup,
 - changes to settings, branding, schedules, folders, placements and owners,
 - directory sources: creation, changes, connection tests and sync requests,

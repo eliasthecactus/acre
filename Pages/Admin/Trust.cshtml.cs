@@ -1,3 +1,4 @@
+using Acre.Administration;
 using Acre.Certificates;
 using Acre.Data;
 using Acre.Infrastructure;
@@ -6,6 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace Acre.Pages.Admin;
 
 /// <summary>Certificate authorities trusted for LDAPS, SMTP and Microsoft Graph, in addition to the system trust store.</summary>
+[Requires(ConsoleRole.Admin)]
 public sealed class TrustModel(TrustService trust) : AdminPage
 {
     public IReadOnlyList<TrustedCertificate> Certificates { get; private set; } = [];

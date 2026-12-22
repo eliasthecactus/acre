@@ -14,6 +14,7 @@ namespace Acre.Pages.Admin;
 /// The activity history: alerts, synchronization runs, membership changes, mail jobs and the audit log, each as a table that can be
 /// searched, filtered by state and date, sorted by column and exported as CSV with the same filters.
 /// </summary>
+[Requires(ConsoleRole.Maintainer)]
 public sealed class OperationsModel(AcreDb db, Acre.Notifications.MailControl mail, Acre.Notifications.OutboxDelivery delivery) : AdminPage
 {
     public const int ExportLimit = 100_000;
@@ -49,10 +50,13 @@ public sealed class OperationsModel(AcreDb db, Acre.Notifications.MailControl ma
     public string[] Outcomes { get; private set; } = [];
     public Acre.Notifications.MailState? MailState { get; private set; }
 
+    [Requires(ConsoleRole.Admin)]
     public Task<IActionResult> OnPostPauseAsync(CancellationToken ct) => MailActionAsync(async () => { await mail.PauseAsync(Actor, ct); Tell("notice.mail-paused"); });
 
+    [Requires(ConsoleRole.Admin)]
     public Task<IActionResult> OnPostResumeAsync(CancellationToken ct) => MailActionAsync(async () => { await mail.ResumeAsync(Actor, ct); Tell("notice.mail-resumed"); });
 
+    [Requires(ConsoleRole.Admin)]
     public Task<IActionResult> OnPostDiscardAsync(CancellationToken ct) =>
         MailActionAsync(async () => Tell("notice.mail-discarded", await mail.DiscardAsync(Actor, ct)));
 

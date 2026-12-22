@@ -39,8 +39,8 @@
                     <thead>
                         <tr>
                             <th>@Ui.T("field.email")</th>
+                            <th>@Ui.T("admins.role")</th>
                             <th>@Ui.T("admins.state")</th>
-                            <th>@Ui.T("admins.last-sign-in")</th>
                             <th class="w-1"><span class="visually-hidden">@Ui.T("admins.actions")</span></th>
                         </tr>
                     </thead>
@@ -54,6 +54,25 @@
                                     {
                                         <span class="badge bg-primary-lt ms-1">@Ui.T("admins.you")</span>
                                     }
+                                    <div class="text-secondary small">@Ui.T("admins.last-sign-in"): @Ui.Stamp(row.LastSignIn)</div>
+                                </td>
+                                <td>
+                                    @if (row.Id == Model.Self)
+                                    {
+                                        @Ui.Enum(row.Role)
+                                    }
+                                    else
+                                    {
+                                        var other = row.Role == ConsoleRole.Admin ? ConsoleRole.Maintainer : ConsoleRole.Admin;
+                                        <form method="post" asp-page-handler="Role" class="dropdown m-0" data-confirm="@Ui.T($"admins.role-confirm.{other}", row.Email)">
+                                            <input type="hidden" name="id" value="@row.Id" />
+                                            <input type="hidden" name="role" value="@other" />
+                                            <button type="button" class="btn btn-sm btn-ghost-secondary dropdown-toggle ps-0" data-bs-toggle="dropdown" data-bs-strategy="fixed" aria-expanded="false">@Ui.Enum(row.Role)</button>
+                                            <div class="dropdown-menu">
+                                                <button type="submit" class="dropdown-item">@Ui.T($"admins.role-change.{other}")</button>
+                                            </div>
+                                        </form>
+                                    }
                                 </td>
                                 <td>
                                     @if (row.LockedUntil is { } until)
@@ -64,16 +83,15 @@
                                     {
                                         <span class="badge bg-yellow-lt">@Ui.T("admins.state.invited")</span>
                                     }
-                                    else if (!row.TwoFactor)
-                                    {
-                                        <span class="badge bg-yellow-lt">@Ui.T("admins.state.enrolling")</span>
-                                    }
                                     else
                                     {
                                         <span class="badge bg-green-lt">@Ui.T("admins.state.active")</span>
                                     }
+                                    @if (row.HasPassword)
+                                    {
+                                        <span class="badge @(row.TwoFactor ? "bg-green-lt" : "bg-yellow-lt")">@Ui.T(row.TwoFactor ? "admins.two-factor" : "admins.no-two-factor")</span>
+                                    }
                                 </td>
-                                <td class="text-secondary text-nowrap">@Ui.Stamp(row.LastSignIn)</td>
                                 <td>
                                     @if (row.Id == Model.Self)
                                     {
@@ -101,10 +119,23 @@
             <form method="post" asp-page-handler="Invite" class="card-body border-top">
                 <h3 class="mb-1"><icon name="user-check" class="me-1 text-secondary" /> @Ui.T("admins.invite")</h3>
                 <p class="text-secondary mb-3">@Ui.T("admins.invite-hint")</p>
-                <label class="form-label required" for="invite-email">@Ui.T("field.email")</label>
-                <div class="d-flex gap-2">
-                    <input id="invite-email" type="email" name="email" value="@Model.Email" class="form-control" maxlength="254" required autocomplete="off" />
-                    <button type="submit" class="btn btn-primary text-nowrap"><icon name="plus" class="me-1" /> @Ui.T("admins.invite-submit")</button>
+                <div class="row g-2 align-items-end">
+                    <div class="col-12 col-sm">
+                        <label class="form-label required" for="invite-email">@Ui.T("field.email")</label>
+                        <input id="invite-email" type="email" name="email" value="@Model.Email" class="form-control" maxlength="254" required autocomplete="off" />
+                    </div>
+                    <div class="col-auto">
+                        <label class="form-label" for="invite-role">@Ui.T("admins.role")</label>
+                        <select id="invite-role" name="role" class="form-select">
+                            @foreach (var role in Enum.GetValues<ConsoleRole>())
+                            {
+                                <option value="@role" selected="@(role == Model.Role)">@Ui.Enum(role)</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-auto">
+                        <button type="submit" class="btn btn-primary text-nowrap"><icon name="plus" class="me-1" /> @Ui.T("admins.invite-submit")</button>
+                    </div>
                 </div>
             </form>
         </div>

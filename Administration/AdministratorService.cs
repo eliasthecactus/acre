@@ -6,58 +6,76 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Acre.Administration;
 
-/// <summary>An administrator account as the settings list shows it.</summary>
-public sealed record AdministratorRow(string Id, string Email, bool HasPassword, bool TwoFactor, DateTimeOffset? LockedUntil, DateTimeOffset? LastSignIn);
+/// <summary>A console account as the settings list shows it.</summary>
+public sealed record AdministratorRow(string Id, string Email, ConsoleRole Role, bool HasPassword, bool TwoFactor, DateTimeOffset? LockedUntil, DateTimeOffset? LastSignIn);
 
 /// <summary>A one-time link with which an administrator chooses a password. Shown once; only its token is ever needed.</summary>
 public sealed record AdministratorInvitation(string UserId, string Email, string Token);
 
 /// <summary>
-/// Local administrator accounts: inviting, resetting and removing them. Nobody sets a password for someone else: a new or
-/// reset account gets a one-time link, valid for a day, and enrolls its own authenticator after choosing a password.
+/// Local console accounts, administrators and maintainers: inviting, resetting and removing them and changing their role.
+/// Nobody sets a password for someone else: a new or reset account gets a one-time link, valid for a day.
 /// </summary>
-public sealed class AdministratorService(AcreDb db, UserManager<IdentityUser> users, AuditLog audit, TimeProvider time)
+public sealed class AdministratorService(AcreDb db, UserManager<IdentityUser> users, RoleManager<IdentityRole> roles, AuditLog audit, TimeProvider time)
 {
-    public const string Role = "Admin";
+    private static readonly string[] RoleNames = Enum.GetNames<ConsoleRole>();
     public const string SignIn = "admin.sign-in";
 
     public async Task<IReadOnlyList<AdministratorRow>> ListAsync(CancellationToken ct)
     {
         var now = time.GetUtcNow();
         var rows = await (from user in db.Users.AsNoTracking()
-                          where db.UserRoles.Any(m => m.UserId == user.Id && db.Roles.Any(r => r.Id == m.RoleId && r.Name == Role))
+                          where db.UserRoles.Any(m => m.UserId == user.Id && db.Roles.Any(r => r.Id == m.RoleId && RoleNames.Contains(r.Name)))
                           orderby user.Email
                           select new
                           {
                               user.Id, user.Email, HasPassword = user.PasswordHash != null, user.TwoFactorEnabled, user.LockoutEnd,
+                              Admin = db.UserRoles.Any(m => m.UserId == user.Id && db.Roles.Any(r => r.Id == m.RoleId && r.Name == nameof(ConsoleRole.Admin))),
                               LastSignIn = db.Audit.Where(a => a.Actor == user.Id && a.Action == SignIn).Max(a => (DateTimeOffset?)a.At)
                           }).ToArrayAsync(ct);
-        return rows.Select(r => new AdministratorRow(r.Id, r.Email ?? r.Id, r.HasPassword, r.TwoFactorEnabled,
+        return rows.Select(r => new AdministratorRow(r.Id, r.Email ?? r.Id, r.Admin ? ConsoleRole.Admin : ConsoleRole.Maintainer, r.HasPassword, r.TwoFactorEnabled,
             r.LockoutEnd > now ? r.LockoutEnd : null, r.LastSignIn)).ToArray();
     }
 
-    public async Task<AdministratorInvitation> InviteAsync(string? email, string actor, CancellationToken ct)
+    public async Task<AdministratorInvitation> InviteAsync(string? email, ConsoleRole role, string actor, CancellationToken ct)
     {
         email = email?.Trim();
         if (!Input.IsMailbox(email))
             throw new UserError("err.mailbox");
+        Known(role);
         await using var tx = await db.WriteAsync(ct);
         await RequireAdministratorAsync(actor);
-        // A removed administrator keeps the account so the audit log still names them; inviting them again reuses it.
+        // A removed person keeps the account so the audit log still names them; inviting them again reuses it.
         var user = await users.FindByEmailAsync(email!);
         if (user is null)
             Ensure(await users.CreateAsync(user = new IdentityUser { UserName = email, Email = email }));
-        else if (await users.IsInRoleAsync(user, Role))
+        else if (await HasAccessAsync(user))
             throw new UserError("err.admin-exists");
-        Ensure(await users.AddToRoleAsync(user, Role));
+        await SetRoleAsync(user, role);
         var invitation = await IssueAsync(user);
-        audit.Record(actor, "admin.invite", invitation.Email);
+        audit.Record(actor, "admin.invite", $"{invitation.Email}: {role}");
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return invitation;
     }
 
-    /// <summary>Erases another administrator's password and authenticator, ends their sessions and returns a new link.</summary>
+    /// <summary>Changes another person's role. Their open sessions have the new role from the next request on.</summary>
+    public async Task<string?> ChangeRoleAsync(string id, ConsoleRole role, string actor, CancellationToken ct)
+    {
+        Known(role);
+        await using var tx = await db.WriteAsync(ct);
+        var user = await OtherAsync(id, actor);
+        if (await users.IsInRoleAsync(user, role.ToString()))
+            return null;
+        await SetRoleAsync(user, role);
+        var email = user.Email ?? user.Id;
+        audit.Record(actor, "admin.role.change", $"{email}: {role}");
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return email;
+    }
+
+    /// <summary>Erases another person's password and authenticator, ends their sessions and returns a new link.</summary>
     public async Task<AdministratorInvitation> ResetAsync(string id, string actor, CancellationToken ct)
     {
         await using var tx = await db.WriteAsync(ct);
@@ -73,7 +91,7 @@ public sealed class AdministratorService(AcreDb db, UserManager<IdentityUser> us
     {
         await using var tx = await db.WriteAsync(ct);
         var user = await OtherAsync(id, actor);
-        Ensure(await users.RemoveFromRoleAsync(user, Role));
+        await SetRoleAsync(user, null);
         await EraseAsync(user);
         var email = user.Email ?? user.Id;
         audit.Record(actor, "admin.remove", email);
@@ -82,18 +100,18 @@ public sealed class AdministratorService(AcreDb db, UserManager<IdentityUser> us
         return email;
     }
 
-    /// <summary>The invited administrator behind a link, or null when it expired, was used or was replaced.</summary>
+    /// <summary>The invited person behind a link, or null when it expired, was used or was replaced.</summary>
     public async Task<IdentityUser?> InvitedAsync(string? id, string? token)
     {
         if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(token) || await users.FindByIdAsync(id) is not { } user ||
-            !await users.IsInRoleAsync(user, Role))
+            !await HasAccessAsync(user))
             return null;
         return await users.VerifyUserTokenAsync(user, users.Options.Tokens.PasswordResetTokenProvider,
             UserManager<IdentityUser>.ResetPasswordTokenPurpose, token) ? user : null;
     }
 
     /// <summary>
-    /// Sets the password an invited administrator chose; the link stops working with it. The account is null when the link
+    /// Sets the password an invited person chose, which also signs them in; the link stops working with it. The account is null when the link
     /// stopped working meanwhile or the password was refused.
     /// </summary>
     public async Task<(IdentityUser? Account, IdentityResult Result)> AcceptAsync(string? id, string? token, string password, string? clientIp, CancellationToken ct)
@@ -106,6 +124,7 @@ public sealed class AdministratorService(AcreDb db, UserManager<IdentityUser> us
         if (!result.Succeeded)
             return (null, result);
         audit.Record(invited.Id, "admin.invitation.accept", invited.Email ?? invited.Id, clientIp: clientIp);
+        audit.Record(invited.Id, SignIn, invited.Email ?? invited.Id, clientIp: clientIp);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return (invited, result);
@@ -116,14 +135,34 @@ public sealed class AdministratorService(AcreDb db, UserManager<IdentityUser> us
         await RequireAdministratorAsync(actor);
         if (id == actor)
             throw new UserError("err.admin-self");
-        return await users.FindByIdAsync(id) is { } user && await users.IsInRoleAsync(user, Role) ? user : throw new UserError("err.admin-missing");
+        return await users.FindByIdAsync(id) is { } user && await HasAccessAsync(user) ? user : throw new UserError("err.admin-missing");
     }
 
     // Two administrators removing each other at the same moment must not leave none: the second one is no longer allowed to.
     private async Task RequireAdministratorAsync(string actor)
     {
-        if (await users.FindByIdAsync(actor) is not { } user || !await users.IsInRoleAsync(user, Role))
+        if (await users.FindByIdAsync(actor) is not { } user || !await users.IsInRoleAsync(user, nameof(ConsoleRole.Admin)))
             throw new UserError("err.admin-missing");
+    }
+
+    private static void Known(ConsoleRole role)
+    {
+        if (!Enum.IsDefined(role))
+            throw new UserError("err.role");
+    }
+
+    private async Task<bool> HasAccessAsync(IdentityUser user) => (await users.GetRolesAsync(user)).Intersect(RoleNames).Any();
+
+    private async Task SetRoleAsync(IdentityUser user, ConsoleRole? role)
+    {
+        foreach (var other in (await users.GetRolesAsync(user)).Intersect(RoleNames).Where(n => n != role?.ToString()).ToArray())
+            Ensure(await users.RemoveFromRoleAsync(user, other));
+        if (role?.ToString() is not { } name || await users.IsInRoleAsync(user, name))
+            return;
+        // Deployments from before there were roles only have the administrator role.
+        if (!await roles.RoleExistsAsync(name))
+            Ensure(await roles.CreateAsync(new IdentityRole(name)));
+        Ensure(await users.AddToRoleAsync(user, name));
     }
 
     private async Task<AdministratorInvitation> IssueAsync(IdentityUser user)
@@ -136,19 +175,25 @@ public sealed class AdministratorService(AcreDb db, UserManager<IdentityUser> us
     {
         if (await users.HasPasswordAsync(user))
             Ensure(await users.RemovePasswordAsync(user));
-        Ensure(await users.SetTwoFactorEnabledAsync(user, false));
-        Ensure(await users.ResetAuthenticatorKeyAsync(user));
-        if (await users.GenerateNewTwoFactorRecoveryCodesAsync(user, 0) is null)
-            throw new InvalidOperationException("Recovery codes were not removed.");
+        await RemoveTwoFactorAsync(user);
         Ensure(await users.ResetAccessFailedCountAsync(user));
         Ensure(await users.SetLockoutEndDateAsync(user, null));
         // Ends every session on its next request and invalidates links issued before.
         Ensure(await users.UpdateSecurityStampAsync(user));
     }
 
+    /// <summary>Turns two-factor sign-in off and deletes the authenticator key and all recovery codes. Ends the account's sessions.</summary>
+    public async Task RemoveTwoFactorAsync(IdentityUser user)
+    {
+        Ensure(await users.SetTwoFactorEnabledAsync(user, false));
+        Ensure(await users.ResetAuthenticatorKeyAsync(user));
+        if (await users.GenerateNewTwoFactorRecoveryCodesAsync(user, 0) is null)
+            throw new InvalidOperationException("Recovery codes were not removed.");
+    }
+
     private static void Ensure(IdentityResult result)
     {
         if (!result.Succeeded)
-            throw new InvalidOperationException($"Could not update the administrator account ({string.Join(", ", result.Errors.Select(e => e.Code))}).");
+            throw new InvalidOperationException($"Could not update the account ({string.Join(", ", result.Errors.Select(e => e.Code))}).");
     }
 }

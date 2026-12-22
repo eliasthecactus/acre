@@ -1,8 +1,10 @@
+using Acre.Administration;
 using Acre.Data;
 using Microsoft.EntityFrameworkCore;
 
 namespace Acre.Pages.Admin;
 
+[Requires(ConsoleRole.Maintainer)]
 public sealed class IndexModel(AcreDb db, TimeProvider time) : AdminPage
 {
     public bool SmtpReady { get; private set; }

@@ -13,11 +13,14 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace Acre.Pages.Account;
 
-[Authorize(Policy = "AdminAccount")]
+/// <summary>Adds an authenticator to the signed-in account. Optional; opened right after the password was entered.</summary>
+[Authorize(Policy = ConsoleAccess.Policy)]
 public sealed class EnrollModel(AcreDb db, UserManager<IdentityUser> users, SignInManager<IdentityUser> signIn,
-    AuditLog audit, Ui ui) : PageModel
+    AuditLog audit, EnrollmentTicket tickets, Ui ui) : PageModel
 {
     [BindProperty(SupportsGet = true)] public string? ReturnUrl { get; set; }
+    /// <summary>From <see cref="EnrollmentTicket"/>; without a valid one the account page asks for the password first.</summary>
+    [BindProperty(SupportsGet = true)] public string? Ticket { get; set; }
     [BindProperty, Required(ErrorMessage = "val.required"), StringLength(16, ErrorMessage = "val.length"), Display(Name = "field.code")] public string Code { get; set; } = "";
     public string? Key { get; private set; }
     /// <summary>The key in groups of four, easier to type by hand.</summary>
@@ -36,7 +39,9 @@ public sealed class EnrollModel(AcreDb db, UserManager<IdentityUser> users, Sign
         var user = await users.GetUserAsync(User);
         if (user is null) return Challenge();
         if (await users.GetTwoFactorEnabledAsync(user))
-            return User.HasClaim("amr", "mfa") ? LocalRedirect(ContinueUrl) : Forbid();
+            return LocalRedirect(ContinueUrl);
+        if (!tickets.Accepts(Ticket, user.Id))
+            return RedirectToPage("/Admin/Account");
         if (await users.GetAuthenticatorKeyAsync(user) is not { } key)
         {
             Ensure(await users.ResetAuthenticatorKeyAsync(user));
@@ -58,7 +63,6 @@ public sealed class EnrollModel(AcreDb db, UserManager<IdentityUser> users, Sign
                     ?? throw new InvalidOperationException("Recovery codes were not stored.")).ToArray();
                 var clientIp = NetworkList.Text(HttpContext.Connection.RemoteIpAddress);
                 audit.Record(user.Id, "admin.mfa.enroll", account, clientIp: clientIp);
-                audit.Record(user.Id, AdministratorService.SignIn, account, clientIp: clientIp);
                 await db.SaveChangesAsync(ct);
                 await tx.CommitAsync(ct);
                 await signIn.SignInWithClaimsAsync(user, false, [new Claim("amr", "mfa")]);
@@ -76,6 +80,6 @@ public sealed class EnrollModel(AcreDb db, UserManager<IdentityUser> users, Sign
 
     private static void Ensure(IdentityResult result)
     {
-        if (!result.Succeeded) throw new InvalidOperationException("Could not update administrator authentication.");
+        if (!result.Succeeded) throw new InvalidOperationException("Could not update the authentication of the account.");
     }
 }

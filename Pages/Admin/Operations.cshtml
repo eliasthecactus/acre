@@ -51,19 +51,19 @@
                         <button type="submit" class="btn"><icon name="refresh" class="me-1" /> @Ui.T("mail.retry")</button>
                     </form>
                 }
-                @if (mail.Pending > 0)
+                @if (User.IsAdmin() && mail.Pending > 0)
                 {
                     <form method="post" asp-page-handler="Discard" data-confirm="@Ui.T("mail.discard-confirm", mail.Pending)">
                         <button type="submit" class="btn btn-outline-danger"><icon name="trash" class="me-1" /> @Ui.T("mail.discard")</button>
                     </form>
                 }
-                @if (mail.Paused && !mail.Forced)
+                @if (User.IsAdmin() && mail.Paused && !mail.Forced)
                 {
                     <form method="post" asp-page-handler="Resume" data-confirm="@Ui.T("mail.resume-confirm", mail.Pending)">
                         <button type="submit" class="btn btn-primary"><icon name="player-play" class="me-1" /> @Ui.T("mail.resume")</button>
                     </form>
                 }
-                else if (!mail.Paused)
+                else if (User.IsAdmin() && !mail.Paused)
                 {
                     <form method="post" asp-page-handler="Pause">
                         <button type="submit" class="btn"><icon name="player-pause" class="me-1" /> @Ui.T("mail.pause")</button>
@@ -269,7 +269,16 @@
                     @foreach (var run in Model.SyncRuns)
                     {
                         <tr>
-                            <td><a asp-page="Source" asp-route-id="@run.SourceId">@run.Source</a></td>
+                            <td>
+                                @if (User.IsAdmin())
+                                {
+                                    <a asp-page="Source" asp-route-id="@run.SourceId">@run.Source</a>
+                                }
+                                else
+                                {
+                                    @run.Source
+                                }
+                            </td>
                             <td class="text-secondary text-nowrap">@Ui.Stamp(run.Started)</td>
                             <td class="text-secondary text-nowrap">@Ui.Stamp(run.Completed, "common.empty")</td>
                             <td><span class="@Tone.Badge(run.Tone)">@Ui.T(run.StateKey)</span></td>

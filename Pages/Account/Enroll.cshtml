@@ -58,12 +58,20 @@ else
             </div>
             <form method="post">
                 <input asp-for="ReturnUrl" type="hidden" />
+                <input asp-for="Ticket" type="hidden" />
                 <label class="form-label" asp-for="Code">@Ui.T("enroll.code")</label>
                 <div class="input-group">
                     <input asp-for="Code" class="form-control secret-key" inputmode="numeric" autocomplete="one-time-code" placeholder="000 000" required autofocus />
                     <button type="submit" class="btn btn-primary">@Ui.T("enroll.submit")</button>
                 </div>
             </form>
+            <div class="text-center mt-4">
+                <a class="link-secondary" href="@Model.ContinueUrl">@Ui.T(Model.ReturnUrl is null ? "enroll.skip" : "common.cancel")</a>
+                @if (Model.ReturnUrl is null)
+                {
+                    <div class="text-secondary small mt-1">@Ui.T("enroll.skip-hint")</div>
+                }
+            </div>
         </div>
     </div>
 }

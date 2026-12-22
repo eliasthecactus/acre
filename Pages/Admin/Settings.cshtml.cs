@@ -12,6 +12,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Acre.Pages.Admin;
 
+[Requires(ConsoleRole.Admin)]
 public sealed class SettingsModel(AcreDb db, AdministrationService administration, OrganizationService organization,
     SmtpSettings smtpSettings, Branding branding, CertificateService certificates, MailControl mailControl) : AdminPage
 {
