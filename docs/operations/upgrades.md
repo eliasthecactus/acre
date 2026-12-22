@@ -86,7 +86,7 @@ The workflow publishes the image for Linux amd64 and arm64 and creates a GitHub 
 image digest. For `v1.11.0` it pushes these tags to `ghcr.io/<owner>/<repo>`:
 
 - `1.11.0` and `v1.11.0`: the exact release. The application and the OCI version label use the version without `v`.
-- `1.11`: only if it is the newest patch release of 1.10.
+- `1.11`: only if it is the newest patch release of 1.11.
 - `latest`: only if it is the newest release overall, so a patch for an older line never moves it back.
 
 A tag such as `v1.11.0-rc.1` creates a prerelease and gets only its exact tags. `+` build metadata is not supported in

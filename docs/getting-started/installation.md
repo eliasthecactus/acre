@@ -35,7 +35,7 @@ docker volume create "$ACRE_VOLUME"
 | Tag | Points to |
 | --- | --- |
 | `1.11.0` (also `v1.11.0`) | Exactly this release. Recommended. |
-| `1.11` | The newest patch release of 1.10. |
+| `1.11` | The newest patch release of 1.11. |
 | `latest` | The newest release. Only for tests. |
 
 > [!WARNING]
