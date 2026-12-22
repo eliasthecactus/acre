@@ -144,6 +144,10 @@
                     {
                         @Ui.T("folders.no-review")
                     }
+                    @if (Model.Upcoming is { } upcoming)
+                    {
+                        <div>@Ui.T("sched.next"): <partial name="_NextReview" model="upcoming" /></div>
+                    }
                 </div>
             </div>
         </div>
@@ -348,7 +352,7 @@
                     <div class="col-12 form-hint">@Ui.T("changes.policy-explain")</div>
                 </div>
             </form>
-            <form method="post" asp-page-handler="Schedule" asp-route-id="@selected.Id" class="card mb-3">
+            <form method="post" asp-page-handler="Schedule" asp-route-id="@selected.Id" class="card mb-3" data-schedule-preview="@Url.Page("Folders", "SchedulePreview", new { id = selected.Id })">
                 <div class="card-header">
                     <div>
                         <h2 class="card-title">@Ui.T("group.schedule")</h2>
@@ -364,6 +368,7 @@
                     </label>
                     <partial name="_ScheduleFields" for="Schedule" />
                     <div class="form-hint mt-3">@Ui.T("folders.schedule.hint")</div>
+                    <div class="mt-4" data-schedule-result aria-live="polite"><partial name="_SchedulePreview" model="Model.Preview" /></div>
                 </div>
                 <div class="card-footer d-flex">
                     <button type="submit" class="btn btn-primary ms-auto">@Ui.T("group.schedule.save")</button>

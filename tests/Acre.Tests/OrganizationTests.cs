@@ -695,6 +695,58 @@ public sealed class OrganizationTests : IAsyncLifetime
         return id;
     }
 
+    [DatabaseFact]
+    public async Task A_forecast_counts_the_reviews_a_schedule_would_start_at_once()
+    {
+        await SeedPeopleAsync();
+        static ScheduleRule Every(int days, DateOnly start) => new(Recurrence.EveryNDays, start, new TimeOnly(9, 0), "UTC", 1, days, 7, 5);
+        var past = Every(30, new DateOnly(2026, 11, 20));
+        var ids = new Dictionary<string, long>();
+        long folder = 0;
+        await WithDbAsync(async db =>
+        {
+            var source = await db.Sources.FirstAsync();
+            // The next date is 10.12.2026; nobody is due before.
+            db.Settings.Add(new Settings { FallbackEmail = "f@example.test", BaseUrl = "https://acre.test", ScheduleJson = ScheduleRule.Write(Every(30, new DateOnly(2026, 12, 10))) });
+            var it = new Folder { Name = "IT" };
+            db.Folders.Add(it);
+            foreach (var name in new[] { "Free", "Placed", "Own", "Paused", "Done", "Removed" })
+                db.Objects.Add(new DirectoryObject { SourceId = source.Id, ExternalId = name, Kind = ObjectKind.Group, Name = name, Missing = name == "Removed" });
+            await db.SaveChangesAsync();
+            folder = it.Id;
+            foreach (var item in await db.Objects.Where(o => o.Kind == ObjectKind.Group).ToArrayAsync())
+                ids[item.Name] = item.Id;
+            db.GroupSettings.AddRange(new GroupSetting { GroupId = ids["Placed"], FolderId = folder },
+                new GroupSetting { GroupId = ids["Own"], ScheduleJson = ScheduleRule.Write(Every(90, new DateOnly(2027, 1, 1))) },
+                new GroupSetting { GroupId = ids["Paused"], PauseReason = "Later" },
+                new GroupSetting { GroupId = ids["Done"], LastScheduledAt = new DateTimeOffset(2026, 11, 20, 9, 0, 0, TimeSpan.Zero) });
+            await db.SaveChangesAsync();
+        });
+        await WithDbAsync(async db =>
+        {
+            var forecasts = new Acre.Reviews.ScheduleForecast(db, clock);
+            async Task<string> After(long? group, long? within, ScheduleRule? rule, bool paused = false)
+            {
+                var result = await forecasts.AfterAsync(new Acre.Reviews.ScheduleChange(group, within, rule, paused), default);
+                return $"{result.Starts} {(result.Next.Count == 0 ? "none" : result.Next[0].ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture))}";
+            }
+            // Free and Placed; not the item with its own schedule, the paused one, the removed one, or the one that had this date.
+            Assert.Equal("2 2026-12-20", await After(null, null, past));
+            Assert.Equal("0 2026-12-10", await After(null, null, Every(30, new DateOnly(2026, 12, 10))));
+            Assert.Equal("1 2026-12-20", await After(null, folder, past));
+            Assert.Equal("0 2026-12-10", await After(null, folder, null));
+            Assert.Equal("0 2026-12-10", await After(ids["Placed"], null, null));
+            Assert.Equal("1 2026-12-20", await After(ids["Own"], null, past));
+            Assert.Equal("0 2026-12-10", await After(ids["Own"], null, null));
+            Assert.Equal("0 none", await After(ids["Paused"], null, past, paused: true));
+            Assert.Equal("1 2026-12-20", await After(ids["Paused"], null, past));
+            Assert.Equal("0 2026-12-20", await After(ids["Done"], null, past));
+            Assert.False((await forecasts.AfterAsync(new Acre.Reviews.ScheduleChange(ids["Removed"], null, past), default)).Scheduled);
+            // Nothing was changed by asking.
+            Assert.Null((await db.Folders.AsNoTracking().SingleAsync()).ScheduleJson);
+        });
+    }
+
     private async Task<(long Alice, long Bob)> SeedPeopleAsync()
     {
         (long, long) ids = default;

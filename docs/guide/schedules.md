@@ -18,6 +18,20 @@ reminder after 5 days.
 | **Response window in days** | How long the owner has to decide. Must be shorter than the interval (7 for weekly, 28 for monthly). |
 | **Send a reminder after this many days** | Must be at least 1 day after the invitation and before the deadline. |
 
+## Next reviews
+
+Below the fields, Acre lists the next three dates of the schedule with their weekday, and updates them while you edit.
+The page of a review item or folder also shows its **Next review**, with inherited schedules and pauses taken into
+account. *Starts shortly* means that the review is due and starts within the next minutes.
+
+The dates cover scheduled reviews only. A manual review, or a membership change set to *Start a review*, can start
+one sooner.
+
+> [!IMPORTANT]
+> A schedule whose latest date has already passed starts a review **right away** for every review item that had none for
+> that date, and closes a review that is still open as expired. Before you save such a schedule, Acre shows how many
+> reviews would start, and saves only after you confirm. To start later, choose a start date in the future.
+
 ## Overrides and pauses
 
 A review item follows the first schedule it finds: its own, then the schedule of its folder or the nearest parent folder

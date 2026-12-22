@@ -67,6 +67,12 @@ public sealed class Ui(Text text, SiteDefaults defaults)
     public string Msg(Msg message) => text.Render(Formatting, message);
     public string Time(DateTimeOffset? value, string noneKey = "common.none") => value is { } at ? text.Time(Formatting, at) : T(noneKey);
     public string Stamp(DateTimeOffset? value, string noneKey = "common.none") => value is { } at ? text.Stamp(Formatting, at) : T(noneKey);
+    /// <summary>An occurrence with its weekday, in the time zone of its schedule.</summary>
+    public string Occurrence(DateTimeOffset value, string zoneId)
+    {
+        var own = TimeZoneInfo.TryFindSystemTimeZoneById(zoneId, out var zone) ? Cultures.Formatting(Language, zone) : Formatting;
+        return TimeZoneInfo.ConvertTime(value, own.Zone).ToString("dddd", own.Culture) + ", " + text.Time(own, value);
+    }
     public string Date(DateOnly value) => text.Date(Formatting, value);
     public string Enum<T>(T value) where T : struct, System.Enum => text.Enum(Formatting, value);
     public string Number(long value) => value.ToString("N0", Formatting.Culture);

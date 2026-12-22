@@ -14,7 +14,8 @@ namespace Acre.Pages.Admin;
 
 [Requires(ConsoleRole.Admin)]
 public sealed class SettingsModel(AcreDb db, AdministrationService administration, OrganizationService organization,
-    SmtpSettings smtpSettings, Branding branding, CertificateService certificates, MailControl mailControl) : AdminPage
+    SmtpSettings smtpSettings, Branding branding, CertificateService certificates, MailControl mailControl,
+    Acre.Reviews.ScheduleForecast forecasts) : AdminPage
 {
     public static readonly IReadOnlyList<(string Key, string Icon)> Tabs =
         [("general", "building"), ("schedule", "calendar"), ("email", "mail"), ("mails", "mail-cog"), ("branding", "palette"), ("certificate", "certificate"), ("trust", "shield-lock"), ("access", "lock"), ("administrators", "users"), ("sign-in", "key"), ("exports", "table-export")];
@@ -29,6 +30,8 @@ public sealed class SettingsModel(AcreDb db, AdministrationService administratio
     public BrandForm Appearance { get; private set; } = null!;
     public DefaultsForm Defaults { get; private set; } = null!;
     public ScheduleInput Schedule { get; private set; } = null!;
+    /// <summary>What the schedule in the form leads to; only on its tab.</summary>
+    public SchedulePreview? Preview { get; private set; }
     public ChangePolicy ChangePolicy { get; private set; }
     public TimeOnly?[] ChangeTimes { get; private set; } = [null, null];
     public MailInput Smtp { get; private set; } = null!;
@@ -67,11 +70,23 @@ public sealed class SettingsModel(AcreDb db, AdministrationService administratio
             return "notice.defaults-saved";
         }, ct);
 
-    public Task<IActionResult> OnPostScheduleAsync(ScheduleInput schedule, CancellationToken ct)
+    /// <summary>Asked for while the schedule is edited: its next dates and what saving would start. Saves nothing.</summary>
+    public async Task<IActionResult> OnPostSchedulePreviewAsync(ScheduleInput schedule, int? confirmStarts, CancellationToken ct)
+    {
+        ModelState.Clear();
+        return Partial("_SchedulePreview", await SchedulePreview.ForAsync(forecasts, schedule, null, null, confirmStarts, ct));
+    }
+
+    public async Task<IActionResult> OnPostScheduleAsync(ScheduleInput schedule, int? confirmStarts, CancellationToken ct)
     {
         if (!schedule.TryRule(out var rule, out var error))
             Error(error!);
-        return SaveAsync(async () => await organization.SetGlobalScheduleAsync(rule!, Actor, ct) ? "notice.schedule-saved" : "notice.no-changes", ct);
+        Preview = await SchedulePreview.ForAsync(forecasts, schedule, null, null, confirmStarts, ct);
+        if (Preview.NeedsConsent)
+            Error("err.schedule-starts", Preview.Forecast!.Starts);
+        if (!ModelState.IsValid)
+            return await ShowAsync(ct, schedule);
+        return await SaveAsync(async () => await organization.SetGlobalScheduleAsync(rule!, Actor, ct) ? "notice.schedule-saved" : "notice.no-changes", ct);
     }
 
     public Task<IActionResult> OnPostChangesAsync(ChangePolicy changePolicy, TimeOnly? changeTime1, TimeOnly? changeTime2, CancellationToken ct)
@@ -163,7 +178,7 @@ public sealed class SettingsModel(AcreDb db, AdministrationService administratio
         }
     }
 
-    private async Task<IActionResult> ShowAsync(CancellationToken ct)
+    private async Task<IActionResult> ShowAsync(CancellationToken ct, ScheduleInput? posted = null)
     {
         var settings = await db.Settings.AsNoTracking().SingleAsync(ct);
         Defaults = new DefaultsForm
@@ -171,7 +186,9 @@ public sealed class SettingsModel(AcreDb db, AdministrationService administratio
             FallbackEmail = settings.FallbackEmail, BaseUrl = settings.BaseUrl, SnapshotHours = settings.SnapshotHours,
             RetentionDays = settings.RetentionDays, Language = settings.Language
         };
-        Schedule = ScheduleInput.From(ScheduleRule.Read(settings.ScheduleJson));
+        Schedule = posted ?? ScheduleInput.From(ScheduleRule.Read(settings.ScheduleJson));
+        if (Tab == "schedule")
+            Preview ??= await SchedulePreview.ForAsync(forecasts, Schedule, null, null, null, ct);
         ChangePolicy = settings.ChangePolicy;
         var changeTimes = ChangeMail.Parse(settings.ChangeMailTimes) ?? ChangeMail.Parse(ChangeMail.DefaultTimes)!;
         ChangeTimes = [changeTimes[0], changeTimes.Length > 1 ? changeTimes[1] : null];

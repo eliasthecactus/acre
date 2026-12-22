@@ -13,7 +13,7 @@ namespace Acre.Pages.Admin;
 /// The root is virtual: folders and groups without a parent sit in it, and its reviews go to the fallback mailbox.
 /// </summary>
 [Requires(ConsoleRole.Maintainer)]
-public sealed class FoldersModel(AcreDb db, OrganizationService organization) : AdminPage
+public sealed class FoldersModel(AcreDb db, OrganizationService organization, Acre.Reviews.ScheduleForecast forecasts) : AdminPage
 {
     /// <summary>Rows shown in the exceptions and unplaced tables; bulk actions handle at most this many at once.</summary>
     public const int TableLimit = OrganizationService.MaxBulk;
@@ -41,6 +41,10 @@ public sealed class FoldersModel(AcreDb db, OrganizationService organization) : 
     /// <summary>The dynamic rules that fill the selected folder.</summary>
     public FolderRule[] Rules { get; private set; } = [];
     public ScheduleInput Schedule { get; private set; } = new();
+    /// <summary>What the schedule in the form leads to.</summary>
+    public SchedulePreview Preview { get; private set; } = null!;
+    /// <summary>When the next scheduled reviews start, by the saved schedule; null on the root.</summary>
+    public Acre.Reviews.Forecast? Upcoming { get; private set; }
     /// <summary>For the selected folder: the ancestor whose schedule and change policy it inherits (null: installation-wide).</summary>
     public Folder? ScheduleFolder { get; private set; }
     public ChangePolicy InheritedPolicy { get; private set; }
@@ -143,13 +147,26 @@ public sealed class FoldersModel(AcreDb db, OrganizationService organization) : 
         return RedirectToPage(new { id });
     }
 
-    public async Task<IActionResult> OnPostScheduleAsync(long id, ScheduleInput schedule, CancellationToken ct)
+    /// <summary>Asked for while the schedule is edited: its next dates and what saving would start. Saves nothing.</summary>
+    public async Task<IActionResult> OnPostSchedulePreviewAsync(long id, ScheduleInput schedule, int? confirmStarts, CancellationToken ct)
+    {
+        ModelState.Clear();
+        return Partial("_SchedulePreview", await SchedulePreview.ForAsync(forecasts, schedule, null, id, confirmStarts, ct));
+    }
+
+    public async Task<IActionResult> OnPostScheduleAsync(long id, ScheduleInput schedule, int? confirmStarts, CancellationToken ct)
     {
         ScheduleRule? rule = null;
         if (schedule.Override && !schedule.TryRule(out rule, out var error))
         {
             Error(error!);
-            return await ShowAsync(id, ct);
+            return await ShowAsync(id, ct, posted: schedule, preview: await SchedulePreview.ForAsync(forecasts, schedule, null, id, confirmStarts, ct));
+        }
+        var preview = await SchedulePreview.ForAsync(forecasts, schedule, null, id, confirmStarts, ct);
+        if (preview.NeedsConsent)
+        {
+            Error("err.schedule-starts", preview.Forecast!.Starts);
+            return await ShowAsync(id, ct, posted: schedule, preview: preview);
         }
         try
         {
@@ -194,7 +211,8 @@ public sealed class FoldersModel(AcreDb db, OrganizationService organization) : 
         }
     }
 
-    private async Task<IActionResult> ShowAsync(long? id, CancellationToken ct, long? createOwner = null)
+    private async Task<IActionResult> ShowAsync(long? id, CancellationToken ct, long? createOwner = null, ScheduleInput? posted = null,
+        SchedulePreview? preview = null)
     {
         if (OwnerQuery?.Length > 200)
         {
@@ -222,6 +240,10 @@ public sealed class FoldersModel(AcreDb db, OrganizationService organization) : 
             var (inheritedSchedule, scheduleFolder) = FolderInheritance.Schedule(folders, Selected.ParentId);
             ScheduleFolder = Organization.Folder(scheduleFolder);
             Schedule = ScheduleInput.From(ScheduleRule.Read(Selected.ScheduleJson ?? inheritedSchedule ?? settings.ScheduleJson), Selected.ScheduleJson is not null);
+            var saved = await SchedulePreview.ForAsync(forecasts, Schedule, null, Selected.Id, null, ct);
+            Upcoming = saved.Forecast;
+            Preview = preview ?? saved;
+            Schedule = posted ?? Schedule;
             var (inheritedPolicy, policyFolder) = FolderInheritance.Policy(folders, Selected.ParentId);
             InheritedPolicy = inheritedPolicy ?? settings.ChangePolicy;
             PolicyFolder = Organization.Folder(policyFolder);

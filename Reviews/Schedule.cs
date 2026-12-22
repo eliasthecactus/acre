@@ -47,6 +47,41 @@ public static class Schedule
             : null;
     }
 
+    /// <summary>The next occurrences after <paramref name="now"/>, soonest first.</summary>
+    internal static List<DateTimeOffset> Upcoming(ScheduleRule rule, TimeZoneInfo zone, DateTimeOffset now, int count)
+    {
+        var found = new List<DateTimeOffset>();
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone).DateTime);
+        for (var day = OnOrAfter(rule, today); day is { } candidate && found.Count < count;
+             day = candidate < DateOnly.MaxValue ? OnOrAfter(rule, candidate.AddDays(1)) : null)
+        {
+            var occurrence = Resolve(candidate, rule.SendTime, zone);
+            if (occurrence > now)
+                found.Add(occurrence);
+        }
+        return found;
+    }
+
+    /// <summary>Null only at the end of the calendar.</summary>
+    private static DateOnly? OnOrAfter(ScheduleRule rule, DateOnly day)
+    {
+        if (day < rule.Start)
+            day = rule.Start;
+        if (day.Year >= DateOnly.MaxValue.Year - 11)
+            return null;
+        if (rule.Recurrence != Recurrence.Monthly)
+        {
+            var interval = rule.Recurrence == Recurrence.Weekly ? 7 : rule.IntervalDays;
+            var past = (day.DayNumber - rule.Start.DayNumber) % interval;
+            return past == 0 ? day : day.AddDays(interval - past);
+        }
+        var candidate = MonthlyDay(day.Year, day.Month, rule.MonthDay);
+        if (candidate >= day)
+            return candidate;
+        var next = new DateOnly(day.Year, day.Month, 1).AddMonths(1);
+        return MonthlyDay(next.Year, next.Month, rule.MonthDay);
+    }
+
     private static DateOnly? OnOrBefore(ScheduleRule rule, DateOnly day)
     {
         if (day < rule.Start)

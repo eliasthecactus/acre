@@ -2090,5 +2090,14 @@
   "rules.fit.taken": "Andere Regel zuerst",
   "rules.fit.taken-hint": "Eingeordnet durch",
   "err.rule-regex": "Das ist kein gültiger regulärer Ausdruck: {0} (Problem bei Zeichen {1})",
-  "err.rule-regex-unsupported": "Acre kann diesen regulären Ausdruck nicht verwenden: {0}. Lookaround, Rückverweise und sehr grosse Wiederholungen sind nicht möglich."
+  "err.rule-regex-unsupported": "Acre kann diesen regulären Ausdruck nicht verwenden: {0}. Lookaround, Rückverweise und sehr grosse Wiederholungen sind nicht möglich.",
+  "sched.next": "Nächste Überprüfung",
+  "sched.next-now": "Startet in Kürze",
+  "sched.upcoming": "Nächste Überprüfungen mit diesem Zeitplan",
+  "sched.upcoming-paused": "Keine, solange geplante Überprüfungen pausiert sind.",
+  "sched.starts": "Beim Speichern starten sofort {0:N0} Überprüfung(en): Der Termin {1} ist bereits vorbei, und diese Prüfobjekte hatten dafür noch keine Überprüfung.",
+  "sched.starts-replaced": "{0:N0} offene Überprüfung(en) werden als abgelaufen geschlossen und ersetzt.",
+  "sched.starts-hint": "Für einen späteren Start wählen Sie ein Startdatum in der Zukunft.",
+  "sched.starts-confirm": "{0:N0} Überprüfung(en) jetzt starten",
+  "err.schedule-starts": "Nicht gespeichert: Dieser Zeitplan würde sofort {0:N0} Überprüfung(en) starten. Bestätigen Sie das unter dem Zeitplan oder wählen Sie ein Startdatum in der Zukunft."
 }

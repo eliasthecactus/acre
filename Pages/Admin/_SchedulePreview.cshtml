@@ -1,0 +1,40 @@
+@model SchedulePreview
+@if (Model.Problem is { } problem)
+{
+    <div class="text-danger"><icon name="alert-circle" class="icon-sm" /> @Ui.Msg(problem)</div>
+}
+else if (Model.Forecast is { } forecast)
+{
+    <div class="fw-medium"><icon name="calendar-event" class="icon-sm" /> @Ui.T("sched.upcoming")</div>
+    @if (forecast.Paused)
+    {
+        <div class="text-secondary">@Ui.T("sched.upcoming-paused")</div>
+    }
+    else
+    {
+        <ol class="list-unstyled mb-0 text-secondary">
+            @foreach (var occurrence in forecast.Next)
+            {
+                <li>@Ui.Occurrence(occurrence, forecast.Rule.TimeZone)</li>
+            }
+        </ol>
+    }
+    @if (forecast.Starts > 0)
+    {
+        <div class="alert alert-warning mt-3 mb-0" role="alert">
+            <div class="alert-icon"><icon name="alert-triangle" /></div>
+            <div>
+                <div>@Ui.T("sched.starts", forecast.Starts, Ui.Occurrence(forecast.Latest!.Value, forecast.Rule.TimeZone))</div>
+                @if (forecast.Replaced > 0)
+                {
+                    <div>@Ui.T("sched.starts-replaced", forecast.Replaced)</div>
+                }
+                <div class="text-secondary">@Ui.T("sched.starts-hint")</div>
+                <label class="form-check mt-2 mb-0">
+                    <input type="checkbox" class="form-check-input" name="confirmStarts" value="@forecast.Starts" checked="@(!Model.NeedsConsent)" />
+                    <span class="form-check-label">@Ui.T("sched.starts-confirm", forecast.Starts)</span>
+                </label>
+            </div>
+        </div>
+    }
+}

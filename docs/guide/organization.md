@@ -40,6 +40,7 @@ A review item's page shows:
 - **Platform placement**: the folder the review item belongs to, and whether it was placed by hand or by a
   [dynamic rule](#dynamic-rules).
 - **Review schedule**: global, from a folder, the review item's own or paused. See [Review schedules](schedules.md).
+- **Next review**: when the next scheduled review starts. See [Next reviews](schedules.md#next-reviews).
 - **Description for the owner**: an optional text of up to 2,000 characters, for example what the review item grants.
   When set, the owner sees it in the review portal and in change summaries; when empty, nothing is shown.
 - **When members change**: what Acre does with membership changes of this review item (see below).

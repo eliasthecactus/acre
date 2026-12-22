@@ -171,6 +171,7 @@ builder.Services.AddScoped<SsoSettings>();
 builder.Services.AddSingleton<Documentation>();
 builder.Services.AddScoped<Branding>();
 builder.Services.AddScoped<ReviewService>();
+builder.Services.AddScoped<ScheduleForecast>();
 builder.Services.AddSingleton<Acre.Pages.Review.ReviewSession>();
 builder.Services.AddScoped<IOutboxParticipant, ReviewMail>();
 builder.Services.AddHostedService<AcreWorker>();

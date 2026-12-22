@@ -228,32 +228,7 @@ public sealed partial class ReviewService
     {
         var now = time.GetUtcNow();
         var folders = await db.Folders.AsNoTracking().ToDictionaryAsync(f => f.Id, ct);
-        var candidates = await (from obj in db.Objects.AsNoTracking()
-                                join source in db.Sources.AsNoTracking() on obj.SourceId equals source.Id
-                                join config in db.GroupSettings.AsNoTracking() on obj.Id equals config.GroupId into configs
-                                from config in configs.DefaultIfEmpty()
-                                where obj.Kind == ObjectKind.Group && !obj.Missing && !obj.Foreign && source.Enabled &&
-                                    (config == null || config.PauseReason == null) &&
-                                    !GroupLinks.Query(db).Any(l => l.CopyId == obj.Id)
-                                orderby obj.Id
-                                select new { obj.Id, Rule = config == null ? null : config.ScheduleJson,
-                                    FolderId = config == null ? null : config.FolderId,
-                                    Last = config == null ? null : config.LastScheduledAt }).ToArrayAsync(ct);
-        var latest = new Dictionary<string, DateTimeOffset?>(StringComparer.Ordinal);
-        var due = new List<long>();
-        foreach (var candidate in candidates)
-        {
-            var json = candidate.Rule ?? FolderInheritance.Schedule(folders, candidate.FolderId).Json ?? settings.ScheduleJson;
-            if (!latest.TryGetValue(json, out var occurrence))
-            {
-                var rule = ScheduleRule.Read(json);
-                occurrence = Schedule.Validate(rule, out var zone) is null ? Schedule.Latest(rule, zone, now) : null;
-                latest.Add(json, occurrence);
-            }
-            if (occurrence is not null && !(candidate.Last >= occurrence))
-                due.Add(candidate.Id);
-        }
-        return due;
+        return ScheduleForecast.Due(await ScheduleForecast.Items(db).ToArrayAsync(ct), folders, settings.ScheduleJson, now);
     }
 
     // Call with the write lock held: check supersession, removal, graph completeness and route.

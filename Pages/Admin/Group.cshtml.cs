@@ -10,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Acre.Pages.Admin;
 
 [Requires(ConsoleRole.Maintainer)]
-public sealed class GroupModel(AcreDb db, OrganizationService organization, ReviewService reviews) : AdminPage
+public sealed class GroupModel(AcreDb db, OrganizationService organization, ReviewService reviews, ScheduleForecast forecasts) : AdminPage
 {
     [BindProperty(SupportsGet = true)] public string? OwnerQuery { get; set; }
 
@@ -25,6 +25,10 @@ public sealed class GroupModel(AcreDb db, OrganizationService organization, Revi
     public const long Automatic = -1;
     public long Placement { get; private set; }
     public ScheduleInput Schedule { get; private set; } = null!;
+    /// <summary>What the schedule in the form leads to.</summary>
+    public SchedulePreview Preview { get; private set; } = null!;
+    /// <summary>When the next scheduled review starts, by the saved schedule.</summary>
+    public Forecast Upcoming { get; private set; } = null!;
     public Acre.Data.Review? ActiveReview { get; private set; }
     public Acre.Administration.ChangeRow[] Changes { get; private set; } = [];
     /// <summary>The folder whose schedule the group follows without its own, or null for the installation's.</summary>
@@ -59,7 +63,14 @@ public sealed class GroupModel(AcreDb db, OrganizationService organization, Revi
             _ => await organization.MoveGroupAsync(id, folderId, Actor, ct)
         }, ct);
 
-    public Task<IActionResult> OnPostScheduleAsync(long id, ScheduleInput schedule, CancellationToken ct)
+    /// <summary>Asked for while the schedule is edited: its next dates and what saving would start. Saves nothing.</summary>
+    public async Task<IActionResult> OnPostSchedulePreviewAsync(long id, ScheduleInput schedule, int? confirmStarts, CancellationToken ct)
+    {
+        ModelState.Clear();
+        return Partial("_SchedulePreview", await SchedulePreview.ForAsync(forecasts, schedule, id, null, confirmStarts, ct));
+    }
+
+    public async Task<IActionResult> OnPostScheduleAsync(long id, ScheduleInput schedule, int? confirmStarts, CancellationToken ct)
     {
         ScheduleRule? rule = null;
         if (schedule.Override && !schedule.TryRule(out rule, out var error))
@@ -67,7 +78,12 @@ public sealed class GroupModel(AcreDb db, OrganizationService organization, Revi
         var reason = schedule.Paused ? AdminInput.Optional(schedule.PauseReason) : null;
         if (schedule.Paused && reason is null)
             Error("err.pause-reason");
-        return SaveAsync(id, () => organization.SetGroupScheduleAsync(id, rule, reason, Actor, ct), ct);
+        var preview = await SchedulePreview.ForAsync(forecasts, schedule, id, null, confirmStarts, ct);
+        if (preview.NeedsConsent)
+            Error("err.schedule-starts", preview.Forecast!.Starts);
+        if (!ModelState.IsValid)
+            return await ShowAsync(id, ct, schedule, preview);
+        return await SaveAsync(id, () => organization.SetGroupScheduleAsync(id, rule, reason, Actor, ct), ct);
     }
 
     public async Task<IActionResult> OnPostStartAsync(long id, CancellationToken ct)
@@ -103,7 +119,7 @@ public sealed class GroupModel(AcreDb db, OrganizationService organization, Revi
         }
     }
 
-    private async Task<IActionResult> ShowAsync(long id, CancellationToken ct)
+    private async Task<IActionResult> ShowAsync(long id, CancellationToken ct, ScheduleInput? posted = null, SchedulePreview? preview = null)
     {
         var row = await AdminQueries.Groups(db).SingleOrDefaultAsync(g => g.Group.Id == id, ct);
         if (row is null)
@@ -129,6 +145,10 @@ public sealed class GroupModel(AcreDb db, OrganizationService organization, Revi
         ScheduleFolder = Organization.Folder(scheduleFolder);
         var schedule = row.Setting?.ScheduleJson;
         Schedule = ScheduleInput.From(ScheduleRule.Read(schedule ?? inheritedSchedule ?? settings.ScheduleJson), schedule is not null, row.Setting?.PauseReason);
+        var current = await SchedulePreview.ForAsync(forecasts, Schedule, id, null, null, ct);
+        Upcoming = current.Forecast ?? await forecasts.AfterAsync(new ScheduleChange(id, null, null), ct);
+        Preview = preview ?? current;
+        Schedule = posted ?? Schedule;
         var (inheritedPolicy, policyFolder) = FolderInheritance.Policy(folders, FolderId);
         InheritedPolicy = inheritedPolicy ?? settings.ChangePolicy;
         PolicyFolder = Organization.Folder(policyFolder);

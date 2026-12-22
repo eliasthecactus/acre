@@ -1,0 +1,17 @@
+@model Acre.Reviews.Forecast
+@if (Model.Paused)
+{
+    <span class="badge bg-orange-lt"><icon name="player-pause" class="icon-sm" /> @Ui.T("groups.paused")</span>
+}
+else if (Model.Due)
+{
+    <span>@Ui.T("sched.next-now")</span>
+}
+else if (!Model.Scheduled || Model.Next.Count == 0)
+{
+    <span class="text-secondary">@Ui.T("common.none")</span>
+}
+else
+{
+    <span>@Ui.Occurrence(Model.Next[0], Model.Rule.TimeZone)</span>
+}

@@ -2090,5 +2090,14 @@
   "rules.fit.taken": "Another rule first",
   "rules.fit.taken-hint": "Taken by",
   "err.rule-regex": "This is not a valid regular expression: {0} (problem at character {1})",
-  "err.rule-regex-unsupported": "Acre cannot use this regular expression: {0}. Look-around, back references and very large repetitions are not possible."
+  "err.rule-regex-unsupported": "Acre cannot use this regular expression: {0}. Look-around, back references and very large repetitions are not possible.",
+  "sched.next": "Next review",
+  "sched.next-now": "Starts shortly",
+  "sched.upcoming": "Next reviews with this schedule",
+  "sched.upcoming-paused": "None while scheduled reviews are paused.",
+  "sched.starts": "Saving starts {0:N0} review(s) right away: the date {1} has already passed, and these review items had no review for it.",
+  "sched.starts-replaced": "{0:N0} open review(s) are closed as expired and replaced.",
+  "sched.starts-hint": "To start later, choose a start date in the future.",
+  "sched.starts-confirm": "Start {0:N0} review(s) now",
+  "err.schedule-starts": "Not saved: this schedule would start {0:N0} review(s) right away. Confirm that below the schedule, or choose a start date in the future."
 }

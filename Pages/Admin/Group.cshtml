@@ -120,6 +120,13 @@
                             </div>
                         </div>
                     }
+                    @if (linked is null)
+                    {
+                        <div class="datagrid-item">
+                            <div class="datagrid-title">@Ui.T("sched.next")</div>
+                            <div class="datagrid-content"><partial name="_NextReview" model="Model.Upcoming" /></div>
+                        </div>
+                    }
                     <div class="datagrid-item">
                         <div class="datagrid-title">@Ui.T("group.object-id")</div>
                         <div class="datagrid-content"><code class="text-break">@group.ExternalId</code></div>
@@ -262,7 +269,7 @@
                     <div class="col-12 form-hint">@Ui.T("changes.policy-explain")</div>
                 </div>
             </form>
-            <form method="post" asp-page-handler="Schedule" class="card">
+            <form method="post" asp-page-handler="Schedule" class="card" data-schedule-preview="@Url.Page("Group", "SchedulePreview", new { id = group.Id })">
                 <div class="card-header">
                     <div>
                         <h2 class="card-title">@Ui.T("group.schedule")</h2>
@@ -299,6 +306,7 @@
                     </label>
                     <label class="form-label" asp-for="Schedule.PauseReason">@Ui.T("field.pause-reason")</label>
                     <input asp-for="Schedule.PauseReason" class="form-control" maxlength="1000" />
+                    <div class="mt-4" data-schedule-result aria-live="polite"><partial name="_SchedulePreview" model="Model.Preview" /></div>
                 </div>
                 <div class="card-footer d-flex align-items-center">
                     @if (User.IsAdmin())

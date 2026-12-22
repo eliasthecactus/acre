@@ -117,6 +117,29 @@ public sealed class ScheduleInput
     }
 }
 
+/// <summary>What the schedule in a form leads to: its next dates, and what saving would start at once.</summary>
+public sealed class SchedulePreview
+{
+    public Forecast? Forecast { get; private init; }
+    public Msg? Problem { get; private init; }
+    /// <summary>The number of immediate starts the reader has agreed to.</summary>
+    public int Confirmed { get; private init; }
+    public bool NeedsConsent => Forecast is { } forecast && forecast.Starts > Confirmed;
+
+    internal static async Task<SchedulePreview> ForAsync(ScheduleForecast forecasts, ScheduleInput input, long? groupId, long? folderId,
+        int? confirmed, CancellationToken ct)
+    {
+        ScheduleRule? rule = null;
+        // Only the installation-wide schedule has no switch: it always has a rule of its own.
+        if ((input.Override || (groupId is null && folderId is null)) && !input.TryRule(out rule, out var error))
+            return new SchedulePreview { Problem = error };
+        return new SchedulePreview
+        {
+            Forecast = await forecasts.AfterAsync(new ScheduleChange(groupId, folderId, rule, input.Paused), ct), Confirmed = Math.Max(confirmed ?? 0, 0)
+        };
+    }
+}
+
 public sealed class OwnerChoice
 {
     public long Id { get; init; }

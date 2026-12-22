@@ -296,34 +296,48 @@
     });
   });
 
-  // The rule form shows what the rule matches while typing. The server decides; only the newest answer is shown.
-  var ruleForm = document.querySelector("form[data-rule-test]");
-  var ruleResult = document.querySelector("[data-rule-test-result]");
-  if (ruleForm && ruleResult && window.fetch) {
-    var ruleTimer, ruleRequest = 0;
-    var testRule = function () {
-      clearTimeout(ruleTimer);
-      var current = ++ruleRequest;
-      fetch(ruleForm.getAttribute("data-rule-test"), {
-        method: "POST", body: new FormData(ruleForm), headers: { "X-Requested-With": "fetch" }, credentials: "same-origin", redirect: "error"
+  // Forms that show what they would do while they are filled in. The server decides; only the newest answer is shown.
+  var livePreview = function (form, address, result) {
+    var timer, request = 0;
+    var ask = function () {
+      clearTimeout(timer);
+      var current = ++request;
+      fetch(address, {
+        method: "POST", body: new FormData(form), headers: { "X-Requested-With": "fetch" }, credentials: "same-origin", redirect: "error"
       }).then(function (response) {
         if (!response.ok) throw new Error();
         return response.text();
       }).then(function (html) {
-        if (current === ruleRequest) ruleResult.innerHTML = html;
-      }).catch(function () { /* The button still tests with a full page. */ });
+        if (current === request) result.innerHTML = html;
+      }).catch(function () { /* The server checks again when the form is sent. */ });
     };
-    var testSoon = function () {
-      clearTimeout(ruleTimer);
-      ruleTimer = setTimeout(testRule, 350);
+    var soon = function (event) {
+      // A choice inside the result is sent with the form and changes nothing about it.
+      if (event && result.contains(event.target)) return;
+      clearTimeout(timer);
+      timer = setTimeout(ask, 350);
     };
+    form.addEventListener("input", soon);
+    form.addEventListener("change", soon);
+    return { now: ask, soon: soon };
+  };
+
+  // The rule form shows what the rule matches.
+  var ruleForm = document.querySelector("form[data-rule-test]");
+  var ruleResult = document.querySelector("[data-rule-test-result]");
+  if (ruleForm && ruleResult && window.fetch) {
+    var ruleTest = livePreview(ruleForm, ruleForm.getAttribute("data-rule-test"), ruleResult);
     var sample = document.getElementById("rule-sample");
-    ruleForm.addEventListener("input", testSoon);
-    ruleForm.addEventListener("change", testSoon);
-    sample.addEventListener("input", testSoon);
+    sample.addEventListener("input", ruleTest.soon);
     // Enter in the test field tests; it must not save the rule.
     sample.addEventListener("keydown", function (event) {
-      if (event.key === "Enter") { event.preventDefault(); testRule(); }
+      if (event.key === "Enter") { event.preventDefault(); ruleTest.now(); }
     });
   }
+
+  // Schedule forms show their next dates and what saving would start at once.
+  document.querySelectorAll("form[data-schedule-preview]").forEach(function (form) {
+    var dates = form.querySelector("[data-schedule-result]");
+    if (dates && window.fetch) livePreview(form, form.getAttribute("data-schedule-preview"), dates);
+  });
 })();
