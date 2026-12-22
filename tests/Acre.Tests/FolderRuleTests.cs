@@ -56,6 +56,51 @@ public sealed class FolderRuleTests
         Assert.Equal("1>/ 2>/", Plan(rules, Group(1, "Other", folder: 10, rule: 1), Group(2, "Other", folder: 30, rule: 3)));
     }
 
+    [Theory]
+    [InlineData("\U0001F6CF\uFE0F12345_A-Projekt", true)]
+    [InlineData("X \U0001F6CF12345_-projekt alt", true)]
+    [InlineData("\U0001F6CF\uFE0F1234_A-Projekt", false)]
+    [InlineData("\U0001F6CF\uFE0F12345_AB-Projekt", false)]
+    [InlineData("12345_A-Projekt", false)]
+    public void Regular_expressions_match_anywhere_and_emoji_with_or_without_their_colour_sign(string name, bool expected)
+    {
+        var rule = Rule(1, "\U0001F6CF\uFE0F\\d{5}_.?-Projekt", 10, 1, r => r.UseRegex = true);
+        Assert.Equal(expected, new RuleMatcher(rule).Matches(Group(1, name)));
+    }
+
+    [Theory]
+    [InlineData("(a", "err.rule-regex")]
+    [InlineData("(?=a)b", "err.rule-regex-unsupported")]
+    [InlineData("(a)\\1", "err.rule-regex-unsupported")]
+    [InlineData("(a{1000}){1000}", "err.rule-regex-unsupported")]
+    public void Unusable_expressions_are_explained(string pattern, string error) =>
+        Assert.Equal(error, Assert.Throws<Acre.Infrastructure.UserError>(() => new RuleMatcher(Rule(1, pattern, 10, 1, r => r.UseRegex = true))).Text.Key);
+
+    [Fact]
+    public void Patterns_that_differ_only_in_case_are_two_expressions()
+    {
+        Assert.Equal("\\d\n\\D", FolderRuleService.Patterns("\\d\n\\D\n\\d", true));
+        Assert.Equal("app-*", FolderRuleService.Patterns("app-*\nAPP-*", false));
+    }
+
+    [Fact]
+    public void A_test_marks_what_is_new_placed_fixed_or_taken_by_a_rule_further_up()
+    {
+        FolderRule[] rules = [Rule(1, "APP-SAP-*", 10, 1), Rule(2, "APP-*", 20, 2, r => r.Exceptions = "*-TEST"), Rule(3, "*", 30, 3), Rule(4, "APP-X", 40, 0, r => r.Enabled = false)];
+        RuleGroup[] groups = [Group(1, "APP-SAP-A"), Group(2, "APP-B", folder: 20, rule: 2), Group(3, "APP-C", folder: 99), Group(4, "APP-X"), Group(5, "APP-TEST"), Group(6, "Other")];
+        string Fits(FolderRule rule) => string.Join(' ', FolderRules.Test(rule, rules, groups, null).Hits.Select(h => $"{h.Group.Id}:{h.Fit}{h.TakenBy?.Id}"));
+        Assert.Equal("1:Taken1 2:Placed 3:Fixed 4:New", Fits(rules[1]));
+        // A new rule comes last, and a rule that is off is tried as if it were on.
+        Assert.Equal("6:Taken3", Fits(Rule(0, "Oth*", 50, int.MaxValue)));
+        Assert.Equal("4:New", Fits(rules[3]));
+
+        NameResult Name(string name) => FolderRules.Test(rules[1], rules, [], name).Name!;
+        Assert.Equal((true, "APP-*", null, null), (Name("app-new").Fits, Name("app-new").Pattern, Name("app-new").Exception, Name("app-new").TakenBy));
+        Assert.Equal((false, "*-TEST"), (Name(" APP-1-TEST ").Fits, Name("APP-1-TEST").Exception));
+        Assert.Equal(1, Name("APP-SAP-1").TakenBy!.Id);
+        Assert.Null(Name("Other").Pattern);
+    }
+
     [Fact]
     public void Exceptions_source_and_type_narrow_a_rule()
     {

@@ -92,9 +92,43 @@ everything named `APP-SAP-*` in the folder *SAP*. Administrators and maintainers
 | Field | Meaning |
 |---|---|
 | Place in folder | Where matching review items go. |
-| Name patterns | One per line; one match is enough. `*` stands for any characters, `?` for exactly one. The pattern must fit the whole name; upper and lower case do not matter. |
-| Except | Patterns of review items the rule leaves out. |
+| How patterns are written | *Simple, with \* and ?* or [*Regular expression*](#regular-expressions). |
+| Name patterns | One per line; one match is enough, and upper and lower case do not matter. Simple patterns must fit the whole name: `*` stands for any characters, `?` for exactly one. |
+| Except | Patterns of review items the rule leaves out, written the same way. |
 | Source and type | Optional: only review items of one source or one type. |
+
+#### Regular expressions
+
+Regular expressions describe names more precisely. They match **anywhere** in the name; use `^` for its start and `$` for
+its end.
+
+| Expression | Matches |
+|---|---|
+| `\d{5}_.?-Projekt` | Five digits, `_`, at most one more character, then `-Projekt`, as in `Team 12345_A-Projekt`. |
+| `^APP-(SAP\|CRM)-` | Names that start with `APP-SAP-` or `APP-CRM-`. |
+| `-(TEST\|DEV)$` | Names that end with `-TEST` or `-DEV`. |
+| `\.` | A dot. Without the backslash, a dot stands for any character. |
+
+Look-around, back references and very large repetitions are not possible, so that no expression can slow down a
+synchronization. You can use emoji in an expression, but `.` counts most of them as
+two characters: write `.{0,2}` where an emoji may stand.
+
+#### Test a rule
+
+Below the form, **Test the rule** shows while you type what the rule would do. Nothing is saved.
+
+- **Try a name** tells you whether a name matches, which pattern or exception decided, and whether a rule further up
+  takes it first. It checks only the name, not the source and type.
+- The list shows every imported review item that matches, and what the rule does with it:
+
+| Mark | Meaning |
+|---|---|
+| Will be placed | The rule puts it in its folder when you save. |
+| Already placed | This rule has already placed it. |
+| Placed by hand | It matches, but stays where it is. |
+| Another rule first | It matches, but the named rule further up takes it. Change the order to give this rule precedence. |
+
+#### Order and placements by hand
 
 Rules run when you save them and after every successful synchronization, so new review items get their folder, and with it
 their owner, at once. The rules are tried from top to bottom and **the first one that matches decides**; change the

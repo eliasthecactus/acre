@@ -136,7 +136,8 @@
 }
 else if (Model.Edit is { } edit)
 {
-    <form method="post" asp-page="FolderRules" asp-page-handler="Save" asp-route-edit="@edit" class="card">
+    <form method="post" asp-page="FolderRules" asp-page-handler="Save" asp-route-edit="@edit" class="card" id="rule-form"
+          data-rule-test="@Url.Page("FolderRules", "Test", new { edit })">
         <div class="card-header"><h2 class="card-title">@(edit > 0 ? Ui.T("rules.edit") : Ui.T("rules.create"))</h2></div>
         <div class="card-body">
             <partial name="_Errors" />
@@ -166,14 +167,33 @@ else if (Model.Edit is { } edit)
                         <div class="form-hint">@Ui.T("rules.no-folders") <a asp-page="Folders" asp-route-id="">@Ui.T("folders.create")</a></div>
                     }
                 </div>
+                <div class="col-12">
+                    <div class="form-label">@Ui.T("rules.mode")</div>
+                    <label class="form-check form-check-inline mb-0">
+                        <input type="radio" class="form-check-input" name="Form.UseRegex" value="false" checked="@(!form.UseRegex)" data-kind-choice />
+                        <span class="form-check-label">@Ui.T("rules.mode.simple")</span>
+                    </label>
+                    <label class="form-check form-check-inline mb-0">
+                        <input type="radio" class="form-check-input" name="Form.UseRegex" value="true" checked="@form.UseRegex" data-kind-choice />
+                        <span class="form-check-label">@Ui.T("rules.mode.regex")</span>
+                    </label>
+                </div>
                 <div class="col-md-6">
                     <label class="form-label required" for="rule-patterns">@Ui.T("rules.patterns")</label>
-                    <textarea id="rule-patterns" name="Form.Patterns" class="form-control font-monospace" rows="4" required spellcheck="false" placeholder="APP-SAP-*">@form.Patterns</textarea>
-                    <div class="form-hint">@Ui.T("rules.patterns-hint")</div>
+                    <textarea id="rule-patterns" name="Form.Patterns" class="form-control font-monospace" rows="4" required spellcheck="false" placeholder="APP-SAP-*" data-example-false="APP-SAP-*" data-example-true="^APP-SAP-">@form.Patterns</textarea>
+                    <div class="form-hint" data-kind="false">@Ui.T("rules.patterns-hint")</div>
+                    <div class="form-hint" data-kind="true">
+                        @Ui.T("rules.regex-hint")
+                        <ul class="list-unstyled mb-0 mt-1">
+                            <li><code>\d{5}</code> @Ui.T("rules.regex-digits")</li>
+                            <li><code>.</code> @Ui.T("rules.regex-any") <code>.?</code> @Ui.T("rules.regex-optional") <code>.*</code> @Ui.T("rules.regex-many")</li>
+                            <li><code>^</code> @Ui.T("rules.regex-start") <code>$</code> @Ui.T("rules.regex-end") <code>\.</code> @Ui.T("rules.regex-dot")</li>
+                        </ul>
+                    </div>
                 </div>
                 <div class="col-md-6">
                     <label class="form-label" for="rule-exceptions">@Ui.T("rules.exceptions")</label>
-                    <textarea id="rule-exceptions" name="Form.Exceptions" class="form-control font-monospace" rows="4" spellcheck="false" placeholder="*-TEST">@form.Exceptions</textarea>
+                    <textarea id="rule-exceptions" name="Form.Exceptions" class="form-control font-monospace" rows="4" spellcheck="false" placeholder="*-TEST" data-example-false="*-TEST" data-example-true="-TEST$">@form.Exceptions</textarea>
                     <div class="form-hint">@Ui.T("rules.exceptions-hint")</div>
                 </div>
                 <div class="col-md-6">
@@ -210,6 +230,22 @@ else if (Model.Edit is { } edit)
             <button type="submit" class="btn btn-primary ms-auto">@Ui.T("common.save")</button>
         </div>
     </form>
+    <div class="card mt-3">
+        <div class="card-header">
+            <div>
+                <h2 class="card-title">@Ui.T("rules.test")</h2>
+                <div class="card-subtitle">@Ui.T("rules.test-hint")</div>
+            </div>
+        </div>
+        <div class="card-body">
+            <label class="form-label" for="rule-sample">@Ui.T("rules.sample")</label>
+            <div class="row g-2">
+                <div class="col"><input id="rule-sample" name="sample" form="rule-form" value="@Model.Test.Sample" class="form-control font-monospace" maxlength="@FolderRulesModel.SampleLength" autocomplete="off" spellcheck="false" /></div>
+                <div class="col-auto"><button type="submit" form="rule-form" class="btn" formnovalidate formaction="@Url.Page("FolderRules", "Test", new { edit })" data-rule-test-button><icon name="search" class="me-1" /> @Ui.T("rules.test-submit")</button></div>
+            </div>
+        </div>
+        <div data-rule-test-result aria-live="polite"><partial name="_RuleTest" model="Model.Test" /></div>
+    </div>
 }
 else
 {
@@ -256,6 +292,10 @@ else
                                 </td>
                                 <td class="@dim">
                                     <a class="fw-medium" asp-page="FolderRules" asp-route-edit="@rule.Id">@rule.Name</a>
+                                    @if (rule.UseRegex)
+                                    {
+                                        <span class="badge bg-secondary-lt ms-1">@Ui.T("rules.regex-badge")</span>
+                                    }
                                     <div class="text-secondary small font-monospace text-break">@string.Join(", ", FolderRules.Lines(rule.Patterns))</div>
                                     @if (rule.Exceptions is not null)
                                     {

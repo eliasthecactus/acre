@@ -1,0 +1,96 @@
+@model FolderRulesModel.RuleTest
+@using Acre.Organization
+@{
+    const int Limit = FolderRulesModel.PreviewLimit;
+    var tree = Model.Organization;
+}
+@if (Model.Problem is { } problem)
+{
+    <div class="card-body border-top">
+        <div class="alert alert-danger mb-0" role="alert"><div class="alert-icon"><icon name="alert-circle" /></div><div>@Ui.Msg(problem)</div></div>
+    </div>
+}
+else if (Model.Result is not { } result)
+{
+    <div class="card-body border-top text-secondary">@Ui.T("rules.test-empty")</div>
+}
+else
+{
+    if (result.Name is { } name)
+    {
+        <div class="card-body border-top">
+            @if (name.Fits)
+            {
+                <div><span class="badge bg-green-lt"><icon name="check" class="icon-sm" /> @Ui.T("rules.sample-yes")</span> <span class="text-secondary">@Ui.T("rules.sample-pattern")</span> <code>@name.Pattern</code></div>
+                @if (name.TakenBy is { } first)
+                {
+                    <div class="text-warning mt-1">@Ui.T("rules.sample-taken", first.Name)</div>
+                }
+            }
+            else if (name.Pattern is not null)
+            {
+                <div><span class="badge bg-red-lt"><icon name="x" class="icon-sm" /> @Ui.T("rules.sample-no")</span> <span class="text-secondary">@Ui.T("rules.sample-exception")</span> <code>@name.Exception</code></div>
+            }
+            else
+            {
+                <div><span class="badge bg-red-lt"><icon name="x" class="icon-sm" /> @Ui.T("rules.sample-no")</span> <span class="text-secondary">@Ui.T("rules.sample-none")</span></div>
+            }
+        </div>
+    }
+    <div class="card-body border-top">
+        <div class="fw-medium">@Ui.T("rules.hits", result.Hits.Count)</div>
+        @if (result.Hits.Count > 0)
+        {
+            <div class="text-secondary small">@Ui.T("rules.hits-detail", Model.Count(RuleFit.New), Model.Count(RuleFit.Placed), Model.Count(RuleFit.Fixed), Model.Count(RuleFit.Taken))</div>
+        }
+    </div>
+    if (result.Hits.Count > 0)
+    {
+        <div class="table-responsive">
+            <table class="table table-vcenter card-table">
+                <thead>
+                    <tr>
+                        <th scope="col">@Ui.T("groups.col.group")</th>
+                        <th scope="col">@Ui.T("rules.col.now")</th>
+                        <th scope="col">@Ui.T("rules.col.fit")</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var hit in result.Hits.OrderBy(h => h.Fit).Take(Limit))
+                    {
+                        <tr>
+                            <td>
+                                <a class="fw-medium" asp-page="Group" asp-route-id="@hit.Group.Id" target="_blank">@hit.Group.Name</a>
+                                <div class="text-secondary small">@Model.Sources.GetValueOrDefault(hit.Group.SourceId)</div>
+                            </td>
+                            <td class="text-secondary">@tree.Path(hit.Group.FolderId, Ui)</td>
+                            <td>
+                                @switch (hit.Fit)
+                                {
+                                    case RuleFit.New:
+                                        <span class="badge bg-green-lt">@Ui.T("rules.fit.new")</span>
+                                        break;
+                                    case RuleFit.Placed:
+                                        <span class="badge bg-azure-lt">@Ui.T("rules.fit.placed")</span>
+                                        break;
+                                    case RuleFit.Fixed:
+                                        <span class="badge bg-secondary-lt">@Ui.T("rules.fit.fixed")</span>
+                                        <div class="text-secondary small">@Ui.T("rules.fit.fixed-hint")</div>
+                                        break;
+                                    default:
+                                        <span class="badge bg-yellow-lt">@Ui.T("rules.fit.taken")</span>
+                                        <div class="text-secondary small">@Ui.T("rules.fit.taken-hint") <a asp-page="FolderRules" asp-route-edit="@hit.TakenBy!.Id" target="_blank">@hit.TakenBy!.Name</a></div>
+                                        break;
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        if (result.Hits.Count > Limit)
+        {
+            <div class="card-body border-top text-secondary small">@Ui.T("folders.unplaced-more", Limit, result.Hits.Count)</div>
+        }
+    }
+}

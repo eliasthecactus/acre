@@ -289,9 +289,11 @@ public sealed class FolderRule
     public long? FolderId { get; set; }
     /// <summary>The path of the deleted folder, for the warning.</summary>
     public string? LostFolder { get; set; }
-    /// <summary>One pattern per line; * stands for any characters and ? for one.</summary>
+    /// <summary>One pattern per line: with * for any characters and ? for one, or regular expressions (<see cref="UseRegex"/>).</summary>
     public string Patterns { get; set; } = "";
     public string? Exceptions { get; set; }
+    /// <summary>The patterns and exceptions are regular expressions, which match anywhere in the name.</summary>
+    public bool UseRegex { get; set; }
     public long? SourceId { get; set; }
     public string? Type { get; set; }
     /// <summary>Rules are tried in this order; the first that matches wins.</summary>

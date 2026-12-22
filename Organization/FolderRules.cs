@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using Acre.Audit;
 using Acre.Data;
 using Acre.Directory;
@@ -37,7 +38,93 @@ public sealed record RuleAnswer(string? Token, bool? Keep);
 /// <summary>Either applied, with the number of groups that moved and that stayed as fixed, or a preview that needs an answer.</summary>
 public sealed record RuleOutcome(RulePreview? Preview, int Moved = 0, int Kept = 0);
 
-public sealed record RuleInput(string? Name, long? FolderId, string? Patterns, string? Exceptions, long? SourceId, string? Type, bool Enabled);
+public sealed record RuleInput(string? Name, long? FolderId, string? Patterns, string? Exceptions, long? SourceId, string? Type, bool Enabled,
+    bool UseRegex = false);
+
+/// <summary>What a rule does with an item whose name, source and type fit it.</summary>
+public enum RuleFit
+{
+    /// <summary>The rule would place it, and has not yet.</summary>
+    New,
+    /// <summary>The rule already placed it.</summary>
+    Placed,
+    /// <summary>Placed by hand, so no rule moves it.</summary>
+    Fixed,
+    /// <summary>A rule further up matches it too and takes it first.</summary>
+    Taken
+}
+
+public sealed record RuleHit(RuleGroup Group, RuleFit Fit, FolderRule? TakenBy);
+
+/// <summary>Whether a typed name fits: the pattern that matches, and the exception that then leaves it out.</summary>
+public sealed record NameResult(string Name, string? Pattern, string? Exception, FolderRule? TakenBy)
+{
+    public bool Fits => Pattern is not null && Exception is null;
+}
+
+public sealed record RuleTestResult(IReadOnlyList<RuleHit> Hits, NameResult? Name);
+
+/// <summary>The patterns of one rule, prepared once for any number of names.</summary>
+public sealed class RuleMatcher
+{
+    private readonly FolderRule rule;
+    private readonly (string Text, Func<string, bool> Fits)[] patterns, exceptions;
+
+    /// <summary>Throws <see cref="UserError"/> for a line that is no usable regular expression.</summary>
+    public RuleMatcher(FolderRule rule)
+    {
+        this.rule = rule;
+        patterns = Prepare(rule.Patterns);
+        exceptions = Prepare(rule.Exceptions);
+    }
+
+    public bool Matches(RuleGroup group) =>
+        (rule.SourceId is not { } source || source == group.SourceId) &&
+        (rule.Type is not { } type || type == (group.Facet ?? FolderRules.PlainGroup)) &&
+        Pattern(group.Name) is not null && Exception(group.Name) is null;
+
+    /// <summary>The first pattern that fits the name.</summary>
+    public string? Pattern(string name) => First(patterns, name);
+    public string? Exception(string name) => First(exceptions, name);
+
+    private static string? First((string Text, Func<string, bool> Fits)[] lines, string name)
+    {
+        name = Plain(name);
+        return lines.FirstOrDefault(l => l.Fits(name)).Text;
+    }
+
+    private (string, Func<string, bool>)[] Prepare(string? lines) => FolderRules.Lines(lines).Select(line =>
+    {
+        var plain = Plain(line);
+        if (!rule.UseRegex)
+            return (line, (Func<string, bool>)(name => FolderRules.Like(name, plain)));
+        var expression = Expression(line, plain);
+        return (line, expression.IsMatch);
+    }).ToArray();
+
+    /// <summary>
+    /// Without backtracking the time to match grows only with the length of the name, so no expression can stall a
+    /// synchronization. .NET then refuses look-around, back references and very large repetitions.
+    /// </summary>
+    private static Regex Expression(string line, string plain)
+    {
+        try
+        {
+            return new Regex(plain, RegexOptions.NonBacktracking | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        }
+        catch (RegexParseException error)
+        {
+            throw new UserError("err.rule-regex", line, error.Offset);
+        }
+        catch (NotSupportedException)
+        {
+            throw new UserError("err.rule-regex-unsupported", line);
+        }
+    }
+
+    /// <summary>Drops the invisible sign that asks for the coloured form of an emoji: names that look the same are the same.</summary>
+    private static string Plain(string text) => text.Replace("\uFE0F", "", StringComparison.Ordinal);
+}
 
 /// <summary>
 /// Which folder the dynamic rules give a group. The first rule in the list that matches wins; a group placed by hand is
@@ -56,10 +143,33 @@ public static class FolderRules
     public static string[] Lines(string? patterns) =>
         patterns?.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries) ?? [];
 
-    public static bool Matches(FolderRule rule, RuleGroup group) =>
-        (rule.SourceId is not { } source || source == group.SourceId) &&
-        (rule.Type is not { } type || type == (group.Facet ?? PlainGroup)) &&
-        Lines(rule.Patterns).Any(p => Like(group.Name, p)) && !Lines(rule.Exceptions).Any(p => Like(group.Name, p));
+    /// <summary>
+    /// Tries a rule without saving it, as if it were on: every item that fits it and what the rule would do with it, and
+    /// whether a typed name fits. <paramref name="rules"/> are the saved ones; a new rule goes to the end.
+    /// </summary>
+    public static RuleTestResult Test(FolderRule rule, IEnumerable<FolderRule> rules, IEnumerable<RuleGroup> groups, string? name)
+    {
+        var matcher = new RuleMatcher(rule);
+        var before = rules.Where(r => Active(r) && r.Id != rule.Id && (rule.Id == 0 || r.Position < rule.Position ||
+            (r.Position == rule.Position && r.Id < rule.Id))).OrderBy(r => r.Position).ThenBy(r => r.Id).Select(r => (Rule: r, Matcher: new RuleMatcher(r))).ToArray();
+        var hits = new List<RuleHit>();
+        foreach (var group in groups.Where(matcher.Matches))
+        {
+            var first = group.Fixed ? null : before.FirstOrDefault(r => r.Matcher.Matches(group)).Rule;
+            hits.Add(new RuleHit(group, group.Fixed ? RuleFit.Fixed : first is not null ? RuleFit.Taken
+                : rule.Id != 0 && group.RuleId == rule.Id ? RuleFit.Placed : RuleFit.New, first));
+        }
+        NameResult? result = null;
+        if (!string.IsNullOrWhiteSpace(name))
+        {
+            name = name.Trim();
+            result = new NameResult(name, matcher.Pattern(name), matcher.Exception(name), null);
+            // A typed name has no source or type, so only rules without such a limit surely take it first.
+            if (result.Fits)
+                result = result with { TakenBy = before.FirstOrDefault(r => r.Rule is { SourceId: null, Type: null } && r.Matcher.Pattern(name) is not null && r.Matcher.Exception(name) is null).Rule };
+        }
+        return new RuleTestResult(hits, result);
+    }
 
     /// <summary>
     /// Whether the whole text fits the pattern: * stands for any characters, ? for exactly one; case does not matter.
@@ -98,13 +208,13 @@ public static class FolderRules
     /// <summary>The groups whose placement differs from what the rules, in their order, give them.</summary>
     public static List<RuleMove> Plan(IEnumerable<FolderRule> rules, IEnumerable<RuleGroup> groups)
     {
-        var active = rules.Where(Active).OrderBy(r => r.Position).ThenBy(r => r.Id).ToArray();
+        var active = rules.Where(Active).OrderBy(r => r.Position).ThenBy(r => r.Id).Select(r => (Rule: r, Matcher: new RuleMatcher(r))).ToArray();
         var moves = new List<RuleMove>();
         foreach (var group in groups)
         {
             if (group.Fixed)
                 continue;
-            var rule = active.FirstOrDefault(r => Matches(r, group));
+            var rule = active.FirstOrDefault(r => r.Matcher.Matches(group)).Rule;
             if (rule?.FolderId != group.FolderId || rule?.Id != group.RuleId)
                 moves.Add(new RuleMove(group, rule?.FolderId, rule?.Id));
         }
@@ -191,8 +301,10 @@ public sealed class FolderRuleService(AcreDb db, AuditLog audit, AlertService al
         var name = string.IsNullOrWhiteSpace(input.Name) ? throw new UserError("err.rule-name") : input.Name.Trim();
         if (name.Length > FolderRule.NameLength)
             throw new UserError("err.rule-name-length", FolderRule.NameLength);
-        var patterns = Patterns(input.Patterns) ?? throw new UserError("err.rule-pattern");
-        var exceptions = Patterns(input.Exceptions);
+        var patterns = Patterns(input.Patterns, input.UseRegex) ?? throw new UserError("err.rule-pattern");
+        var exceptions = Patterns(input.Exceptions, input.UseRegex);
+        // Reports a line that is no usable expression before anything is touched.
+        _ = new RuleMatcher(new FolderRule { Patterns = patterns, Exceptions = exceptions, UseRegex = input.UseRegex });
         var type = string.IsNullOrEmpty(input.Type) ? null : input.Type;
         if (type is not null && !Facets.All.Contains(type))
             throw new UserError("err.rule-type");
@@ -222,6 +334,7 @@ public sealed class FolderRuleService(AcreDb db, AuditLog audit, AlertService al
             rule.LostFolder = null;
             rule.Patterns = patterns;
             rule.Exceptions = exceptions;
+            rule.UseRegex = input.UseRegex;
             rule.SourceId = input.SourceId;
             rule.Type = type;
             rule.Enabled = input.Enabled;
@@ -286,7 +399,8 @@ public sealed class FolderRuleService(AcreDb db, AuditLog audit, AlertService al
             {
                 await tx.RollbackAsync(ct);
                 db.ChangeTracker.Clear();
-                var matching = !delete && FolderRules.Active(rule) ? groups.Count(g => g.Fixed && g.FolderId != rule.FolderId && FolderRules.Matches(rule, g)) : 0;
+                var matcher = !delete && FolderRules.Active(rule) ? new RuleMatcher(rule) : null;
+                var matching = matcher is null ? 0 : groups.Count(g => g.Fixed && g.FolderId != rule.FolderId && matcher.Matches(g));
                 return new RuleOutcome(new RulePreview(visible, matching, token, stale));
             }
         }
@@ -312,9 +426,9 @@ public sealed class FolderRuleService(AcreDb db, AuditLog audit, AlertService al
     private static string Target(FolderRule rule) => $"rule:{rule.Id} {rule.Name}";
 
     /// <summary>One pattern per line, trimmed and without repeats; null when there is none.</summary>
-    private static string? Patterns(string? value)
+    internal static string? Patterns(string? value, bool regex)
     {
-        var lines = FolderRules.Lines(value).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        var lines = FolderRules.Lines(value).Distinct(regex ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase).ToArray();
         if (lines.Length > FolderRules.MaxPatterns)
             throw new UserError("err.rule-patterns-many", FolderRules.MaxPatterns);
         if (lines.Any(l => l.Length > FolderRules.PatternLength))

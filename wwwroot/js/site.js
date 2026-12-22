@@ -172,6 +172,9 @@
         // Types share field names (client ID, account), so only the chosen type's fields may be sent.
         if (fieldset.tagName === "FIELDSET") fieldset.disabled = fieldset.hidden;
       });
+      document.querySelectorAll("[data-example-true]").forEach(function (field) {
+        if (chosen) field.placeholder = field.getAttribute("data-example-" + chosen.value) || "";
+      });
     };
     kinds.forEach(function (radio) { radio.addEventListener("change", showKind); });
     showKind();
@@ -292,4 +295,35 @@
       empty.forEach(function (key) { event.formData.delete(key); });
     });
   });
+
+  // The rule form shows what the rule matches while typing. The server decides; only the newest answer is shown.
+  var ruleForm = document.querySelector("form[data-rule-test]");
+  var ruleResult = document.querySelector("[data-rule-test-result]");
+  if (ruleForm && ruleResult && window.fetch) {
+    var ruleTimer, ruleRequest = 0;
+    var testRule = function () {
+      clearTimeout(ruleTimer);
+      var current = ++ruleRequest;
+      fetch(ruleForm.getAttribute("data-rule-test"), {
+        method: "POST", body: new FormData(ruleForm), headers: { "X-Requested-With": "fetch" }, credentials: "same-origin", redirect: "error"
+      }).then(function (response) {
+        if (!response.ok) throw new Error();
+        return response.text();
+      }).then(function (html) {
+        if (current === ruleRequest) ruleResult.innerHTML = html;
+      }).catch(function () { /* The button still tests with a full page. */ });
+    };
+    var testSoon = function () {
+      clearTimeout(ruleTimer);
+      ruleTimer = setTimeout(testRule, 350);
+    };
+    var sample = document.getElementById("rule-sample");
+    ruleForm.addEventListener("input", testSoon);
+    ruleForm.addEventListener("change", testSoon);
+    sample.addEventListener("input", testSoon);
+    // Enter in the test field tests; it must not save the rule.
+    sample.addEventListener("keydown", function (event) {
+      if (event.key === "Enter") { event.preventDefault(); testRule(); }
+    });
+  }
 })();

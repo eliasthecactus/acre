@@ -444,6 +444,9 @@ namespace Acre.Data.Migrations
                     b.Property<string>("Type")
                         .HasColumnType("text");
 
+                    b.Property<bool>("UseRegex")
+                        .HasColumnType("boolean");
+
                     b.HasKey("Id");
 
                     b.HasIndex("FolderId");
