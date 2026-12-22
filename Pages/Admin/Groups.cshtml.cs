@@ -95,6 +95,12 @@ public sealed class GroupsModel(AcreDb db, OrganizationService organization, Aud
         {
             if (targetFolderId is null)
                 throw new UserError("err.bulk-folder");
+            if (targetFolderId == GroupModel.Automatic)
+            {
+                var released = await organization.ReleaseGroupsAsync(ids, Actor, ct);
+                Tell(released == 0 ? "notice.no-changes" : "notice.bulk-released", released);
+                return RedirectToPage(Route(withPage: true));
+            }
             var target = targetFolderId == 0 ? null : targetFolderId;
             var moved = await organization.MoveGroupsAsync(ids, target, Actor, ct);
             if (moved == 0)

@@ -3,6 +3,7 @@ using Acre.Data;
 using Acre.Infrastructure;
 using Acre.Localization;
 using Acre.Notifications;
+using Acre.Organization;
 using Microsoft.EntityFrameworkCore;
 
 namespace Acre.Directory;
@@ -404,6 +405,9 @@ public sealed class DirectoryService
         }
 
         await db.SaveChangesAsync(ct);
+        // New and renamed groups go to the folder of their dynamic rule before a review of them is planned.
+        if (published)
+            await FolderRules.ApplyAsync(db, audit, FolderRules.Worker, ct);
         await tx.CommitAsync(ct);
         db.ChangeTracker.Clear();
         // New membership can unblock reviews or replace their snapshots.

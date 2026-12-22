@@ -1,6 +1,7 @@
 using Acre.Audit;
 using Acre.Data;
 using Acre.Infrastructure;
+using Acre.Notifications;
 using Acre.Reviews;
 using Microsoft.EntityFrameworkCore;
 
@@ -11,7 +12,7 @@ namespace Acre.Organization;
 /// Each change commits together with refreshed ownership alerts (so the dashboard is current at once) and then
 /// signals the worker to re-route affected reviews.
 /// </summary>
-public sealed class OrganizationService(AcreDb db, AuditLog audit, OwnershipMonitor monitor, WorkerSignal signal)
+public sealed class OrganizationService(AcreDb db, AuditLog audit, AlertService alerts, OwnershipMonitor monitor, WorkerSignal signal)
 {
     /// <summary>The most groups one bulk change may touch.</summary>
     public const int MaxBulk = 500;
@@ -107,25 +108,57 @@ public sealed class OrganizationService(AcreDb db, AuditLog audit, OwnershipMoni
     }
 
     /// <summary>
-    /// Deletes a folder. Its groups and subfolders move to its parent, or to the root; groups without their own owner
-    /// then inherit from there. Returns the folder's name, its parent and how many groups and subfolders moved.
+    /// Deletes a folder. Its subfolders and the groups placed in it by hand move to its parent, or to the root, and stay
+    /// fixed there; groups without their own owner then inherit from there. Dynamic rules for the folder stay, but do
+    /// nothing until they get a new one. The groups they placed are fixed in the parent too with <paramref name="keep"/>;
+    /// otherwise, and always for a folder at the root, they are let go: another rule takes them, or they go to the root.
     /// </summary>
-    public async Task<FolderRemoval> DeleteFolderAsync(long id, string actor, CancellationToken ct)
+    public async Task<FolderRemoval> DeleteFolderAsync(long id, string actor, CancellationToken ct, bool? keep = null)
     {
         await using var tx = await db.WriteAsync(ct);
-        var folder = await db.Folders.FindAsync([id], ct) ?? throw new UserError("err.folder-missing");
-        var children = await db.Folders.Where(f => f.ParentId == id).ToListAsync(ct);
+        var folders = await db.Folders.ToDictionaryAsync(f => f.Id, ct);
+        var folder = folders.GetValueOrDefault(id) ?? throw new UserError("err.folder-missing");
+        var groups = await db.GroupSettings.Where(g => g.FolderId == id).ToListAsync(ct);
+        if (keep is null && folder.ParentId is not null && groups.Any(g => g.FolderRuleId is not null))
+            throw new UserError("err.folder-delete-rules");
+        var children = folders.Values.Where(f => f.ParentId == id).ToArray();
         foreach (var child in children)
             child.ParentId = folder.ParentId;
-        var groups = await db.GroupSettings.Where(g => g.FolderId == id).ToListAsync(ct);
+        var released = 0;
         foreach (var group in groups)
-            group.FolderId = folder.ParentId;
+        {
+            if (group.FolderRuleId is null || (keep == true && folder.ParentId is not null))
+            {
+                Fix(group, folder.ParentId);
+                continue;
+            }
+            group.FolderId = null;
+            group.FolderRuleId = null;
+            ++released;
+        }
+        foreach (var rule in await db.FolderRules.Where(r => r.FolderId == id).ToListAsync(ct))
+        {
+            rule.FolderId = null;
+            rule.LostFolder = Path(folders, folder);
+            await FolderRules.AlertAsync(alerts, rule, false, ct);
+        }
         // The references go first: the folder table restricts deleting a folder that is still referenced.
         await db.SaveChangesAsync(ct);
         db.Folders.Remove(folder);
         audit.Record(actor, "folder.delete", $"folder:{id} {folder.Name}");
+        await db.SaveChangesAsync(ct);
+        if (released > 0)
+            await FolderRules.ApplyAsync(db, audit, actor, ct);
         await CommitAsync(tx, true, ct);
-        return new FolderRemoval(folder.Name, folder.ParentId, groups.Count, children.Count);
+        return new FolderRemoval(folder.Name, folder.ParentId, groups.Count - released, children.Length, released);
+    }
+
+    private static string Path(IReadOnlyDictionary<long, Folder> folders, Folder folder)
+    {
+        var names = new Stack<string>([folder.Name]);
+        for (var remaining = folders.Count; remaining > 0 && folder.ParentId is { } id && folders.TryGetValue(id, out var parent); --remaining)
+            names.Push((folder = parent).Name);
+        return string.Join(" / ", names);
     }
 
     /// <summary>Sets or clears the explicit owner of several groups in one change. Returns how many groups changed.</summary>
@@ -184,14 +217,11 @@ public sealed class OrganizationService(AcreDb db, AuditLog audit, OwnershipMoni
         {
             if (settings.GetValueOrDefault(id) is not { } setting)
             {
-                if (folderId is null)
-                    continue;
                 setting = new GroupSetting { GroupId = id };
                 db.GroupSettings.Add(setting);
             }
-            if (setting.FolderId == folderId)
+            if (!Fix(setting, folderId))
                 continue;
-            setting.FolderId = folderId;
             audit.Record(actor, "group.move", $"group:{id}");
             ++moved;
         }
@@ -263,14 +293,55 @@ public sealed class OrganizationService(AcreDb db, AuditLog audit, OwnershipMoni
     public Task<bool> MoveGroupAsync(long groupId, long? folderId, string actor, CancellationToken ct) =>
         UpdateGroupAsync(groupId, async setting =>
         {
-            if (setting.FolderId == folderId)
-                return false;
             if (folderId is { } folder && !await db.Folders.AnyAsync(f => f.Id == folder, ct))
                 throw new UserError("err.folder-missing");
-            setting.FolderId = folderId;
+            if (!Fix(setting, folderId))
+                return false;
             audit.Record(actor, "group.move", $"group:{groupId}");
             return true;
         }, ct);
+
+    /// <summary>Places a group by hand, so dynamic rules leave it alone. False when it was already fixed there.</summary>
+    private static bool Fix(GroupSetting setting, long? folderId)
+    {
+        var root = folderId is null;
+        if (setting.FolderId == folderId && setting.FolderRuleId is null && setting.RootPinned == root)
+            return false;
+        setting.FolderId = folderId;
+        setting.FolderRuleId = null;
+        setting.RootPinned = root;
+        return true;
+    }
+
+    /// <summary>
+    /// Gives groups placed by hand back to the dynamic rules: the first matching rule places them, otherwise they go to the
+    /// root. Returns how many groups were fixed before.
+    /// </summary>
+    public async Task<int> ReleaseGroupsAsync(IReadOnlyCollection<long> groupIds, string actor, CancellationToken ct)
+    {
+        var ids = groupIds.Distinct().ToArray();
+        if (ids.Length == 0)
+            throw new UserError("err.bulk-none");
+        if (ids.Length > MaxBulk)
+            throw new UserError("err.bulk-many", MaxBulk);
+        await using var tx = await db.WriteAsync(ct);
+        if (await db.Objects.CountAsync(o => ids.Contains(o.Id) && o.Kind == ObjectKind.Group && !o.Foreign, ct) != ids.Length)
+            throw new UserError("err.group-missing");
+        var settings = await db.GroupSettings.Where(g => ids.Contains(g.GroupId) && g.FolderRuleId == null &&
+            (g.FolderId != null || g.RootPinned)).ToListAsync(ct);
+        if (settings.Count == 0)
+            return 0;
+        foreach (var setting in settings)
+        {
+            setting.FolderId = null;
+            setting.RootPinned = false;
+            audit.Record(actor, "group.folder.release", $"group:{setting.GroupId}");
+        }
+        await db.SaveChangesAsync(ct);
+        await FolderRules.ApplyAsync(db, audit, actor, ct);
+        await CommitAsync(tx, true, ct);
+        return settings.Count;
+    }
 
     public Task<bool> SetGroupScheduleAsync(long groupId, ScheduleRule? rule, string? pauseReason, string actor, CancellationToken ct) =>
         UpdateGroupAsync(groupId, setting =>
@@ -431,4 +502,4 @@ public sealed class OrganizationService(AcreDb db, AuditLog audit, OwnershipMoni
     }
 }
 
-public sealed record FolderRemoval(string Name, long? ParentId, int Groups, int Folders);
+public sealed record FolderRemoval(string Name, long? ParentId, int Groups, int Folders, int Released);

@@ -199,15 +199,31 @@
                     <form method="post" asp-page-handler="Placement" class="row g-2 align-items-end">
                         <div class="col">
                             <label class="form-label" for="FolderId">@Ui.T("group.folder")</label>
-                            <select asp-for="FolderId" class="form-select" data-searchable data-empty="@Ui.T("common.no-results")">
-                                <option value="">@Ui.T("folders.root-unplaced")</option>
+                            <select id="FolderId" name="folderId" class="form-select" data-searchable data-empty="@Ui.T("common.no-results")">
+                                <option value="@GroupModel.Automatic" selected="@(Model.Placement == GroupModel.Automatic)">@Ui.T("group.automatic")</option>
+                                <option value="0" selected="@(Model.Placement == 0)">@Ui.T("folders.root")</option>
                                 @foreach (var folder in Model.Organization.Folders)
                                 {
-                                    <option value="@folder.Id">@Model.Organization.Path(folder.Id, Ui)</option>
+                                    <option value="@folder.Id" selected="@(Model.Placement == folder.Id)">@Model.Organization.Path(folder.Id, Ui)</option>
                                 }
                             </select>
                         </div>
                         <div class="col-auto"><button type="submit" class="btn btn-primary">@Ui.T("group.save-placement")</button></div>
+                        <div class="col-12 form-hint">
+                            @if (Model.Rule is { } rule)
+                            {
+                                @Ui.T("group.placed-by-rule", Model.Organization.Path(Model.FolderId, Ui))
+                                <a asp-page="FolderRules" asp-route-edit="@rule.Id">@rule.Name</a>
+                            }
+                            else if (Model.Placement == GroupModel.Automatic)
+                            {
+                                @Ui.T("group.placed-by-none")
+                            }
+                            else
+                            {
+                                @Ui.T("group.placed-by-hand")
+                            }
+                        </div>
                     </form>
                 </div>
             </div>

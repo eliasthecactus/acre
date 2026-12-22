@@ -1,0 +1,321 @@
+@page
+@model FolderRulesModel
+@using Acre.Organization
+@{
+    ViewData["Title"] = Ui.T("rules.title");
+    var tree = Model.Organization;
+    var form = Model.Form;
+}
+@section Subtitle { @Ui.T("rules.intro") }
+@if (Model.Edit is null && Model.Pending is null)
+{
+    @section Actions { <a class="btn btn-primary" asp-page="FolderRules" asp-route-edit="0"><icon name="plus" class="me-1" /> @Ui.T("rules.create")</a> }
+}
+<partial name="_FoldersNav" model="true" />
+@if (Model.Pending is { } pending)
+{
+    var preview = pending.Preview;
+    <form method="post" asp-page="FolderRules" asp-page-handler="@pending.Handler" asp-route-edit="@Model.Edit">
+        <partial name="_Errors" />
+        <input type="hidden" name="token" value="@preview.Token" />
+        @if (pending.Id is { } target)
+        {
+            <input type="hidden" name="id" value="@target" />
+        }
+        @if (pending.On is { } on)
+        {
+            <input type="hidden" name="on" value="@(on ? "true" : "false")" />
+        }
+        @if (pending.Handler == "Save")
+        {
+            foreach (var (name, value) in form.Fields())
+            {
+                <input type="hidden" name="@name" value="@value" />
+            }
+        }
+        <div class="card mb-3">
+            <div class="card-header">
+                <div>
+                    <h2 class="card-title">@Ui.T("rules.preview", pending.RuleName)</h2>
+                    <div class="card-subtitle">@Ui.T("rules.preview-hint")</div>
+                </div>
+            </div>
+            <div class="card-body">
+                <ul class="mb-0">
+                    <li>@Ui.T("rules.preview-moves", preview.Moves.Count)</li>
+                    @if (pending.OwnerChanges > 0)
+                    {
+                        <li>@Ui.T("rules.preview-owners", pending.OwnerChanges)</li>
+                    }
+                    @if (preview.FixedMatches > 0)
+                    {
+                        <li>@Ui.T("rules.preview-fixed", preview.FixedMatches)</li>
+                    }
+                </ul>
+                @if (pending.WithoutOwner > 0)
+                {
+                    <div class="alert alert-warning mt-3 mb-0" role="alert">
+                        <div class="alert-icon"><icon name="alert-triangle" /></div>
+                        <div>@Ui.T("rules.preview-unowned", pending.WithoutOwner)</div>
+                    </div>
+                }
+            </div>
+            @if (preview.Leaving > 0)
+            {
+                <div class="card-body">
+                    <fieldset>
+                        <legend class="h3 mb-3">@Ui.T("rules.question", preview.Leaving)</legend>
+                        <label class="form-check">
+                            <input type="radio" class="form-check-input" name="keep" value="true" required checked="@(pending.Keep == true)" />
+                            <span class="form-check-label">@Ui.T("rules.keep")</span>
+                            <span class="form-check-description">@Ui.T("rules.keep-hint")</span>
+                        </label>
+                        <label class="form-check mb-0">
+                            <input type="radio" class="form-check-input" name="keep" value="false" required checked="@(pending.Keep == false)" />
+                            <span class="form-check-label">@Ui.T("rules.release")</span>
+                            <span class="form-check-description">@Ui.T("rules.release-hint")</span>
+                        </label>
+                    </fieldset>
+                </div>
+            }
+            <div class="table-responsive">
+                <table class="table table-vcenter card-table">
+                    <thead>
+                        <tr>
+                            <th scope="col">@Ui.T("groups.col.group")</th>
+                            <th scope="col">@Ui.T("rules.col.from")</th>
+                            <th scope="col">@Ui.T("rules.col.to")</th>
+                            <th scope="col">@Ui.T("rules.col.owner")</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var row in pending.Rows.OrderByDescending(r => r.Move.Leaves).Take(FolderRulesModel.PreviewLimit))
+                        {
+                            <tr>
+                                <td>
+                                    <a class="fw-medium" asp-page="Group" asp-route-id="@row.Move.Group.Id" target="_blank">@row.Move.Group.Name</a>
+                                    <div class="text-secondary small">@(Model.Sources.FirstOrDefault(s => s.Id == row.Move.Group.SourceId)?.Name)</div>
+                                </td>
+                                <td class="text-secondary">@tree.Path(row.Move.Group.FolderId, Ui)</td>
+                                <td>@tree.Path(row.Move.FolderId, Ui)</td>
+                                <td>
+                                    @if (!row.OwnerChanges)
+                                    {
+                                        <span class="text-secondary">@Ui.T("rules.owner-same")</span>
+                                    }
+                                    else if (row.After.UserId is null)
+                                    {
+                                        <span class="badge bg-orange-lt">@Ui.T("folders.inherits-nobody")</span>
+                                    }
+                                    else
+                                    {
+                                        @(row.After.User?.Name ?? row.After.Name(Ui))
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            @if (pending.Rows.Length > FolderRulesModel.PreviewLimit)
+            {
+                <div class="card-body border-top text-secondary small">@Ui.T("folders.unplaced-more", FolderRulesModel.PreviewLimit, pending.Rows.Length)</div>
+            }
+            <div class="card-footer d-flex gap-2">
+                @if (pending.Handler == "Save")
+                {
+                    <button type="submit" class="btn" asp-page="FolderRules" asp-page-handler="Back" asp-route-edit="@Model.Edit" formnovalidate><icon name="arrow-left" class="me-1" /> @Ui.T("rules.back")</button>
+                }
+                <a class="btn" asp-page="FolderRules" asp-route-edit="" asp-route-folder="">@Ui.T("common.cancel")</a>
+                <button type="submit" class="btn @(pending.Handler == "Delete" ? "btn-danger" : "btn-primary") ms-auto">
+                    @(pending.Handler == "Delete" ? Ui.T("rules.confirm-delete") : Ui.T("rules.confirm"))
+                </button>
+            </div>
+        </div>
+    </form>
+}
+else if (Model.Edit is { } edit)
+{
+    <form method="post" asp-page="FolderRules" asp-page-handler="Save" asp-route-edit="@edit" class="card">
+        <div class="card-header"><h2 class="card-title">@(edit > 0 ? Ui.T("rules.edit") : Ui.T("rules.create"))</h2></div>
+        <div class="card-body">
+            <partial name="_Errors" />
+            @if (Model.LostFolder is { } lost)
+            {
+                <div class="alert alert-warning" role="alert">
+                    <div class="alert-icon"><icon name="alert-triangle" /></div>
+                    <div>@Ui.T("rules.lost", lost) @Ui.T("rules.lost-fix")</div>
+                </div>
+            }
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <label class="form-label required" for="rule-name">@Ui.T("field.name")</label>
+                    <input id="rule-name" name="Form.Name" value="@form.Name" class="form-control" maxlength="@Acre.Data.FolderRule.NameLength" required autocomplete="off" />
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label required" for="rule-folder">@Ui.T("rules.folder")</label>
+                    <select id="rule-folder" name="Form.FolderId" class="form-select" data-searchable data-empty="@Ui.T("common.no-results")" required>
+                        <option value="">@Ui.T("groups.bulk-folder-choose")</option>
+                        @foreach (var folder in tree.Folders)
+                        {
+                            <option value="@folder.Id" selected="@(folder.Id == form.FolderId)">@tree.Path(folder.Id, Ui)</option>
+                        }
+                    </select>
+                    @if (tree.Folders.Count == 0)
+                    {
+                        <div class="form-hint">@Ui.T("rules.no-folders") <a asp-page="Folders" asp-route-id="">@Ui.T("folders.create")</a></div>
+                    }
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label required" for="rule-patterns">@Ui.T("rules.patterns")</label>
+                    <textarea id="rule-patterns" name="Form.Patterns" class="form-control font-monospace" rows="4" required spellcheck="false" placeholder="APP-SAP-*">@form.Patterns</textarea>
+                    <div class="form-hint">@Ui.T("rules.patterns-hint")</div>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label" for="rule-exceptions">@Ui.T("rules.exceptions")</label>
+                    <textarea id="rule-exceptions" name="Form.Exceptions" class="form-control font-monospace" rows="4" spellcheck="false" placeholder="*-TEST">@form.Exceptions</textarea>
+                    <div class="form-hint">@Ui.T("rules.exceptions-hint")</div>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label" for="rule-source">@Ui.T("rules.source")</label>
+                    <select id="rule-source" name="Form.SourceId" class="form-select">
+                        <option value="">@Ui.T("rules.any-source")</option>
+                        @foreach (var source in Model.Sources)
+                        {
+                            <option value="@source.Id" selected="@(source.Id == form.SourceId)">@source.Name</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label" for="rule-type">@Ui.T("rules.type")</label>
+                    <select id="rule-type" name="Form.Type" class="form-select">
+                        <option value="">@Ui.T("rules.any-type")</option>
+                        @foreach (var type in GroupsModel.Types)
+                        {
+                            <option value="@type" selected="@(type == form.Type)">@Ui.T($"facet.{type}")</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-12">
+                    <label class="form-check form-switch mb-0">
+                        <input type="checkbox" class="form-check-input" name="Form.Enabled" value="true" checked="@form.Enabled" />
+                        <span class="form-check-label">@Ui.T("rules.enabled")</span>
+                    </label>
+                    <input type="hidden" name="Form.Enabled" value="false" />
+                </div>
+            </div>
+        </div>
+        <div class="card-footer d-flex gap-2">
+            <a class="btn" asp-page="FolderRules" asp-route-edit="" asp-route-folder="">@Ui.T("common.cancel")</a>
+            <button type="submit" class="btn btn-primary ms-auto">@Ui.T("common.save")</button>
+        </div>
+    </form>
+}
+else
+{
+    <div class="card">
+        <div class="card-header">
+            <div>
+                <h2 class="card-title">@Ui.T("rules.list")</h2>
+                <div class="card-subtitle">@Ui.T("rules.list-hint")</div>
+            </div>
+        </div>
+        @if (Model.Rules.Length == 0)
+        {
+            <div class="card-body"><partial name="_Empty" model='("adjustments-horizontal", Ui.T("rules.none"), Ui.T("rules.none-text"))' /></div>
+        }
+        else
+        {
+            <div class="table-responsive position-relative">
+                <table class="table table-vcenter card-table">
+                    <thead>
+                        <tr>
+                            <th scope="col" class="w-1">@Ui.T("rules.col.order")</th>
+                            <th scope="col">@Ui.T("rules.col.rule")</th>
+                            <th scope="col">@Ui.T("groups.col.folder")</th>
+                            <th scope="col" class="text-end">@Ui.T("rules.col.placed")</th>
+                            <th scope="col">@Ui.T("groups.col.status")</th>
+                            <th scope="col" class="w-1"><span class="visually-hidden">@Ui.T("rules.col.actions")</span></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @for (var i = 0; i < Model.Rules.Length; ++i)
+                        {
+                            var row = Model.Rules[i];
+                            var rule = row.Rule;
+                            var lost = rule.FolderId is null;
+                            var dim = FolderRules.Active(rule) ? null : "opacity-50";
+                            <tr>
+                                <td>
+                                    <form method="post" asp-page="FolderRules" asp-page-handler="Order" class="d-flex align-items-center gap-1">
+                                        <input type="hidden" name="id" value="@rule.Id" />
+                                        <span class="text-secondary me-1">@Ui.Number(i + 1)</span>
+                                        <button type="submit" name="on" value="true" class="btn btn-icon btn-sm btn-ghost-secondary" disabled="@(i == 0)" title="@Ui.T("rules.up", rule.Name)" aria-label="@Ui.T("rules.up", rule.Name)"><icon name="chevron-up" class="icon-sm" /></button>
+                                        <button type="submit" name="on" value="false" class="btn btn-icon btn-sm btn-ghost-secondary" disabled="@(i == Model.Rules.Length - 1)" title="@Ui.T("rules.down", rule.Name)" aria-label="@Ui.T("rules.down", rule.Name)"><icon name="chevron-down" class="icon-sm" /></button>
+                                    </form>
+                                </td>
+                                <td class="@dim">
+                                    <a class="fw-medium" asp-page="FolderRules" asp-route-edit="@rule.Id">@rule.Name</a>
+                                    <div class="text-secondary small font-monospace text-break">@string.Join(", ", FolderRules.Lines(rule.Patterns))</div>
+                                    @if (rule.Exceptions is not null)
+                                    {
+                                        <div class="text-secondary small">@Ui.T("rules.except") <span class="font-monospace text-break">@string.Join(", ", FolderRules.Lines(rule.Exceptions))</span></div>
+                                    }
+                                    @if (rule.SourceId is not null || rule.Type is not null)
+                                    {
+                                        <div class="text-secondary small">@string.Join(" · ", new[] { Model.Sources.FirstOrDefault(s => s.Id == rule.SourceId)?.Name, rule.Type is { } type ? Ui.T($"facet.{type}") : null }.Where(v => v is not null))</div>
+                                    }
+                                </td>
+                                <td class="@dim">
+                                    @if (lost)
+                                    {
+                                        <s>@rule.LostFolder</s>
+                                    }
+                                    else
+                                    {
+                                        <a class="text-reset" asp-page="Folders" asp-route-id="@rule.FolderId"><icon name="folder" class="icon-sm" /> @tree.Path(rule.FolderId, Ui)</a>
+                                    }
+                                </td>
+                                <td class="text-end @dim">
+                                    @Ui.Number(row.Placed)
+                                    @if (row.FixedElsewhere > 0)
+                                    {
+                                        <div class="text-secondary small">@Ui.T("rules.fixed-elsewhere", row.FixedElsewhere)</div>
+                                    }
+                                </td>
+                                <td>
+                                    @if (lost)
+                                    {
+                                        <span class="badge bg-yellow-lt"><icon name="alert-triangle" class="icon-sm" /> @Ui.T("rules.status.lost")</span>
+                                        <div class="text-secondary small">@Ui.T("rules.lost-fix")</div>
+                                    }
+                                    else
+                                    {
+                                        <span class="@Acre.Web.Tone.Badge(rule.Enabled ? "green" : "secondary")">@(rule.Enabled ? Ui.T("rules.status.on") : Ui.T("rules.status.off"))</span>
+                                    }
+                                </td>
+                                <td>
+                                    <div class="d-flex gap-1 justify-content-end">
+                                        <a class="btn btn-icon btn-sm" asp-page="FolderRules" asp-route-edit="@rule.Id" title="@Ui.T("rules.edit-named", rule.Name)" aria-label="@Ui.T("rules.edit-named", rule.Name)"><icon name="pencil" class="icon-sm" /></a>
+                                        @if (rule.Enabled || !lost)
+                                        {
+                                            <form method="post" asp-page="FolderRules" asp-page-handler="Enable">
+                                                <input type="hidden" name="id" value="@rule.Id" />
+                                                @{ var toggle = rule.Enabled ? Ui.T("rules.turn-off", rule.Name) : Ui.T("rules.turn-on", rule.Name); }
+                                                <button type="submit" name="on" value="@(rule.Enabled ? "false" : "true")" class="btn btn-icon btn-sm" title="@toggle" aria-label="@toggle"><icon name="@(rule.Enabled ? "player-pause" : "player-play")" class="icon-sm" /></button>
+                                            </form>
+                                        }
+                                        <form method="post" asp-page="FolderRules" asp-page-handler="Delete" data-confirm="@Ui.T("rules.delete-confirm", rule.Name)">
+                                            <input type="hidden" name="id" value="@rule.Id" />
+                                            <button type="submit" class="btn btn-icon btn-sm text-danger" title="@Ui.T("rules.delete", rule.Name)" aria-label="@Ui.T("rules.delete", rule.Name)"><icon name="trash" class="icon-sm" /></button>
+                                        </form>
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+}

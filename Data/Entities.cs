@@ -277,10 +277,36 @@ public sealed class Folder
     public ChangePolicy? ChangePolicy { get; set; }
 }
 
+/// <summary>
+/// A dynamic rule: groups whose name fits one of the patterns go into the folder, unless they were placed by hand. When its
+/// folder is deleted the rule stays without one and does nothing until it gets a new folder.
+/// </summary>
+public sealed class FolderRule
+{
+    public const int NameLength = 120;
+    public long Id { get; set; }
+    public string Name { get; set; } = "";
+    public long? FolderId { get; set; }
+    /// <summary>The path of the deleted folder, for the warning.</summary>
+    public string? LostFolder { get; set; }
+    /// <summary>One pattern per line; * stands for any characters and ? for one.</summary>
+    public string Patterns { get; set; } = "";
+    public string? Exceptions { get; set; }
+    public long? SourceId { get; set; }
+    public string? Type { get; set; }
+    /// <summary>Rules are tried in this order; the first that matches wins.</summary>
+    public int Position { get; set; }
+    public bool Enabled { get; set; } = true;
+}
+
 public sealed class GroupSetting
 {
     public long GroupId { get; set; }
     public long? FolderId { get; set; }
+    /// <summary>The dynamic rule that chose the folder; null for a folder chosen by hand.</summary>
+    public long? FolderRuleId { get; set; }
+    /// <summary>Put at the root by hand: dynamic rules leave it there.</summary>
+    public bool RootPinned { get; set; }
     public long? OwnerId { get; set; }
     public string? ScheduleJson { get; set; }
     public string? PauseReason { get; set; }

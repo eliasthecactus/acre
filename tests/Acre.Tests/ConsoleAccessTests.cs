@@ -39,7 +39,8 @@ public sealed class ConsoleAccessTests
             .Order(StringComparer.Ordinal);
         Assert.Equal(
         [
-            "Account.Codes", "Account.Enroll", "Account.Password", "Account.RemoveFactor", "Exports.Create", "Folders.Changes", "Folders.Create",
+            "Account.Codes", "Account.Enroll", "Account.Password", "Account.RemoveFactor", "Exports.Create",
+            "FolderRules.Back", "FolderRules.Delete", "FolderRules.Enable", "FolderRules.Order", "FolderRules.Save", "Folders.Changes", "Folders.Create",
             "Folders.Delete", "Folders.Inherit", "Folders.Move", "Folders.Owner", "Folders.Save", "Folders.Schedule", "Group.Changes",
             "Group.Description", "Group.Owner", "Group.Placement", "Group.Schedule", "Group.Start", "Groups.DeleteView", "Groups.Move",
             "Groups.Owner", "Groups.SaveView", "Integrations.Sync", "Operations.Retry", "Owner.Reassign", "Review.Cancel", "Review.Decide",

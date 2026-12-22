@@ -220,6 +220,7 @@ public static class DocsHelp
         ["/Admin/Groups"] = "guide/organization#review-items",
         ["/Admin/Group"] = "guide/organization#review-items",
         ["/Admin/Folders"] = "guide/organization#folders",
+        ["/Admin/FolderRules"] = "guide/organization#dynamic-rules",
         ["/Admin/Owners"] = "guide/organization#owners",
         ["/Admin/Owner"] = "guide/organization#owner-overview",
         ["/Admin/Reviews"] = "guide/reviews",

@@ -1,0 +1,20 @@
+@model bool
+@inject Acre.Data.AcreDb Db
+@using Microsoft.EntityFrameworkCore
+@{
+    var broken = await Db.FolderRules.CountAsync(r => r.Enabled && r.FolderId == null);
+}
+<ul class="nav nav-tabs mb-3" aria-label="@Ui.T("nav.folders")">
+    <li class="nav-item">
+        <a class="nav-link @(Model ? null : "active")" asp-page="Folders" asp-route-id="" aria-current="@(Model ? null : "page")"><icon name="folders" class="me-2" /> @Ui.T("nav.folders")</a>
+    </li>
+    <li class="nav-item">
+        <a class="nav-link @(Model ? "active" : null)" asp-page="FolderRules" aria-current="@(Model ? "page" : null)">
+            <icon name="adjustments-horizontal" class="me-2" /> @Ui.T("rules.tab")
+            @if (broken > 0)
+            {
+                <span class="badge bg-yellow-lt ms-2" title="@Ui.T("rules.broken-count", broken)"><icon name="alert-triangle" class="icon-sm" /> @Ui.Number(broken)</span>
+            }
+        </a>
+    </li>
+</ul>

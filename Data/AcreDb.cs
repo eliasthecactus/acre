@@ -16,6 +16,7 @@ public sealed class AcreDb(DbContextOptions<AcreDb> options) : IdentityDbContext
     public DbSet<MembershipEdge> Edges => Set<MembershipEdge>();
     public DbSet<MembershipChange> Changes => Set<MembershipChange>();
     public DbSet<Folder> Folders => Set<Folder>();
+    public DbSet<FolderRule> FolderRules => Set<FolderRule>();
     public DbSet<GroupSetting> GroupSettings => Set<GroupSetting>();
     public DbSet<Review> Reviews => Set<Review>();
     public DbSet<Snapshot> Snapshots => Set<Snapshot>();
@@ -125,11 +126,16 @@ public sealed class AcreDb(DbContextOptions<AcreDb> options) : IdentityDbContext
         folders.Property(x => x.ScheduleJson).HasColumnType("jsonb");
         folders.HasOne<Folder>().WithMany().HasForeignKey(x => x.ParentId).OnDelete(DeleteBehavior.Restrict);
         folders.HasOne<DirectoryObject>().WithMany().HasForeignKey(x => x.OwnerId).OnDelete(DeleteBehavior.Restrict);
+        var rules = model.Entity<FolderRule>();
+        rules.Property(x => x.Name).HasMaxLength(FolderRule.NameLength);
+        rules.HasOne<Folder>().WithMany().HasForeignKey(x => x.FolderId).OnDelete(DeleteBehavior.Restrict);
+        rules.HasOne<DirectorySource>().WithMany().HasForeignKey(x => x.SourceId).OnDelete(DeleteBehavior.Restrict);
         var groups = model.Entity<GroupSetting>();
         groups.HasKey(x => x.GroupId);
         groups.HasOne<DirectoryObject>().WithOne().HasForeignKey<GroupSetting>(x => x.GroupId).OnDelete(DeleteBehavior.Restrict);
         groups.HasOne<DirectoryObject>().WithMany().HasForeignKey(x => x.OwnerId).OnDelete(DeleteBehavior.Restrict);
         groups.HasOne<Folder>().WithMany().HasForeignKey(x => x.FolderId).OnDelete(DeleteBehavior.Restrict);
+        groups.HasOne<FolderRule>().WithMany().HasForeignKey(x => x.FolderRuleId).OnDelete(DeleteBehavior.Restrict);
         groups.Property(x => x.ScheduleJson).HasColumnType("jsonb");
         groups.Property(x => x.Description).HasMaxLength(GroupDescription.MaxLength);
 

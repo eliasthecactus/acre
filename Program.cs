@@ -156,6 +156,7 @@ builder.Services.AddScoped<Acre.Administration.MembershipExports>();
 builder.Services.AddDirectories();
 builder.Services.AddScoped<OwnershipMonitor>();
 builder.Services.AddScoped<OrganizationService>();
+builder.Services.AddScoped<FolderRuleService>();
 builder.Services.AddScoped<AdministrationService>();
 builder.Services.AddScoped<AdministratorService>();
 builder.Services.AddSingleton<EnrollmentTicket>();

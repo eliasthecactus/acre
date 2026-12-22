@@ -25,7 +25,7 @@ Acre, its background worker and PostgreSQL 16 run in **one Linux container**. No
 Pick an exact version or digest from the [GitHub Releases](https://github.com/eliasthecactus/acre/releases) page.
 
 ```sh
-ACRE_IMAGE=ghcr.io/eliasthecactus/acre:1.9.0
+ACRE_IMAGE=ghcr.io/eliasthecactus/acre:1.10.0
 ACRE_VOLUME=acre-data
 
 docker pull "$ACRE_IMAGE"
@@ -34,12 +34,12 @@ docker volume create "$ACRE_VOLUME"
 
 | Tag | Points to |
 | --- | --- |
-| `1.9.0` (also `v1.9.0`) | Exactly this release. Recommended. |
-| `1.9` | The newest patch release of 1.9. |
+| `1.10.0` (also `v1.10.0`) | Exactly this release. Recommended. |
+| `1.10` | The newest patch release of 1.10. |
 | `latest` | The newest release. Only for tests. |
 
 > [!WARNING]
-> **Do not run `latest` or `1.9` in production**
+> **Do not run `latest` or `1.10` in production**
 >
 > Every new version can migrate the database, and a migrated database cannot go back to the old version. With a
 > moving tag, a `docker pull` or an update tool upgrades Acre without the backup an upgrade needs. Pin an exact
@@ -117,6 +117,38 @@ Notes:
 - Do not set endpoint, database or Data Protection settings yourself; the container configures them.
 - If the host cannot publish port 443, use `--publish 8443:8443` and include `:8443` in the browser URL and in the
   public HTTPS address in the settings.
+
+## Docker Compose
+
+The same container as a `compose.yaml`:
+
+```yaml
+services:
+  acre:
+    image: ghcr.io/eliasthecactus/acre:1.10.0
+    container_name: acre
+    restart: unless-stopped
+    stop_grace_period: 120s
+    read_only: true
+    security_opt:
+      - no-new-privileges=true
+    tmpfs:
+      - /run/acre:rw,nosuid,nodev,noexec,mode=0700
+      - /tmp:rw,nosuid,nodev,noexec,mode=1777
+    volumes:
+      - acre-data:/var/lib/acre
+      # - /absolute/path/to/acre-secrets:/run/acre-input:ro
+    ports:
+      - "443:8443"
+
+volumes:
+  acre-data:
+    name: acre-data
+```
+
+Start it with `docker compose up -d`. With the names above, the backup script and the commands in this documentation
+work unchanged (`ACRE_VOLUME=acre-data`). If you already have a volume, enter its name under `name:`; a different name
+starts an empty Acre. Never run `docker compose down -v`: it deletes the volume with all data.
 
 ## Check that it runs
 

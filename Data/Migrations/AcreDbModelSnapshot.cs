@@ -406,6 +406,53 @@ namespace Acre.Data.Migrations
                     b.ToTable("Folders");
                 });
 
+            modelBuilder.Entity("Acre.Data.FolderRule", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Exceptions")
+                        .HasColumnType("text");
+
+                    b.Property<long?>("FolderId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("LostFolder")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("Patterns")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer");
+
+                    b.Property<long?>("SourceId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Type")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FolderId");
+
+                    b.HasIndex("SourceId");
+
+                    b.ToTable("FolderRules");
+                });
+
             modelBuilder.Entity("Acre.Data.GroupSetting", b =>
                 {
                     b.Property<long>("GroupId")
@@ -421,6 +468,9 @@ namespace Acre.Data.Migrations
                     b.Property<long?>("FolderId")
                         .HasColumnType("bigint");
 
+                    b.Property<long?>("FolderRuleId")
+                        .HasColumnType("bigint");
+
                     b.Property<DateTimeOffset?>("LastReviewedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -433,12 +483,17 @@ namespace Acre.Data.Migrations
                     b.Property<string>("PauseReason")
                         .HasColumnType("text");
 
+                    b.Property<bool>("RootPinned")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("ScheduleJson")
                         .HasColumnType("jsonb");
 
                     b.HasKey("GroupId");
 
                     b.HasIndex("FolderId");
+
+                    b.HasIndex("FolderRuleId");
 
                     b.HasIndex("OwnerId");
 
@@ -1583,11 +1638,29 @@ namespace Acre.Data.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 
+            modelBuilder.Entity("Acre.Data.FolderRule", b =>
+                {
+                    b.HasOne("Acre.Data.Folder", null)
+                        .WithMany()
+                        .HasForeignKey("FolderId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Acre.Data.DirectorySource", null)
+                        .WithMany()
+                        .HasForeignKey("SourceId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
             modelBuilder.Entity("Acre.Data.GroupSetting", b =>
                 {
                     b.HasOne("Acre.Data.Folder", null)
                         .WithMany()
                         .HasForeignKey("FolderId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Acre.Data.FolderRule", null)
+                        .WithMany()
+                        .HasForeignKey("FolderRuleId")
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Acre.Data.DirectoryObject", null)

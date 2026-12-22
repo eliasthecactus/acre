@@ -35,7 +35,7 @@ for (const [target, source] of Object.entries(files)) {
 // Only the icons the pages use are shipped. Add a name here and rerun to make it available to <icon name="...">.
 const icons = [
   "activity", "adjustments-horizontal", "alert-circle", "alert-triangle", "arrow-left", "arrow-right", "bell", "binary-tree",
-  "brand-azure", "building", "calendar", "calendar-event", "check", "chevron-down", "chevron-left", "chevron-right", "circle-check",
+  "brand-azure", "building", "calendar", "calendar-event", "check", "chevron-down", "chevron-left", "chevron-right", "chevron-up", "circle-check",
   "circle-dashed", "circle-x", "clipboard-check", "clock", "cloud", "copy", "database", "device-desktop", "external-link",
   "file-text", "filter", "flag", "folder", "folder-plus", "folders", "history", "hourglass", "info-circle", "key", "language",
   "layout-dashboard", "list-check", "lock", "logout", "mail", "mail-cog", "menu-2", "message-circle", "moon", "palette", "pencil",

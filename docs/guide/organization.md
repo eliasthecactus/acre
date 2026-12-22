@@ -37,7 +37,8 @@ A review item's page shows:
 - **Inventory status**: present, removed, from another domain, source disabled or membership incomplete.
 - **Membership**: the direct members as of the last synchronization.
 - **Effective owner** and where it comes from (explicit or inherited from a folder).
-- **Platform placement**: the folder the review item belongs to.
+- **Platform placement**: the folder the review item belongs to, and whether it was placed by hand or by a
+  [dynamic rule](#dynamic-rules).
 - **Review schedule**: global, from a folder, the review item's own or paused. See [Review schedules](schedules.md).
 - **Description for the owner**: an optional text of up to 2,000 characters, for example what the review item grants.
   When set, the owner sees it in the review portal and in change summaries; when empty, nothing is shown.
@@ -51,8 +52,9 @@ Select review items with the boxes in the first column (the box in the header se
 Under *Selected review items*:
 
 - choose a directory user and **Assign owner**, or **Remove assignment** so the review items inherit from their folder again;
-- choose a folder, or *Root (unplaced)*, and **Move**. Review items without an owner of their own then inherit from the new
-  folder.
+- choose a folder, or *Root*, and **Move**. Review items without an owner of their own then inherit from the new
+  folder. They are then fixed there: [dynamic rules](#dynamic-rules) leave them alone. *Automatic (dynamic rules)*
+  hands them to the rules again.
 
 Up to 500 review items can be changed at once: choose how many rows a page shows (25, 50, 100, 250 or 500) under
 *Per page* in the list's footer. Filters, page and page size stay as they were. Every change is recorded in
@@ -77,7 +79,45 @@ assigned yet*, and their reviews go to the fallback mailbox until they move into
 - **Delete folder** at the bottom of a folder's page removes it. Its review items and subfolders move to its parent folder,
   or to the root for a top-level folder. The folder's own owner assignment is removed: review items without an owner
   of their own then inherit from the new parent. The confirmation shows how many review items and subfolders move, and the
-  deletion is recorded in **Activity**.
+  deletion is recorded in **Activity**. If [dynamic rules](#dynamic-rules) use the folder, Acre also asks what happens to
+  the review items they placed.
+
+### Dynamic rules
+
+The **Dynamic** tab under **Folders** holds rules that place review items in folders by their name, for example
+everything named `APP-SAP-*` in the folder *SAP*. Administrators and maintainers can manage them.
+
+![Dynamic rules](../assets/screens/dynamic-rules.png)
+
+| Field | Meaning |
+|---|---|
+| Place in folder | Where matching review items go. |
+| Name patterns | One per line; one match is enough. `*` stands for any characters, `?` for exactly one. The pattern must fit the whole name; upper and lower case do not matter. |
+| Except | Patterns of review items the rule leaves out. |
+| Source and type | Optional: only review items of one source or one type. |
+
+Rules run when you save them and after every successful synchronization, so new review items get their folder, and with it
+their owner, at once. The rules are tried from top to bottom and **the first one that matches decides**; change the
+order with the arrows. If a review item is renamed so that its rule no longer matches, the next matching rule places
+it, or it goes to the root.
+
+**A placement by hand always wins.** A review item you moved yourself is *fixed*: no rule moves it, also when you put it in
+the root. Everything that was in a folder before the first version with dynamic rules (1.10.0) counts as placed by
+hand; review items in the root at that time are open to rules. To hand a fixed review item to the rules, choose
+*Automatic (dynamic rules)* on its page under *Platform placement*, or for several at once in the list of review items.
+The list of rules shows how many matching review items are fixed elsewhere.
+
+When you save, turn off, move or delete a rule and review items would change their folder, Acre shows them first,
+with the new folder and the new owner. If some would leave the folder a rule put them in, choose what happens to them:
+
+- **Keep them in their folder**: they are fixed there, as if you had placed them by hand.
+- **Let them go**: the next matching rule places them. If none matches, they go to the root, where reviews of items
+  without an owner of their own go to the fallback mailbox.
+
+If you **delete the folder of a rule**, the rule stays in the list, greyed out with a warning, and does nothing until you
+choose another folder. An alert stays open until you do that, turn the rule off or delete it. When deleting the
+folder, you choose whether the review items the rule placed move to the parent folder and are fixed there, or are let go.
+Review items of a folder directly below the root are always let go.
 
 ### Folder overview
 

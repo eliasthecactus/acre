@@ -11,7 +11,7 @@
 
     ```sh
     docker rm acre
-    ACRE_IMAGE=ghcr.io/eliasthecactus/acre:1.9.0
+    ACRE_IMAGE=ghcr.io/eliasthecactus/acre:1.10.0
     # run the docker run command from the installation
     ```
 
@@ -19,6 +19,33 @@
     HTTPS.
 5. Check readiness, the external certificate, sign-in and the integrations. The footer of the administration pages
    shows the running version and links to its release notes.
+
+### With Docker Compose
+
+`docker compose up -d` replaces the container and keeps the volume, but makes no backup. Take one in between:
+
+1. Enter the new exact tag under `image:` in `compose.yaml` and download it:
+
+    ```sh
+    docker compose pull
+    ```
+
+2. Stop Acre:
+
+    ```sh
+    docker compose stop
+    ```
+
+3. Take a [cold backup](backup-restore.md#cold-backup) with the **old** image in `ACRE_IMAGE`. Leave out its last
+   line, `docker start acre`.
+4. Start the new version:
+
+    ```sh
+    docker compose up -d
+    ```
+
+With an exact tag, `docker compose pull` alone changes nothing: the version is in the file. You can skip versions; the
+new one applies all database migrations in between.
 
 > [!TIP]
 > **Start without sending mail**
@@ -51,18 +78,18 @@ starting Acre. A physical tar archive is not a cross-major backup format. See th
 Releases are built by `.github/workflows/release.yml` when a version tag is pushed:
 
 ```sh
-git tag -a v1.9.0 -m 'Acre v1.9.0'
-git push origin refs/tags/v1.9.0
+git tag -a v1.10.0 -m 'Acre v1.10.0'
+git push origin refs/tags/v1.10.0
 ```
 
 The workflow publishes the image for Linux amd64 and arm64 and creates a GitHub Release with generated notes and the
-image digest. For `v1.9.0` it pushes these tags to `ghcr.io/<owner>/<repo>`:
+image digest. For `v1.10.0` it pushes these tags to `ghcr.io/<owner>/<repo>`:
 
-- `1.9.0` and `v1.9.0`: the exact release. The application and the OCI version label use the version without `v`.
-- `1.9`: only if it is the newest patch release of 1.9.
+- `1.10.0` and `v1.10.0`: the exact release. The application and the OCI version label use the version without `v`.
+- `1.10`: only if it is the newest patch release of 1.10.
 - `latest`: only if it is the newest release overall, so a patch for an older line never moves it back.
 
-A tag such as `v1.9.0-rc.1` creates a prerelease and gets only its exact tags. `+` build metadata is not supported in
+A tag such as `v1.10.0-rc.1` creates a prerelease and gets only its exact tags. `+` build metadata is not supported in
 Docker tags. Do not move or reuse release tags; deploy by digest for exact reproducibility.
 
 The workflow uses `GITHUB_TOKEN` with content and package write permissions. Restrict who can push tags, and check the

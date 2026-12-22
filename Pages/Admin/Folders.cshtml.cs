@@ -36,6 +36,10 @@ public sealed class FoldersModel(AcreDb db, OrganizationService organization) : 
     public string FallbackEmail { get; private set; } = "";
     /// <summary>All groups placed directly in the selected folder, removed ones included: they move when it is deleted.</summary>
     public int PlacedGroups { get; private set; }
+    /// <summary>Those of them that a dynamic rule placed: deleting the folder asks what happens to them.</summary>
+    public int RulePlaced { get; private set; }
+    /// <summary>The dynamic rules that fill the selected folder.</summary>
+    public FolderRule[] Rules { get; private set; } = [];
     public ScheduleInput Schedule { get; private set; } = new();
     /// <summary>For the selected folder: the ancestor whose schedule and change policy it inherits (null: installation-wide).</summary>
     public Folder? ScheduleFolder { get; private set; }
@@ -173,13 +177,14 @@ public sealed class FoldersModel(AcreDb db, OrganizationService organization) : 
         }
     }
 
-    public async Task<IActionResult> OnPostDeleteAsync(long id, CancellationToken ct)
+    public async Task<IActionResult> OnPostDeleteAsync(long id, bool? keep, CancellationToken ct)
     {
         try
         {
-            var removal = await organization.DeleteFolderAsync(id, Actor, ct);
+            var removal = await organization.DeleteFolderAsync(id, Actor, ct, keep);
             var organizationAfter = await Organization.LoadAsync(db, [], ct);
-            Tell("notice.folder-deleted", removal.Name, removal.Groups, removal.Folders, organizationAfter.Path(removal.ParentId, Ui));
+            Tell(removal.Released > 0 ? "notice.folder-deleted-released" : "notice.folder-deleted", removal.Name, removal.Groups, removal.Folders,
+                organizationAfter.Path(removal.ParentId, Ui), removal.Released);
             return RedirectToPage(new { id = removal.ParentId });
         }
         catch (UserError error)
@@ -210,6 +215,8 @@ public sealed class FoldersModel(AcreDb db, OrganizationService organization) : 
         {
             Input = new FolderInput { Name = Selected.Name, ParentId = Selected.ParentId };
             PlacedGroups = await db.GroupSettings.CountAsync(g => g.FolderId == Selected.Id, ct);
+            RulePlaced = await db.GroupSettings.CountAsync(g => g.FolderId == Selected.Id && g.FolderRuleId != null, ct);
+            Rules = await db.FolderRules.AsNoTracking().Where(r => r.FolderId == Selected.Id).OrderBy(r => r.Position).ToArrayAsync(ct);
             var settings = await db.Settings.AsNoTracking().SingleAsync(ct);
             var folders = Organization.Folders.ToDictionary(f => f.Id);
             var (inheritedSchedule, scheduleFolder) = FolderInheritance.Schedule(folders, Selected.ParentId);

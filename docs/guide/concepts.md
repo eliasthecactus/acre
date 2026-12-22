@@ -38,6 +38,9 @@ Folders organize imported review items across sources, for example by department
 they do not change directory membership or nesting. A folder can have an owner; review items and subfolders without
 a closer assignment inherit it.
 
+You place review items by hand or let [dynamic rules](organization.md#dynamic-rules) place them by their name. A
+placement by hand always wins.
+
 ## Owner
 
 The **owner** receives the review invitations for a review item. Acre resolves the **effective owner** like this:

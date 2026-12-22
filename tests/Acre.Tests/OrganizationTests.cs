@@ -43,6 +43,7 @@ public sealed class OrganizationTests : IAsyncLifetime
         collection.AddScoped<AlertService>();
         collection.AddScoped<OwnershipMonitor>();
         collection.AddScoped<OrganizationService>();
+        collection.AddScoped<FolderRuleService>();
         collection.AddScoped(sp => new DirectoryService(sp.GetRequiredService<AcreDb>(), sp.GetRequiredService<AlertService>(),
             sp.GetRequiredService<AuditLog>(), sp.GetRequiredService<SecretBox>(), sp.GetRequiredService<WorkerSignal>(), clock, [directory]));
         services = collection.BuildServiceProvider();
@@ -380,6 +381,147 @@ public sealed class OrganizationTests : IAsyncLifetime
         directory.Next = inventory;
         await SyncAsync(source);
         Assert.Null(await CountAsync(db => db.Objects.Where(o => o.ExternalId == "u1").Select(o => o.GivenName).SingleAsync()));
+    }
+
+    [DatabaseFact]
+    public async Task Dynamic_rules_place_new_items_ask_before_items_leave_and_never_move_manual_ones()
+    {
+        var (alice, bob) = await SeedPeopleAsync();
+        var source = await CountAsync(db => db.Sources.Select(s => s.Id).SingleAsync());
+        await WithDbAsync(db => db.Sources.ExecuteUpdateAsync(u => u.SetProperty(s => s.ConnectionTestedAt, Start)));
+        DirectoryInventory People(params string[] groups)
+        {
+            var inventory = Inventory(groups.Select(g => (g, new[] { "u1" })).ToArray());
+            foreach (var user in new[] { "alice", "bob" })
+                inventory.Observe(new ObservedObject(user, ObjectKind.User, user, $"{user}@example.test", true, true));
+            return inventory;
+        }
+        directory.Next = People("app-1", "app-2", "other");
+        await SyncAsync(source);
+        var ids = await CountAsync(db => db.Objects.Where(o => o.Kind == ObjectKind.Group).ToDictionaryAsync(o => o.ExternalId, o => o.Id));
+        async Task<T> Org<T>(Func<OrganizationService, Task<T>> act) { await using var scope = services.CreateAsyncScope(); return await act(scope.ServiceProvider.GetRequiredService<OrganizationService>()); }
+        async Task<RuleOutcome> Rules(Func<FolderRuleService, Task<RuleOutcome>> act) { await using var scope = services.CreateAsyncScope(); return await act(scope.ServiceProvider.GetRequiredService<FolderRuleService>()); }
+        async Task<string> PlacesAsync() => string.Join(' ', (await CountAsync(async db =>
+            (await (from o in db.Objects
+                    join g in db.GroupSettings on o.Id equals g.GroupId
+                    join f in db.Folders on g.FolderId equals f.Id into fs
+                    from f in fs.DefaultIfEmpty()
+                    where o.Kind == ObjectKind.Group
+                    orderby o.ExternalId
+                    select new { o.ExternalId, Folder = f == null ? "-" : f.Name, g.FolderRuleId, g.RootPinned }).ToArrayAsync())
+            .Select(x => $"{x.ExternalId}:{x.Folder}{(x.FolderRuleId is null ? x.Folder != "-" || x.RootPinned ? "!" : "" : "")}"))));
+        Task<bool> AlertAsync(long rule) => CountAsync(db => db.Alerts.AnyAsync(a => a.Key == $"folder-rule:{rule}" && a.ClearedAt == null));
+
+        var it = await Org(o => o.CreateFolderAsync("IT", null, alice, Actor, default));
+        var apps = await Org(o => o.CreateFolderAsync("Apps", it, bob, Actor, default));
+        var hr = await Org(o => o.CreateFolderAsync("HR", null, bob, Actor, default));
+        Assert.True(await Org(o => o.MoveGroupAsync(ids["app-2"], hr, Actor, default)));
+
+        // A new rule is previewed first and saves nothing; the item placed by hand is counted, not moved.
+        var input = new RuleInput("Apps", apps, " app-* \n\nAPP-*", null, null, null, true);
+        var preview = (await Rules(r => r.SaveAsync(null, input, null, Actor, default))).Preview!;
+        Assert.Equal((1, 0, 1, false), (preview.Moves.Count, preview.Leaving, preview.FixedMatches, preview.Stale));
+        Assert.Equal(0, await CountAsync(db => db.FolderRules.CountAsync()));
+        Assert.Equal("app-2:HR!", await PlacesAsync());
+        Assert.True((await Rules(r => r.SaveAsync(null, input, new RuleAnswer("old", null), Actor, default))).Preview!.Stale);
+        Assert.Equal(new RuleOutcome(null, 1), await Rules(r => r.SaveAsync(null, input, new RuleAnswer(preview.Token, null), Actor, default)));
+        Assert.Equal("app-1:Apps app-2:HR!", await PlacesAsync());
+        var rule = await CountAsync(db => db.FolderRules.AsNoTracking().SingleAsync());
+        Assert.Equal("app-*", rule.Patterns);
+
+        // A synchronization places a new item at once.
+        clock.Advance(TimeSpan.FromHours(1));
+        directory.Next = People("app-1", "app-2", "app-3", "other");
+        await SyncAsync(source);
+        Assert.Equal("app-1:Apps app-2:HR! app-3:Apps", await PlacesAsync());
+        ids = await CountAsync(db => db.Objects.Where(o => o.Kind == ObjectKind.Group).ToDictionaryAsync(o => o.ExternalId, o => o.Id));
+
+        // Narrowing the rule asks about the item that would leave; without a choice nothing is saved.
+        var narrow = input with { Patterns = "app-1" };
+        preview = (await Rules(r => r.SaveAsync(rule.Id, narrow, null, Actor, default))).Preview!;
+        Assert.Equal(1, preview.Leaving);
+        Assert.NotNull((await Rules(r => r.SaveAsync(rule.Id, narrow, new RuleAnswer(preview.Token, null), Actor, default))).Preview);
+        Assert.Equal(new RuleOutcome(null, 0, 1), await Rules(r => r.SaveAsync(rule.Id, narrow, new RuleAnswer(preview.Token, true), Actor, default)));
+        Assert.Equal("app-1:Apps app-2:HR! app-3:Apps!", await PlacesAsync());
+
+        // Given back to the rules, an item goes where they say: here to the root, and later to the widened rule.
+        Assert.Equal(1, await Org(o => o.ReleaseGroupsAsync([ids["app-3"]], Actor, default)));
+        Assert.Equal(0, await Org(o => o.ReleaseGroupsAsync([ids["app-3"]], Actor, default)));
+        Assert.Equal("app-1:Apps app-2:HR! app-3:-", await PlacesAsync());
+        preview = (await Rules(r => r.SaveAsync(rule.Id, input, null, Actor, default))).Preview!;
+        await Rules(r => r.SaveAsync(rule.Id, input, new RuleAnswer(preview.Token, null), Actor, default));
+        // Choosing by hand the folder a rule already chose fixes the item there; the root can be fixed too.
+        Assert.True(await Org(o => o.MoveGroupAsync(ids["app-3"], apps, Actor, default)));
+        Assert.False(await Org(o => o.MoveGroupAsync(ids["app-3"], apps, Actor, default)));
+        Assert.Equal(1, await Org(o => o.MoveGroupsAsync([ids["app-2"]], null, Actor, default)));
+        clock.Advance(TimeSpan.FromHours(1));
+        await SyncAsync(source);
+        Assert.Equal("app-1:Apps app-2:-! app-3:Apps!", await PlacesAsync());
+
+        // Deleting the folder asks about the rule's items, keeps the rule without a folder and raises an alert.
+        Assert.Equal("err.folder-delete-rules", (await Assert.ThrowsAsync<UserError>(() => Org(o => o.DeleteFolderAsync(apps, Actor, default)))).Text.Key);
+        Assert.False(await AlertAsync(rule.Id));
+        Assert.Equal(new FolderRemoval("Apps", it, 1, 0, 1), await Org(o => o.DeleteFolderAsync(apps, Actor, default, false)));
+        Assert.Equal("app-1:- app-2:-! app-3:IT!", await PlacesAsync());
+        rule = await CountAsync(db => db.FolderRules.AsNoTracking().SingleAsync());
+        Assert.Equal((null, "IT / Apps", true), (rule.FolderId, rule.LostFolder, rule.Enabled));
+        Assert.True(await AlertAsync(rule.Id));
+        clock.Advance(TimeSpan.FromHours(1));
+        await SyncAsync(source);
+        Assert.Equal("app-1:- app-2:-! app-3:IT!", await PlacesAsync());
+
+        // A new folder repairs it; then its deletion with "keep" fixes the item where it is.
+        preview = (await Rules(r => r.SaveAsync(rule.Id, input with { FolderId = hr }, null, Actor, default))).Preview!;
+        await Rules(r => r.SaveAsync(rule.Id, input with { FolderId = hr }, new RuleAnswer(preview.Token, null), Actor, default));
+        Assert.False(await AlertAsync(rule.Id));
+        Assert.Equal("app-1:HR app-2:-! app-3:IT!", await PlacesAsync());
+        preview = (await Rules(r => r.DeleteAsync(rule.Id, null, Actor, default))).Preview!;
+        Assert.Equal(new RuleOutcome(null, 0, 1), await Rules(r => r.DeleteAsync(rule.Id, new RuleAnswer(preview.Token, true), Actor, default)));
+        Assert.Equal("app-1:HR! app-2:-! app-3:IT!", await PlacesAsync());
+        Assert.Equal(0, await CountAsync(db => db.FolderRules.CountAsync()));
+    }
+
+    [DatabaseFact]
+    public async Task The_order_of_dynamic_rules_decides_and_a_lost_rule_can_be_turned_off_or_deleted()
+    {
+        var (alice, _) = await SeedPeopleAsync();
+        long group = 0;
+        await WithDbAsync(async db =>
+        {
+            var item = new DirectoryObject { SourceId = await db.Sources.Select(s => s.Id).SingleAsync(), ExternalId = "g", Kind = ObjectKind.Group, Name = "APP-SAP" };
+            db.Objects.Add(item);
+            await db.SaveChangesAsync();
+            group = item.Id;
+        });
+        await using var scope = services.CreateAsyncScope();
+        var organization = scope.ServiceProvider.GetRequiredService<OrganizationService>();
+        var service = scope.ServiceProvider.GetRequiredService<FolderRuleService>();
+        async Task<RuleOutcome> Confirm(Func<RuleAnswer?, Task<RuleOutcome>> act, bool? keep = false) =>
+            await act(null) is { Preview: { } preview } ? await act(new RuleAnswer(preview.Token, keep)) : new RuleOutcome(null);
+        Task<long?> Where() => CountAsync(db => db.GroupSettings.Where(g => g.GroupId == group).Select(g => g.FolderId).SingleOrDefaultAsync());
+        var one = await organization.CreateFolderAsync("One", null, alice, Actor, default);
+        var two = await organization.CreateFolderAsync("Two", null, alice, Actor, default);
+        await Confirm(a => service.SaveAsync(null, new RuleInput("one", one, "APP-*", null, null, null, true), a, Actor, default));
+        await Confirm(a => service.SaveAsync(null, new RuleInput("two", two, "APP-SAP*", null, null, null, true), a, Actor, default));
+        var ids = await CountAsync(db => db.FolderRules.OrderBy(r => r.Position).Select(r => r.Id).ToArrayAsync());
+        Assert.Equal(one, await Where());
+        Assert.Equal("err.rule-duplicate", (await Assert.ThrowsAsync<UserError>(() => service.SaveAsync(null, new RuleInput("ONE", one, "x", null, null, null, true), null, Actor, default))).Text.Key);
+        Assert.Equal("err.rule-pattern", (await Assert.ThrowsAsync<UserError>(() => service.SaveAsync(null, new RuleInput("x", one, " \n ", null, null, null, true), null, Actor, default))).Text.Key);
+        Assert.Equal(1, (await Confirm(a => service.ReorderAsync(ids[1], true, a, Actor, default))).Moved);
+        Assert.Equal(two, await Where());
+        // Turned off, the next rule takes over; a folder at the root needs no choice when deleted.
+        Assert.Equal(1, (await Confirm(a => service.EnableAsync(ids[1], false, a, Actor, default))).Moved);
+        Assert.Equal(one, await Where());
+        await Confirm(a => service.EnableAsync(ids[1], true, a, Actor, default));
+        Assert.Equal(1, (await organization.DeleteFolderAsync(two, Actor, default)).Released);
+        Assert.Equal(one, await Where());
+        Task<int> Alerts() => CountAsync(db => db.Alerts.CountAsync(a => a.Key.StartsWith("folder-rule:") && a.ClearedAt == null));
+        Assert.Equal(1, await Alerts());
+        Assert.Null((await service.EnableAsync(ids[1], false, null, Actor, default)).Preview);
+        Assert.Equal(0, await Alerts());
+        Assert.Equal("err.rule-folder", (await Assert.ThrowsAsync<UserError>(() => service.EnableAsync(ids[1], true, null, Actor, default))).Text.Key);
+        Assert.Null((await service.DeleteAsync(ids[1], null, Actor, default)).Preview);
+        Assert.Equal(one, await Where());
     }
 
     private static DirectoryInventory Inventory(params (string Group, string[] Members)[] groups)

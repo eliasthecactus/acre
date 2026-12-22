@@ -38,6 +38,7 @@ The fallback mailbox receives a digest when alerts open or change. Alerts includ
 | Synchronization failed / coverage incomplete | Check the source's connection test and permissions. |
 | Connection test failed | Fix the source settings, then test again. |
 | Review items without owner | Assign owners to review items or folders. |
+| Dynamic rule without a folder | Choose another folder for the rule under **Folders → Dynamic**, turn it off or delete it. |
 | Owner unusable | Fix the directory account or assign another owner. |
 | Review overdue / issue reported | Follow up with the owner or record a resolution. |
 | Test email failed / delivery failing | Check the mail server or Exchange Online; see **Activity → Mail delivery**. |

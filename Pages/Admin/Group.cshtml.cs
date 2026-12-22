@@ -19,6 +19,11 @@ public sealed class GroupModel(AcreDb db, OrganizationService organization, Revi
     public OwnerPicker Picker { get; private set; } = null!;
     public Ownership Owner { get; private set; } = null!;
     public long? FolderId { get; private set; }
+    /// <summary>The dynamic rule that chose the folder, or null.</summary>
+    public FolderRule? Rule { get; private set; }
+    /// <summary>The value of the placement select for "by the dynamic rules"; 0 is the root.</summary>
+    public const long Automatic = -1;
+    public long Placement { get; private set; }
     public ScheduleInput Schedule { get; private set; } = null!;
     public Acre.Data.Review? ActiveReview { get; private set; }
     public Acre.Administration.ChangeRow[] Changes { get; private set; } = [];
@@ -46,7 +51,13 @@ public sealed class GroupModel(AcreDb db, OrganizationService organization, Revi
         SaveAsync(id, () => organization.SetGroupChangePolicyAsync(id, changePolicy, Actor, ct), ct);
 
     public Task<IActionResult> OnPostPlacementAsync(long id, long? folderId, CancellationToken ct) =>
-        SaveAsync(id, () => organization.MoveGroupAsync(id, folderId, Actor, ct), ct);
+        SaveAsync(id, async () => folderId switch
+        {
+            null => throw new UserError("err.bulk-folder"),
+            Automatic => await organization.ReleaseGroupsAsync([id], Actor, ct) > 0,
+            0 => await organization.MoveGroupAsync(id, null, Actor, ct),
+            _ => await organization.MoveGroupAsync(id, folderId, Actor, ct)
+        }, ct);
 
     public Task<IActionResult> OnPostScheduleAsync(long id, ScheduleInput schedule, CancellationToken ct)
     {
@@ -105,6 +116,9 @@ public sealed class GroupModel(AcreDb db, OrganizationService organization, Revi
 
         Row = row;
         FolderId = row.Setting?.FolderId;
+        var ruleId = row.Setting?.FolderRuleId;
+        Rule = ruleId is null ? null : await db.FolderRules.AsNoTracking().SingleOrDefaultAsync(r => r.Id == ruleId, ct);
+        Placement = row.Setting?.RootPinned == true ? 0 : ruleId is null && FolderId is { } chosen ? chosen : Automatic;
         var ownerId = row.Setting?.OwnerId;
         Organization = await Organization.LoadAsync(db, [ownerId], ct);
         Owner = Organization.Owner(ownerId, FolderId);
