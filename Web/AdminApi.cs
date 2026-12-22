@@ -1,7 +1,9 @@
 using Acre.Administration;
 using Acre.Data;
+using Acre.Directory;
 using Acre.Localization;
 using Acre.Pages.Admin;
+using Acre.SingleSignOn;
 using Microsoft.EntityFrameworkCore;
 
 namespace Acre.Web;
@@ -30,6 +32,21 @@ public static class AdminApi
                 .Where(o => o.SourceId == source && o.Kind == ObjectKind.Group && !o.Missing && EF.Functions.ILike(o.Name, pattern))
                 .OrderBy(o => o.Name).ThenBy(o => o.Id).Take(AdminInput.PageSize).Select(o => new { o.Id, o.Name }).ToArrayAsync(ct);
             return Results.Json(groups.Select(g => new { value = g.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), text = g.Name }));
+        }).RequireAuthorization(policy);
+        app.MapGet("/Admin/api/directory-groups/{provider:long}", async (long provider, string? q, AcreDb db, LdapSignIn ldap, HttpContext context, CancellationToken ct) =>
+        {
+            if (!context.User.IsAdmin())
+                return Results.Forbid();
+            if (q?.Length > 200)
+                return Results.BadRequest();
+            if (await db.SignInProviders.AsNoTracking().SingleOrDefaultAsync(p => p.Id == provider, ct) is not { } found || !LdapSignIn.Handles(found.Kind))
+                return Results.NotFound();
+            try
+            {
+                // With the DN: two groups in different places can have the same name.
+                return Results.Json((await ldap.FindGroupsAsync(found, q, ct)).Select(g => new { value = g.Id, text = $"{g.Name} ({g.Dn})" }));
+            }
+            catch (DirectoryFailure) { return Results.StatusCode(StatusCodes.Status502BadGateway); }
         }).RequireAuthorization(policy);
     }
 }

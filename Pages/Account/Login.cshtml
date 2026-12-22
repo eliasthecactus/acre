@@ -42,13 +42,31 @@ else
                     <div class="text-center mt-3"><a class="link-secondary" asp-page="Login" asp-route-returnUrl="@Model.ReturnUrl">@Ui.T("login.other-address")</a></div>
                 }
             }
+            else if (Model.Directory is { } directory)
+            {
+                <form method="post" asp-page-handler="Directory" id="directory">
+                    <input asp-for="ReturnUrl" type="hidden" />
+                    <input name="Provider" value="@directory.Id" type="hidden" />
+                    <p class="text-center fw-medium mb-3">@Ui.T("login.with", directory.Name)</p>
+                    <div class="mb-3">
+                        <label class="form-label" asp-for="Email">@Ui.T("login.name")</label>
+                        <input asp-for="Email" class="form-control" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus="@(Model.Email.Length == 0)" />
+                    </div>
+                    <div class="mb-4">
+                        <label class="form-label" asp-for="Password">@Ui.T("login.directory-password")</label>
+                        <input asp-for="Password" class="form-control" type="password" autocomplete="current-password" required autofocus="@(Model.Email.Length > 0)" />
+                    </div>
+                    <button type="submit" class="btn btn-primary w-100">@Ui.T("login.submit")</button>
+                </form>
+                <div class="text-center mt-3"><a class="link-secondary" asp-page="Login" asp-route-provider="" asp-route-returnUrl="@Model.ReturnUrl">@Ui.T("login.back")</a></div>
+            }
             else
             {
                 <form method="post" asp-page-handler="">
                     <input asp-for="ReturnUrl" type="hidden" />
                     <div class="mb-3">
-                        <label class="form-label" asp-for="Email">@Ui.T("field.email")</label>
-                        <input asp-for="Email" class="form-control" type="email" autocomplete="username" required autofocus />
+                        <label class="form-label" asp-for="Email">@Ui.T(Model.AcceptsNames ? "login.name" : "field.email")</label>
+                        <input asp-for="Email" class="form-control" type="@(Model.AcceptsNames ? "text" : "email")" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus />
                     </div>
                     <button type="submit" class="btn btn-primary w-100">@Ui.T("login.next")</button>
                 </form>
@@ -56,7 +74,7 @@ else
                 <div class="d-grid gap-2">
                     @foreach (var option in Model.Options)
                     {
-                        <a class="btn" href="@Url.Page("Sso", new { id = option.Id, returnUrl = Model.ReturnUrl })"><icon name="@(option.Kind == Acre.Data.SignInKind.Entra ? "brand-azure" : "key")" class="me-1" /> @(Model.Options.Count == 1 && option.Kind == Acre.Data.SignInKind.Entra ? Ui.T("login.microsoft") : Ui.T("login.with", option.Name))</a>
+                        <a class="btn" href="@(option.AsksPassword ? Url.Page("Login", new { provider = option.Id, returnUrl = Model.ReturnUrl }) : Url.Page("Sso", new { id = option.Id, returnUrl = Model.ReturnUrl }))"><icon name="@(option.Kind == Acre.Data.SignInKind.Entra ? "brand-azure" : "key")" class="me-1" /> @(Model.Options.Count == 1 && option.Kind == Acre.Data.SignInKind.Entra ? Ui.T("login.microsoft") : Ui.T("login.with", option.Name))</a>
                     }
                 </div>
             }

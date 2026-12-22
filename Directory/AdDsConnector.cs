@@ -2,9 +2,7 @@ using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Text;
 using System.Globalization;
-using System.Net.Sockets;
 using System.Runtime.CompilerServices;
-using System.Security.Authentication;
 using System.Security.Cryptography;
 using Acre.Certificates;
 using Acre.Data;
@@ -18,7 +16,7 @@ namespace Acre.Directory;
 internal sealed class AdDsConnector(SecretBox secrets, TrustStore trust) : IDirectoryConnector
 {
     private const int PageSize = 500;
-    private const int OperationTimeoutMs = 10_000;
+    private const int OperationTimeoutMs = LdapChannel.OperationTimeoutMs;
     private const string Groups = "(objectClass=group)";
     private const string Accounts = "(objectClass=user)";
     private const string AnyObject = "(objectClass=*)";
@@ -200,35 +198,7 @@ internal sealed class AdDsConnector(SecretBox secrets, TrustStore trust) : IDire
         { throw new DirectoryFailure("ad.secret-unreadable"); }
         if (string.IsNullOrEmpty(password)) throw new DirectoryFailure("ad.secret-empty");
 
-        var options = new LdapConnectionOptions().ConfigureSslProtocols(SslProtocols.Tls12 | SslProtocols.Tls13);
-        if (!source.StartTls) options.UseSsl();
-        Msg? certificateProblem = null;
-        options.ConfigureRemoteCertificateValidationCallback((_, certificate, chain, errors) =>
-        {
-            if (trust.Accepts(certificate, chain, errors))
-                return true;
-            certificateProblem = TrustStore.Problem(source.Host, certificate, errors);
-            return false;
-        });
-        var connection = new LdapConnection(options) { ConnectionTimeout = OperationTimeoutMs };
-        connection.Constraints = new LdapConstraints { TimeLimit = OperationTimeoutMs, ReferralFollowing = false };
-        try
-        {
-            await connection.ConnectAsync(source.Host, port, ct);
-            if (source.StartTls) await connection.StartTlsAsync(ct);
-            await connection.BindAsync(LdapConnection.LdapV3, source.BindName, password, ct);
-            return connection;
-        }
-        catch (Exception e)
-        {
-            connection.Dispose();
-            ct.ThrowIfCancellationRequested();
-            if (certificateProblem is not null) throw new DirectoryFailure(certificateProblem);
-            if (e is LdapException ldap) throw Failure(ldap.ResultCode);
-            if (e is SocketException or IOException or AuthenticationException or TimeoutException or OperationCanceledException)
-                throw new DirectoryFailure("ad.tls-failed");
-            throw;
-        }
+        return await LdapChannel.OpenAsync(trust, source.Host, port, source.StartTls, source.BindName, password, Failure, "ad.tls-failed", ct);
     }
 
     private static async Task<byte[]> DomainSidAsync(LdapConnection connection, DirectorySource source, CancellationToken ct)

@@ -160,6 +160,8 @@ builder.Services.AddSingleton<SignInTickets>();
 builder.Services.AddSingleton<IdentityTokens>();
 builder.Services.AddSingleton<EntraSignIn>();
 builder.Services.AddSingleton<OpenIdSignIn>();
+builder.Services.AddSingleton<LdapSignIn>();
+builder.Services.AddSingleton<PasswordGuard>();
 builder.Services.AddScoped<SsoService>();
 builder.Services.AddScoped<SsoSettings>();
 builder.Services.AddSingleton<Documentation>();

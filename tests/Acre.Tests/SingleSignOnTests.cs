@@ -86,6 +86,7 @@ public sealed class SingleSignOnTests : IAsyncLifetime
     private readonly Clock clock = new();
     private readonly Microsoft microsoft;
     private readonly OpenIdProvider provider;
+    private readonly FakeDirectory directory = new();
     private ServiceProvider services = null!;
     private long adminGroup, helperGroup, source;
     private string local = "";
@@ -229,6 +230,9 @@ public sealed class SingleSignOnTests : IAsyncLifetime
         collection.AddSingleton<IdentityTokens>();
         collection.AddSingleton<EntraSignIn>();
         collection.AddSingleton<OpenIdSignIn>();
+        collection.AddSingleton(directory.Trust);
+        collection.AddSingleton<LdapSignIn>();
+        collection.AddSingleton<PasswordGuard>();
         collection.AddSingleton<WorkerSignal>();
         collection.AddScoped<AuditLog>();
         collection.AddScoped<AdministratorService>();
@@ -267,6 +271,7 @@ public sealed class SingleSignOnTests : IAsyncLifetime
     {
         await services.DisposeAsync();
         await postgres.DisposeAsync();
+        directory.Dispose();
     }
 
     private async Task<TResult> RunAsync<TService, TResult>(Func<TService, Task<TResult>> act) where TService : notnull
@@ -609,5 +614,95 @@ public sealed class SingleSignOnTests : IAsyncLifetime
         provider.Issuer = "https://elsewhere.example.test";
         var moved = new SignInProvider { Kind = SignInKind.Keycloak, Authority = OpenIdProvider.Realm + "/sub", ClientId = "acre" };
         Assert.Contains("sso.issuer-differs", (await Assert.ThrowsAsync<DirectoryFailure>(() => services.GetRequiredService<OpenIdSignIn>().TestAsync(moved, default))).Message);
+    }
+
+    private const string Kim = "uid=kim,ou=people,dc=example,dc=test", Team = "cn=team,ou=groups,dc=example,dc=test";
+
+    private async Task<long> AddDirectoryAsync()
+    {
+        FakeDirectory.Entry Group(string name, string id) => new($"cn={name},ou=groups,dc=example,dc=test", ("objectClass", "groupOfNames"), ("cn", name), ("entryUUID", id), ("member", "cn=nobody"));
+        directory.Entries.AddRange([new("cn=reader,dc=example,dc=test") { Password = "reader" }, Group("team", Helpers), Group("chiefs", Admins),
+            new(Kim, ("objectClass", "person"), ("uid", "kim"), ("mail", Address), ("cn", "Kim B"), ("entryUUID", Person)) { Password = "right" }]);
+        directory.Entries[1]["member"] = Kim;
+        var input = new ProviderInput(SignInKind.Ldap, "Directory", directory.Address, "cn=reader,dc=example,dc=test", "reader", null, "dc=example,dc=test");
+        var id = (await RunAsync<SsoSettings, SignInProvider>(s => s.SaveProviderAsync(null, input, local, default))).Id;
+        Assert.Equal("team", await RunAsync<SsoSettings, string>(s => s.SetGroupAsync($"p{id}", Helpers, ConsoleRole.Maintainer, local, default)));
+        await RunAsync<SsoSettings, string>(s => s.SetGroupAsync($"p{id}", Admins, ConsoleRole.Admin, local, default));
+        Assert.Equal("err.sso-group", (await Assert.ThrowsAsync<UserError>(() => RunAsync<SsoSettings, string>(s => s.SetGroupAsync($"p{id}", "team", ConsoleRole.Admin, local, default)))).Text.Key);
+        await RunAsync<SsoSettings, bool>(s => s.SaveAsync($"p{id}", true, false, null, local, default));
+        // A new server gets the stored password only when it is entered again.
+        Assert.Equal("err.sso-bind-secret", (await Assert.ThrowsAsync<UserError>(() => RunAsync<SsoSettings, SignInProvider>(s =>
+            s.SaveProviderAsync($"p{id}", input with { Authority = "ldaps://other.example.test", Secret = null }, local, default)))).Text.Key);
+        return id;
+    }
+
+    private Task<string> DirectorySignInAsync(long id, string name, string password) =>
+        RunAsync<SsoService, string>(async s => (await s.SignInAsync(id, name, password, "10.0.0.1", default)).User.Id);
+
+    [DatabaseFact]
+    public async Task A_directory_password_signs_in_and_the_reading_account_checks_again()
+    {
+        var id = await AddDirectoryAsync();
+        Assert.Equal("sso.unavailable", (await Assert.ThrowsAsync<UserError>(() => RunAsync<SsoService, string>(s => s.StartAsync(SignInTicket.Create(id, null), null, null, default)))).Text.Key);
+        var user = await DirectorySignInAsync(id, "kim", "right");
+        Assert.NotEqual(local, user);
+        Assert.Equal((ConsoleRole.Maintainer, $"{Address} (Directory)"), ((await SessionAsync(user)).Role(), (await SessionAsync(user)).Identity!.Name));
+
+        // The DN changes with a new name; the account stays the same.
+        var (kim, team, chiefs) = (directory.Entries[3], directory.Entries[1], directory.Entries[2]);
+        kim.Dn = "uid=kim2,ou=people,dc=example,dc=test";
+        kim["uid"] = "kim2";
+        team.Dn = "cn=renamed,ou=groups,dc=example,dc=test";
+        team["member"] = "cn=nobody";
+        chiefs["member"] = kim.Dn;
+        directory.Binds.Clear();
+        clock.Ahead += TimeSpan.FromMinutes(16);
+        await RecheckAsync();
+        Assert.Equal(["cn=reader,dc=example,dc=test"], directory.Binds);
+        Assert.Equal(ConsoleRole.Admin, (await SessionAsync(user)).Role());
+        Assert.Equal(user, await DirectorySignInAsync(id, "kim2", "right"));
+
+        directory.Down = true;
+        clock.Ahead += TimeSpan.FromMinutes(30);
+        await RecheckAsync();
+        Assert.True((await SessionAsync(user)).MayEnter());
+        Assert.NotNull((await AccountAsync(user)).CheckError);
+        clock.Ahead += TimeSpan.FromMinutes(31);
+        Assert.False((await SessionAsync(user)).MayEnter());
+        directory.Down = false;
+        await RecheckAsync();
+        Assert.True((await SessionAsync(user)).MayEnter());
+
+        var stamp = await StampAsync(user);
+        directory.Entries.Remove(kim);
+        clock.Ahead += TimeSpan.FromMinutes(16);
+        await RecheckAsync();
+        Assert.False((await SessionAsync(user)).MayEnter());
+        Assert.NotEqual(stamp, await StampAsync(user));
+    }
+
+    [DatabaseFact]
+    public async Task A_rejected_directory_sign_in_says_nothing_about_the_reason()
+    {
+        var id = await AddDirectoryAsync();
+        async Task Rejected(string text, string outcome, string name, string password)
+        {
+            Assert.Equal(text, (await Assert.ThrowsAsync<UserError>(() => DirectorySignInAsync(id, name, password))).Text.Key);
+            Assert.Equal(outcome, (await OutcomesAsync())[^1]);
+        }
+        await Rejected("account.sign-in-rejected", "rejected", "my-secret-password", "right");
+        Assert.Empty(await RunAsync<AcreDb, string[]>(db => db.Audit.Where(a => a.Target.Contains("my-secret")).Select(a => a.Target).ToArrayAsync()));
+        for (var i = 0; i < PasswordGuard.Limit; i++)
+            await Rejected("account.sign-in-rejected", "rejected", i % 2 == 0 ? "kim" : Address, "wrong");
+        // Not even the right one is tried any more, under neither name.
+        var binds = directory.Binds.Count(b => b == Kim);
+        await Rejected("account.sign-in-rejected", "locked", "KIM", "right");
+        Assert.Equal(binds, directory.Binds.Count(b => b == Kim));
+        clock.Ahead += PasswordGuard.Window;
+        directory.Entries[1]["member"] = "cn=nobody";
+        await Rejected("sso.no-access", "no-group", "kim", "right");
+        Assert.Equal(0, await RunAsync<AcreDb, int>(db => db.SsoAccounts.CountAsync()));
+        directory.Entries[0].Password = "changed";
+        await Rejected("sso.failed", "ldap.bind-rejected", "kim", "right");
     }
 }

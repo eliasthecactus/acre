@@ -12,11 +12,13 @@ namespace Acre.SingleSignOn;
 /// <summary>A provider as the sign-in page offers it.</summary>
 public sealed record SignInOption(long Id, SignInKind Kind, string Name, string? Domains)
 {
+    /// <summary>Whether the password is entered in Acre instead of at the provider.</summary>
+    public bool AsksPassword => LdapSignIn.Handles(Kind);
     public bool Covers(string domain) => (Domains ?? "").Split(',').Contains(domain, StringComparer.OrdinalIgnoreCase);
 }
 
 /// <summary>Signs people in through a provider and keeps asking whether they still may.</summary>
-internal sealed class SsoService(AcreDb db, UserManager<IdentityUser> users, EntraSignIn entra, OpenIdSignIn openId, AuditLog audit, TimeProvider time)
+internal sealed class SsoService(AcreDb db, UserManager<IdentityUser> users, EntraSignIn entra, OpenIdSignIn openId, LdapSignIn ldap, PasswordGuard guard, AuditLog audit, TimeProvider time)
 {
     public const string CallbackPath = "/Account/Callback";
     /// <summary>The actor of what the background worker does.</summary>
@@ -37,7 +39,9 @@ internal sealed class SsoService(AcreDb db, UserManager<IdentityUser> users, Ent
     /// <summary>Where to send the browser for this ticket. Throws a <see cref="UserError"/> when the provider cannot be used.</summary>
     public async Task<string> StartAsync(SignInTicket ticket, string? hint, string? clientIp, CancellationToken ct)
     {
-        var target = await TargetAsync(ticket.ProviderId, ct) ?? throw new UserError("sso.unavailable");
+        var target = await TargetAsync(ticket.ProviderId, ct);
+        if (target is null || LdapSignIn.Handles(target.Provider.Kind))
+            throw new UserError("sso.unavailable");
         var redirect = await RedirectUriAsync(ct);
         return await AskAsync(target, clientIp, async limit => target.Source is { } source
             ? EntraSignIn.AuthorizeUrl(source, ticket, redirect, hint)
@@ -53,17 +57,55 @@ internal sealed class SsoService(AcreDb db, UserManager<IdentityUser> users, Ent
         var target = await TargetAsync(ticket.ProviderId, ct) ?? throw new UserError("sso.unavailable");
         var asked = await GroupIdsAsync(ticket.ProviderId, ct);
         var redirect = await RedirectUriAsync(ct);
-        var (subject, access, refreshToken) = await AskAsync(target, clientIp, async limit =>
+        var answer = await AskAsync(target, clientIp, async limit =>
         {
             if (target.Source is not { } source)
                 return await openId.RedeemAsync(target.Provider, ticket, code, redirect, asked, limit);
             var id = await entra.RedeemAsync(source, ticket, code, redirect, limit);
             return new OpenIdAnswer(id, await entra.CheckAsync(source, id, asked, limit), null);
         }, ct);
+        return await AdmitAsync(target, answer, clientIp, ct);
+    }
 
+    /// <summary>
+    /// Signs someone in with the password of a directory. Throws a <see cref="UserError"/> that does not tell a wrong password from
+    /// an unknown name. The caller has made sure that the name is not a local account's.
+    /// </summary>
+    public async Task<(IdentityUser User, SsoGrant Grant)> SignInAsync(long provider, string name, string password, string? clientIp, CancellationToken ct)
+    {
+        var target = await TargetAsync(provider, ct);
+        if (target is null || !LdapSignIn.Handles(target.Provider.Kind))
+            throw new UserError("sso.unavailable");
+        async Task<UserError> RejectAsync(string label, string outcome)
+        {
+            audit.Record(AuditLog.Anonymous, AdministratorService.SignIn, $"{label} ({target.Name})", outcome, clientIp);
+            await db.SaveChangesAsync(ct);
+            return new UserError("account.sign-in-rejected");
+        }
+        // A name nobody has is not stored: people type passwords into the wrong field.
+        if (await AskAsync(target, clientIp, limit => ldap.FindAsync(target.Provider, name, limit), ct) is not { } person)
+            throw await RejectAsync("unknown", "rejected");
+        var label = person.Address ?? person.Name ?? person.Subject;
+        var key = $"{provider}:{person.Subject}";
+        if (!guard.TryBegin(key))
+            throw await RejectAsync(label, "locked");
+        if (!await AskAsync(target, clientIp, limit => ldap.AcceptsAsync(target.Provider, person.Dn, password, limit), ct))
+            throw await RejectAsync(label, "rejected");
+        guard.Clear(key);
+        var asked = await GroupIdsAsync(provider, ct);
+        var access = await AskAsync(target, clientIp, limit => ldap.CheckAsync(target.Provider, person.Subject, asked, limit), ct);
+        // Without access the check names nobody, but the audit log should.
+        return await AdmitAsync(target, new OpenIdAnswer(person.Subject, access.Active ? access : access with { Address = label }, null), clientIp, ct);
+    }
+
+    /// <summary>Lets in whoever the provider has confirmed, if one of the groups gives a role.</summary>
+    private async Task<(IdentityUser User, SsoGrant Grant)> AdmitAsync(SignInTarget target, OpenIdAnswer answer, string? clientIp, CancellationToken ct)
+    {
+        var (subject, access, refreshToken) = answer;
+        var provider = target.Provider.Id;
         await using var tx = await db.WriteAsync(ct);
-        var account = await db.SsoAccounts.SingleOrDefaultAsync(a => a.ProviderId == ticket.ProviderId && a.Subject == subject, ct);
-        var role = access.Active ? SsoAccess.RoleOf(access.Groups, await GroupsAsync(ticket.ProviderId, ct)) : null;
+        var account = await db.SsoAccounts.SingleOrDefaultAsync(a => a.ProviderId == provider && a.Subject == subject, ct);
+        var role = access.Active ? SsoAccess.RoleOf(access.Groups, await GroupsAsync(provider, ct)) : null;
         var label = $"{access.Address ?? access.Name ?? account?.Address ?? subject} ({target.Name})";
         if (role is null)
         {
@@ -78,9 +120,9 @@ internal sealed class SsoService(AcreDb db, UserManager<IdentityUser> users, Ent
         var now = time.GetUtcNow();
         if (account is null)
         {
-            var created = new IdentityUser { UserName = SsoAccess.UserName(ticket.ProviderId, subject) };
+            var created = new IdentityUser { UserName = SsoAccess.UserName(provider, subject) };
             Ensure(await users.CreateAsync(created));
-            db.SsoAccounts.Add(account = new SsoAccount { UserId = created.Id, ProviderId = ticket.ProviderId, Subject = subject, CreatedAt = now });
+            db.SsoAccounts.Add(account = new SsoAccount { UserId = created.Id, ProviderId = provider, Subject = subject, CreatedAt = now });
         }
         Apply(account, access, label, refreshToken, now);
         account.SignedInAt = now;
@@ -136,7 +178,7 @@ internal sealed class SsoService(AcreDb db, UserManager<IdentityUser> users, Ent
         var due = await (from account in db.SsoAccounts.AsNoTracking()
                          where account.CheckDueAt <= now && account.SignedInAt > session && account.Groups.Length > 0
                          join provider in db.SignInProviders.AsNoTracking() on account.ProviderId equals provider.Id
-                         where provider.Enabled && (provider.SourceId != null || account.RefreshToken != null)
+                         where provider.Enabled && (provider.SourceId != null || account.RefreshToken != null || provider.Kind == SignInKind.ActiveDirectory || provider.Kind == SignInKind.Ldap)
                          orderby account.CheckDueAt
                          select new { account.UserId, account.Subject, account.ProviderId, account.SignedInAt, account.RefreshToken }).ToArrayAsync(ct);
         foreach (var group in due.GroupBy(a => a.ProviderId))
@@ -154,13 +196,16 @@ internal sealed class SsoService(AcreDb db, UserManager<IdentityUser> users, Ent
                     {
                         answer = target.Source is { } source
                             ? new OpenIdAnswer(item.Subject, await entra.CheckAsync(source, item.Subject, asked, ct), null)
+                            : LdapSignIn.Handles(target.Provider.Kind)
+                            ? new OpenIdAnswer(item.Subject, await ldap.CheckAsync(target.Provider, item.Subject, asked, ct), null)
                             : await openId.RenewAsync(target.Provider, item.Subject, item.RefreshToken!, asked, ct);
                     }
                     catch (DirectoryFailure failure)
                     {
                         error = failure.Message;
                         // Waiting for the same timeout with everyone else would hold up the other providers.
-                        if (Outcome(failure) is "app.unreachable" or "app.timeout" or "graph.unreachable" or "graph.timeout")
+                        // A password of Acre's own that no longer works would also lock its account.
+                        if (Outcome(failure) is "ldap.connection-failed" or "ldap.tls-failed" or "ldap.unavailable" or "ldap.bind-rejected" or "tls.name" or "tls.untrusted" or "app.unreachable" or "app.timeout" or "graph.unreachable" or "graph.timeout")
                             down = error;
                     }
                 await RecordAsync(item.UserId, item.SignedInAt, answer, error, target.Name, ct);

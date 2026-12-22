@@ -501,7 +501,7 @@ public sealed class SavedView
     public DateTimeOffset CreatedAt { get; set; }
 }
 
-public enum SignInKind { Entra, Keycloak, Authentik }
+public enum SignInKind { Entra, Keycloak, Authentik, ActiveDirectory, Ldap }
 
 /// <summary>
 /// A service whose people may sign in to the console, once they are in one of its <see cref="SignInGroup"/>s. Microsoft Entra
@@ -514,12 +514,16 @@ public sealed class SignInProvider
     /// <summary>The directory source of Microsoft Entra, whose name also counts; null for the others.</summary>
     public long? SourceId { get; set; }
     public string? Name { get; set; }
-    /// <summary>The issuer address without a trailing slash.</summary>
+    /// <summary>The issuer address without a trailing slash; for a directory the server, as ldaps:// or, with StartTLS, ldap://.</summary>
     public string? Authority { get; set; }
+    /// <summary>The client, or the account Acre reads a directory with.</summary>
     public string? ClientId { get; set; }
     public string? Secret { get; set; }
     /// <summary>The claim that lists the groups.</summary>
     public string? GroupsClaim { get; set; }
+    /// <summary>Where a directory is searched for people, and for groups unless those have a place of their own.</summary>
+    public string? UserBase { get; set; }
+    public string? GroupBase { get; set; }
     public bool Enabled { get; set; }
     /// <summary>Whether Acre asks for a code of its own after the provider's sign-in.</summary>
     public bool TwoFactor { get; set; }
@@ -532,7 +536,7 @@ public sealed class SignInGroup
 {
     public long Id { get; set; }
     public long ProviderId { get; set; }
-    /// <summary>The group's ID in Microsoft Entra, or its name exactly as the other providers send it.</summary>
+    /// <summary>The group's ID in Microsoft Entra or a directory, or its name exactly as Keycloak and authentik send it.</summary>
     public string ExternalId { get; set; } = "";
     public string Name { get; set; } = "";
     public Acre.Administration.ConsoleRole Role { get; set; }

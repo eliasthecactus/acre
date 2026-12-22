@@ -1,4 +1,5 @@
 @page
+@using Acre.SingleSignOn
 @model Acre.Pages.Admin.SignInModel
 @{
     ViewData["Title"] = Ui.T("nav.settings");
@@ -16,7 +17,7 @@
                 <h2 class="mb-1">@Ui.T("sso.title")</h2>
                 <p class="text-secondary mb-0">@Ui.T("sso.intro")</p>
             </div>
-            @if (Model.Rows.Count > 0 || Model.Add is not null)
+            @if (Model.Rows.Any(r => !LdapSignIn.Handles(r.Kind)) || Model.Add is SignInKind.Keycloak or SignInKind.Authentik)
             {
                 <div class="card-body border-top">
                     <h3 class="mb-1"><icon name="link" class="me-1 text-secondary" /> @Ui.T("sso.redirect")</h3>
@@ -32,6 +33,7 @@
             @foreach (var row in Model.Rows)
             {
                 var entra = row.Kind == SignInKind.Entra;
+                var directory = LdapSignIn.Handles(row.Kind);
                 <section class="border-top" aria-labelledby="source-@row.Key">
                     <div class="card-body">
                         <h3 class="mb-3" id="source-@row.Key">
@@ -57,7 +59,7 @@
                             </details>
                         }
                         <h4 class="mb-1">@Ui.T("sso.groups")</h4>
-                        <p class="text-secondary">@Ui.T(row.Kind switch { SignInKind.Entra => "sso.groups-hint", SignInKind.Keycloak => "sso.groups-hint-keycloak", _ => "sso.groups-hint-authentik" })</p>
+                        <p class="text-secondary">@Ui.T(row.Kind switch { SignInKind.Entra or SignInKind.ActiveDirectory => "sso.groups-hint", SignInKind.Ldap => "sso.groups-hint-ldap", SignInKind.Keycloak => "sso.groups-hint-keycloak", _ => "sso.groups-hint-authentik" })</p>
                         @if (row.Groups.Count > 0)
                         {
                             <div class="table-responsive mb-3">
@@ -91,9 +93,9 @@
                             <input type="hidden" name="key" value="@row.Key" />
                             <div class="col-12 col-sm">
                                 <label class="form-label required" for="group-@row.Key">@Ui.T("sso.group")</label>
-                                @if (entra)
+                                @if (entra || directory)
                                 {
-                                <select id="group-@row.Key" name="group" class="form-select" required data-people="/Admin/api/groups/@row.Key[1..]" data-empty="@Ui.T("sso.group-none")" placeholder="@Ui.T("sso.group-search")">
+                                <select id="group-@row.Key" name="group" class="form-select" required data-people="/Admin/api/@(entra ? "groups" : "directory-groups")/@row.Key[1..]" data-empty="@Ui.T(entra ? "sso.group-none" : "sso.group-none-directory")" placeholder="@Ui.T("sso.group-search")">
                                     <option value="">@Ui.T("sso.group-search")</option>
                                 </select>
                                 }
@@ -203,7 +205,7 @@
                 </section>
             }
             <div class="card-body border-top" id="add">
-                @if (Model.Add is SignInKind.Keycloak or SignInKind.Authentik)
+                @if (Model.Add is { } adding && adding != SignInKind.Entra && Enum.IsDefined(adding))
                 {
                     <h3 class="mb-3"><icon name="plus" class="me-1 text-secondary" /> @Ui.T("sso.add-title", Ui.Enum(Model.Add.Value))</h3>
                     <partial name="_SignInProvider" model="(null as string, Model.Draft ?? new Acre.SingleSignOn.ProviderInput(Model.Add.Value, Ui.Enum(Model.Add.Value), null, null, null, null), false)" />
@@ -213,7 +215,7 @@
                     <h3 class="mb-1">@Ui.T("sso.add")</h3>
                     <p class="text-secondary">@Ui.T("sso.add-hint")</p>
                     <div class="d-flex flex-wrap gap-2">
-                        @foreach (var kind in new[] { SignInKind.Keycloak, SignInKind.Authentik })
+                        @foreach (var kind in new[] { SignInKind.Keycloak, SignInKind.Authentik, SignInKind.ActiveDirectory, SignInKind.Ldap })
                         {
                             <a class="btn" asp-page="SignIn" asp-route-add="@kind" asp-fragment="add"><icon name="key" class="me-1" /> @Ui.Enum(kind)</a>
                         }

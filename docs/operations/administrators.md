@@ -1,7 +1,7 @@
 # Users and roles
 
 **Settings → Users** lists the local accounts that can sign in to the console, with their role, state and last sign-in.
-People who sign in with Microsoft Entra ID, Keycloak or authentik are managed by group under [Single sign-on](single-sign-on.md) instead.
+People who sign in with Microsoft Entra ID, Keycloak, authentik or a directory are managed by group under [Single sign-on](single-sign-on.md) instead.
 
 ## Roles
 

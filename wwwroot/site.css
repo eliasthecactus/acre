@@ -195,3 +195,8 @@ html:not([data-bs-theme=dark]) .brand-logo-dark, html[data-bs-theme=dark] .brand
 .docs .markdown-alert-tip { --docs-alert: var(--tblr-green); }
 .docs .markdown-alert-warning { --docs-alert: var(--tblr-orange); }
 .docs .markdown-alert-caution { --docs-alert: var(--tblr-red); }
+
+/* A long choice stays on one line. If it wrapped, the field would shrink on leaving it and move the button being clicked. */
+.ts-wrapper.single .ts-control { flex-wrap: nowrap; }
+.ts-wrapper.single .ts-control > .item { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ts-wrapper.single .ts-control > input { min-width: 1rem; }

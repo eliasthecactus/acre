@@ -14,12 +14,13 @@ namespace Acre.Pages.Account;
 
 /// <summary>
 /// The sign-in. While single sign-on is on, it asks for the address first: a local account gets Acre's own password step and
-/// never leaves Acre, everyone else goes to their provider. Without single sign-on it asks for address and password at once.
+/// never leaves Acre, everyone else goes to their provider or enters the password of their directory. Without single sign-on it asks for address and password at once.
 /// </summary>
 public sealed class LoginModel : PageModel
 {
     private readonly AcreDb db;
-    private readonly SignInManager<IdentityUser> signIn;
+    private readonly ConsoleSignIn signIn;
+    private readonly EnrollmentTicket enrollment;
     private readonly AuditLog audit;
     private readonly SiteDefaults defaults;
     private readonly SsoService sso;
@@ -30,7 +31,8 @@ public sealed class LoginModel : PageModel
     public LoginModel(IServiceProvider services)
     {
         db = services.GetRequiredService<AcreDb>();
-        signIn = services.GetRequiredService<SignInManager<IdentityUser>>();
+        signIn = services.GetRequiredService<ConsoleSignIn>();
+        enrollment = services.GetRequiredService<EnrollmentTicket>();
         audit = services.GetRequiredService<AuditLog>();
         defaults = services.GetRequiredService<SiteDefaults>();
         sso = services.GetRequiredService<SsoService>();
@@ -39,12 +41,16 @@ public sealed class LoginModel : PageModel
     }
 
     [BindProperty(SupportsGet = true)] public string? ReturnUrl { get; set; }
+    /// <summary>The directory whose password is being entered.</summary>
+    [BindProperty(SupportsGet = true)] public long? Provider { get; set; }
     [BindProperty, Required(ErrorMessage = "val.required"), StringLength(254, ErrorMessage = "val.length"), Display(Name = "field.email")] public string Email { get; set; } = "";
-    [BindProperty, StringLength(128, ErrorMessage = "val.length"), Display(Name = "field.password")] public string? Password { get; set; }
+    [BindProperty, StringLength(256, ErrorMessage = "val.length"), Display(Name = "field.password")] public string? Password { get; set; }
 
     /// <summary>The providers to offer; empty while single sign-on is off.</summary>
     public IReadOnlyList<SignInOption> Options { get; private set; } = [];
     public bool AskPassword { get; private set; }
+    public SignInOption? Directory { get; private set; }
+    public bool AcceptsNames => Options.Any(o => o.AsksPassword);
     /// <summary>The provider's address to continue at. A page in between, because browsers do not let a form lead to another site.</summary>
     public string? ContinueUrl { get; private set; }
     public string? ContinueName { get; private set; }
@@ -62,6 +68,7 @@ public sealed class LoginModel : PageModel
         if (Problem is { } problem)
             ModelState.AddModelError(string.Empty, ui.Msg(problem));
         await LoadAsync(ct);
+        Directory = Options.FirstOrDefault(o => o.Id == Provider && o.AsksPassword);
         return Page();
     }
 
@@ -78,10 +85,17 @@ public sealed class LoginModel : PageModel
             return Page();
         }
         var domain = Email[(Email.LastIndexOf('@') + 1)..];
-        var option = Options.Count == 1 ? Options[0] : Options.FirstOrDefault(o => o.Covers(domain));
+        // Only a directory knows names that are not addresses.
+        var fitting = !Email.Contains('@') && AcceptsNames ? Options.Where(o => o.AsksPassword).ToArray() : Options;
+        var option = fitting.Count == 1 ? fitting[0] : fitting.FirstOrDefault(o => o.Covers(domain));
         if (option is null)
         {
             ModelState.AddModelError(string.Empty, ui.T("login.choose"));
+            return Page();
+        }
+        if (option.AsksPassword)
+        {
+            Directory = option;
             return Page();
         }
         var ticket = SignInTicket.Create(option.Id, ReturnUrl);
@@ -119,6 +133,39 @@ public sealed class LoginModel : PageModel
         await db.SaveChangesAsync(ct);
         ModelState.AddModelError(string.Empty, ui.T("account.sign-in-rejected"));
         return Page();
+    }
+
+    /// <summary>The password of a directory.</summary>
+    public async Task<IActionResult> OnPostDirectoryAsync(CancellationToken ct)
+    {
+        await LoadAsync(ct);
+        Directory = Options.FirstOrDefault(o => o.Id == Provider && o.AsksPassword);
+        if (Directory is null)
+        {
+            ModelState.AddModelError(string.Empty, ui.T("sso.unavailable"));
+            return Page();
+        }
+        if (string.IsNullOrEmpty(Password))
+            ModelState.AddModelError(nameof(Password), ui.T("val.required", ui.T("field.password")));
+        if (!ModelState.IsValid) return Page();
+        Email = Email.Trim();
+        if (await sso.IsLocalAsync(Email))
+        {
+            // The password just entered may be the local one, which no directory may see.
+            (Directory, AskPassword) = (null, true);
+            ModelState.AddModelError(string.Empty, ui.T("login.local"));
+            return Page();
+        }
+        try
+        {
+            var (user, grant) = await sso.SignInAsync(Directory.Id, Email, Password!, NetworkList.Text(HttpContext.Connection.RemoteIpAddress), ct);
+            return await this.LandAsync(signIn, enrollment, user, grant, ReturnUrl);
+        }
+        catch (UserError error)
+        {
+            ModelState.AddModelError(string.Empty, ui.Msg(error.Text.Encode()));
+            return Page();
+        }
     }
 
     private async Task LoadAsync(CancellationToken ct)

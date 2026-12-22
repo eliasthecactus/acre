@@ -3,6 +3,8 @@
 @{
     var id = Model.Key ?? "new";
     var keycloak = Model.Input.Kind == SignInKind.Keycloak;
+    var directory = LdapSignIn.Handles(Model.Input.Kind);
+    var ad = Model.Input.Kind == SignInKind.ActiveDirectory;
 }
 <form method="post" asp-page="SignIn" asp-page-handler="Provider" id="provider-@id">
     <input type="hidden" name="key" value="@Model.Key" />
@@ -13,23 +15,51 @@
             <input id="name-@id" name="name" value="@Model.Input.Name" class="form-control" maxlength="100" required autocomplete="off" />
             <div class="form-hint">@Ui.T("sso.name-hint")</div>
         </div>
+        @if (directory)
+        {
+            <div class="col-12 col-lg-6">
+                <label class="form-label required" for="authority-@id">@Ui.T("sso.server")</label>
+                <input id="authority-@id" name="authority" value="@Model.Input.Authority" class="form-control" maxlength="300" required autocomplete="off" spellcheck="false"
+                       placeholder="@(ad ? "ldaps://dc01.example.com" : "ldaps://ldap.example.com")" />
+                <div class="form-hint">@Ui.T("sso.server-hint")</div>
+            </div>
+            <div class="col-12 col-lg-6">
+                <label class="form-label required" for="users-@id">@Ui.T("sso.user-base")</label>
+                <input id="users-@id" name="userBase" value="@Model.Input.UserBase" class="form-control" maxlength="1000" required autocomplete="off" spellcheck="false"
+                       placeholder="@(ad ? "DC=example,DC=com" : "ou=people,dc=example,dc=com")" />
+                <div class="form-hint">@Ui.T("sso.user-base-hint")</div>
+            </div>
+            <div class="col-12 col-lg-6">
+                <label class="form-label" for="groups-@id">@Ui.T("sso.group-base")</label>
+                <input id="groups-@id" name="groupBase" value="@Model.Input.GroupBase" class="form-control" maxlength="1000" autocomplete="off" spellcheck="false"
+                       placeholder="@(ad ? "" : "ou=groups,dc=example,dc=com")" />
+                <div class="form-hint">@Ui.T("sso.group-base-hint")</div>
+            </div>
+        }
+        else
+        {
+            <div class="col-12 col-lg-6">
+                <label class="form-label required" for="claim-@id">@Ui.T("sso.claim")</label>
+                <input id="claim-@id" name="groupsClaim" value="@(Model.Input.GroupsClaim ?? "groups")" class="form-control" maxlength="100" required autocomplete="off" />
+                <div class="form-hint">@Ui.T(keycloak ? "sso.claim-hint-keycloak" : "sso.claim-hint-authentik")</div>
+            </div>
+            <div class="col-12">
+                <label class="form-label required" for="authority-@id">@Ui.T("sso.authority")</label>
+                <input id="authority-@id" name="authority" value="@Model.Input.Authority" class="form-control" type="url" maxlength="2048" required autocomplete="off"
+                       placeholder="@(keycloak ? "https://keycloak.example.com/realms/company" : "https://authentik.example.com/application/o/acre/")" />
+                <div class="form-hint">@Ui.T("sso.authority-hint")</div>
+            </div>
+        }
         <div class="col-12 col-lg-6">
-            <label class="form-label required" for="claim-@id">@Ui.T("sso.claim")</label>
-            <input id="claim-@id" name="groupsClaim" value="@(Model.Input.GroupsClaim ?? "groups")" class="form-control" maxlength="100" required autocomplete="off" />
-            <div class="form-hint">@Ui.T(keycloak ? "sso.claim-hint-keycloak" : "sso.claim-hint-authentik")</div>
-        </div>
-        <div class="col-12">
-            <label class="form-label required" for="authority-@id">@Ui.T("sso.authority")</label>
-            <input id="authority-@id" name="authority" value="@Model.Input.Authority" class="form-control" type="url" maxlength="2048" required autocomplete="off"
-                   placeholder="@(keycloak ? "https://keycloak.example.com/realms/company" : "https://authentik.example.com/application/o/acre/")" />
-            <div class="form-hint">@Ui.T("sso.authority-hint")</div>
+            <label class="form-label required" for="client-@id">@Ui.T(directory ? "sso.bind" : "sso.client")</label>
+            <input id="client-@id" name="clientId" value="@Model.Input.ClientId" class="form-control" maxlength="256" required autocomplete="off" spellcheck="false" placeholder="@(ad ? "acre-reader@example.com" : directory ? "cn=acre,ou=services,dc=example,dc=com" : null)" />
+            @if (directory)
+            {
+                <div class="form-hint">@Ui.T("sso.bind-hint")</div>
+            }
         </div>
         <div class="col-12 col-lg-6">
-            <label class="form-label required" for="client-@id">@Ui.T("sso.client")</label>
-            <input id="client-@id" name="clientId" value="@Model.Input.ClientId" class="form-control" maxlength="256" required autocomplete="off" />
-        </div>
-        <div class="col-12 col-lg-6">
-            <label class="form-label@(Model.HasSecret ? null : " required")" for="secret-@id">@Ui.T("sso.secret")</label>
+            <label class="form-label@(Model.HasSecret ? null : " required")" for="secret-@id">@Ui.T(directory ? "sso.bind-secret" : "sso.secret")</label>
             <input id="secret-@id" name="secret" class="form-control" type="password" maxlength="1000" autocomplete="new-password" required="@(!Model.HasSecret)" />
             @if (Model.HasSecret)
             {

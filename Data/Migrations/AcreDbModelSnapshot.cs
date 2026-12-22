@@ -1089,6 +1089,10 @@ namespace Acre.Data.Migrations
                     b.Property<bool>("Enabled")
                         .HasColumnType("boolean");
 
+                    b.Property<string>("GroupBase")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
                     b.Property<string>("GroupsClaim")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
@@ -1108,6 +1112,10 @@ namespace Acre.Data.Migrations
 
                     b.Property<bool>("TwoFactor")
                         .HasColumnType("boolean");
+
+                    b.Property<string>("UserBase")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
 
                     b.HasKey("Id");
 

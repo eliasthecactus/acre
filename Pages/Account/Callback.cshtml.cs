@@ -32,15 +32,7 @@ public sealed class CallbackModel(IServiceProvider services, ConsoleSignIn signI
         {
             return Back(ticket.ReturnUrl, failure.Text);
         }
-        // A session of someone else in this browser must not survive.
-        await signIn.SignOutAsync();
-        if (grant.TwoFactor && await signIn.AskSecondFactorAsync(user))
-            return RedirectToPage("./Verify", new { ticket.ReturnUrl });
-        await signIn.SignInAsync(user, isPersistent: false);
-        // The session opens nothing before the authenticator was added.
-        if (grant.TwoFactor)
-            return RedirectToPage("./Enroll", new { ticket = enrollment.Issue(user.Id) });
-        return Url.IsLocalUrl(ticket.ReturnUrl) ? LocalRedirect(ticket.ReturnUrl!) : RedirectToPage("/Admin/Index");
+        return await this.LandAsync(signIn, enrollment, user, grant, ticket.ReturnUrl);
     }
 
     private RedirectToPageResult Back(string? returnUrl, Msg problem)

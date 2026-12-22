@@ -1,15 +1,16 @@
 # Single sign-on
 
-With single sign-on, people sign in to the console with their account at **Microsoft Entra ID**, **Keycloak** or
-**authentik**. You choose the groups that may enter and the role each group gives. Set it up under
+With single sign-on, people sign in to the console with their account at **Microsoft Entra ID**, **Keycloak**
+or **authentik**, or with the password of a directory: **Active Directory** or another **LDAP** server. You choose the groups that may enter and the role each group gives. Set it up under
 **Settings → Single sign-on**. Several providers can be on at the same time.
 
-| | Microsoft Entra ID | Keycloak and authentik |
-| --- | --- | --- |
-| Set up as | [Directory source](../guide/entra-id.md), whose app registration and credential are reused | Provider on the settings page, only for signing in |
-| Groups | Chosen from the synchronized groups | Entered by name |
-| Nested groups | Count too | Only direct membership counts |
-| Renamed group | Keeps its role | Loses its role until you enter the new name |
+| | Microsoft Entra ID | Keycloak and authentik | Active Directory and LDAP |
+| --- | --- | --- | --- |
+| Set up as | [Directory source](../guide/entra-id.md), whose app registration and credential are reused | Provider on the settings page, only for signing in | Provider on the settings page, only for signing in |
+| Password entered | At Microsoft | At the provider | In Acre, which checks it over TLS and does not store it |
+| Groups | Chosen from the synchronized groups | Entered by name | Searched in the directory |
+| Nested groups | Count too | Only direct membership counts | Count too |
+| Renamed group | Keeps its role | Loses its role until you enter the new name | Keeps its role |
 
 ## Local accounts stay separate
 
@@ -22,8 +23,8 @@ wrong.
 
 ## Redirect address
 
-Every provider has to allow the redirect address shown on the settings page. It is the public address of Acre followed by
-`/Account/Callback`.
+Microsoft Entra ID, Keycloak and authentik have to allow the redirect address shown on the settings page. It is the public address of Acre followed by
+`/Account/Callback`. Directories do not need it.
 
 ## Connect Microsoft Entra ID
 
@@ -95,18 +96,56 @@ In Acre, choose **authentik** under **Add a provider** and enter:
 > Without `offline_access`, Acre cannot ask authentik again. Access then ends one hour after the sign-in, and people have to
 > sign in again.
 
+## Connect Active Directory or LDAP
+
+Acre needs an account of its own that may read people and groups. It finds the person with it, then tries the entered
+password on a separate connection. The later checks use only this account, so Acre never keeps anyone's password.
+
+Choose **Active Directory** or, for OpenLDAP and similar servers, **LDAP** under **Add a provider** and enter:
+
+| Field | Active Directory | LDAP |
+| --- | --- | --- |
+| Server address | `ldaps://dc01.example.com` | `ldaps://ldap.example.com` |
+| Search base for people | `DC=example,DC=com` | `ou=people,dc=example,dc=com` |
+| Search base for groups | Empty, or an OU | `ou=groups,dc=example,dc=com` |
+| Account for reading | `acre-reader@example.com` | `cn=acre,ou=services,dc=example,dc=com` |
+
+With `ldaps://` the connection uses TLS from the start, on port 636. With `ldap://` it uses StartTLS on port 389, and Acre
+sends nothing before the encryption is in place. Add another port as in `ldaps://ldap.example.com:1636`. Connections without
+TLS are not possible.
+
+People sign in with one of these names:
+
+- **Active Directory:** the user name (`sAMAccountName`, also as `EXAMPLE\name`), the user principal name or the mail address
+- **LDAP:** `uid` or `mail`
+
+| | Active Directory | LDAP |
+| --- | --- | --- |
+| Groups that count | All groups, including the primary group | `groupOfNames`, `groupOfUniqueNames`, `groupOfMembers` and `posixGroup` |
+| No access | Disabled or expired accounts | Accounts locked permanently by OpenLDAP's password policy or with `nsAccountLock` |
+| Permanent ID | `objectGUID` | `entryUUID` or `nsUniqueId` |
+
+> [!IMPORTANT]
+> Wrong passwords entered in Acre count toward the lockout of the directory. Acre stops asking after 5 wrong ones for a person
+> within 15 minutes. If the directory locks accounts sooner than that, limit the console to
+> [allowed networks](admin-access.md).
+
+> [!NOTE]
+> An Active Directory [source](../guide/active-directory.md) for reviews is separate. You can use the same reading account
+> for both. A password that has expired or must be changed has to be changed in the directory first.
+
 ## Check the connection
 
-**Save and check** reads the address you entered and shows whether it answers. The client ID and the secret are only used
-at the first sign-in. If the provider has a certificate from your own certificate authority, upload that authority under
+**Save and check** shows whether the provider answers. For a directory it also tries Acre's account and whether it can read
+people and groups. For Keycloak and authentik, the client ID and the secret are only used at the first sign-in. If the provider has a certificate from your own certificate authority, upload that authority under
 [Trusted CAs](certificates.md) first.
 
-The address of a provider can no longer be changed once someone has signed in, because the accounts belong to it. Add the new
+The address of Keycloak or authentik can no longer be changed once someone has signed in, because the accounts belong to it. Add the new
 address as another provider and turn the old one off.
 
 ## Choose groups and roles
 
-1. Search the Entra group, or enter the name of the group at Keycloak or authentik. Upper and lower case matter.
+1. Search the group in Entra or the directory. For Keycloak and authentik, enter its name; upper and lower case matter.
 2. Choose the role and then **Add**. To change a role, add the group again with the other one.
 3. Turn on **Allow sign-in with this provider** and save.
 
@@ -119,10 +158,13 @@ Test it in a private browser window while you stay signed in with your local acc
 ## How people sign in
 
 The sign-in page asks for the email address first. A local account then gets the password step. Every other address goes to
-the provider. The buttons below skip the address.
+the provider, or gets the password step of the directory. With a directory, people can also enter their user name. The buttons below skip the address.
 
 If several providers are on, enter the **Mail domains** of each one. Addresses in these domains go straight to that
 provider. Everyone else chooses one.
+
+If someone with a local account enters its address at a directory, Acre asks for the local password instead and sends nothing to
+the directory. To use the directory account, that person enters the user name.
 
 Signing out ends the session in Acre, not the one at the provider.
 
@@ -147,6 +189,7 @@ Acre asks the provider at every sign-in, and again about every 15 minutes while 
 | Account disabled or deleted, or removed from all groups at the provider | Within about 15 minutes, plus the time the provider needs itself |
 | Moved to a group with another role at the provider | Within about 15 minutes, plus the time the provider needs itself |
 | Group removed or role changed in Acre, single sign-on turned off, or source disabled | At once |
+| Password changed in the directory | At the next sign-in; an open session goes on |
 | Session ended at Keycloak, or its tokens revoked | Within about 15 minutes |
 | Provider cannot be reached | Open sessions go on for up to one hour after the last confirmation |
 
@@ -166,4 +209,8 @@ The person sees only a general message. The audit log under **Activity** shows t
 | The provider rejected the client | Check the client ID and secret, and for authentik whether `offline_access` is among the scopes. |
 | The identity token did not pass the checks | For authentik, select a signing key. Otherwise compare the clocks of both servers. |
 | The provider names another issuer | Enter the address exactly as the provider's metadata names it as `issuer`. |
+| Rejected, account locked | Too many wrong passwords. Wait 15 minutes. |
+| The directory rejected Acre's own account | Its password has changed or expired, or it is locked. Enter it again under **Connection**. |
+| Several people in the directory have this user name or address | Correct the duplicate in the directory, or narrow the search base for people. |
+| The server certificate is not trusted | Upload your certificate authority under [Trusted CAs](certificates.md). |
 | This sign-in is no longer valid | Open Acre at its public address, not under another name, and start again. |

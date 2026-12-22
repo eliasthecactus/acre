@@ -25,9 +25,9 @@ public sealed class SignInModel(AcreDb db, SsoSettings sso, IServiceProvider ser
     public Task<IActionResult> OnGetAsync(CancellationToken ct) => ShowAsync(ct);
 
     public Task<IActionResult> OnPostProviderAsync(string? key, SignInKind kind, string? name, string? authority, string? clientId, string? secret,
-        string? groupsClaim, CancellationToken ct)
+        string? groupsClaim, string? userBase, string? groupBase, CancellationToken ct)
     {
-        var input = new ProviderInput(kind, name, authority, clientId, secret, groupsClaim);
+        var input = new ProviderInput(kind, name, authority, clientId, secret, groupsClaim, userBase, groupBase);
         if (string.IsNullOrEmpty(key))
             (Add, Draft) = (kind, input with { Secret = null });
         return ChangeAsync(async () =>
@@ -35,7 +35,10 @@ public sealed class SignInModel(AcreDb db, SsoSettings sso, IServiceProvider ser
             var saved = await sso.SaveProviderAsync(key, input, Actor, ct);
             try
             {
-                await services.GetRequiredService<OpenIdSignIn>().TestAsync(saved, ct);
+                if (LdapSignIn.Handles(saved.Kind))
+                    await services.GetRequiredService<LdapSignIn>().TestAsync(saved, ct);
+                else
+                    await services.GetRequiredService<OpenIdSignIn>().TestAsync(saved, ct);
                 Tell("notice.sso-provider-saved", saved.Name);
             }
             catch (DirectoryFailure failure)
@@ -70,6 +73,11 @@ public sealed class SignInModel(AcreDb db, SsoSettings sso, IServiceProvider ser
         catch (UserError error)
         {
             Error(error);
+            return await ShowAsync(ct);
+        }
+        catch (DirectoryFailure failure)
+        {
+            Error(new UserError("err.sso-directory", Msg.TryDecode(failure.Message, out var problem) ? problem : failure.Message));
             return await ShowAsync(ct);
         }
     }
