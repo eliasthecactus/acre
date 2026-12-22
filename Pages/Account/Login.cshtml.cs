@@ -2,7 +2,9 @@ using System.ComponentModel.DataAnnotations;
 using Acre.Administration;
 using Acre.Audit;
 using Acre.Data;
+using Acre.Infrastructure;
 using Acre.Localization;
+using Acre.SingleSignOn;
 using Acre.Web;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -10,18 +12,95 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace Acre.Pages.Account;
 
-public sealed class LoginModel(AcreDb db, SignInManager<IdentityUser> signIn, AuditLog audit, SiteDefaults defaults, Ui ui) : PageModel
+/// <summary>
+/// The sign-in. While single sign-on is on, it asks for the address first: a local account gets Acre's own password step and
+/// never leaves Acre, everyone else goes to their provider. Without single sign-on it asks for address and password at once.
+/// </summary>
+public sealed class LoginModel : PageModel
 {
+    private readonly AcreDb db;
+    private readonly SignInManager<IdentityUser> signIn;
+    private readonly AuditLog audit;
+    private readonly SiteDefaults defaults;
+    private readonly SsoService sso;
+    private readonly SignInTickets tickets;
+    private readonly Ui ui;
+
+    // Not a primary constructor: the services of single sign-on are internal.
+    public LoginModel(IServiceProvider services)
+    {
+        db = services.GetRequiredService<AcreDb>();
+        signIn = services.GetRequiredService<SignInManager<IdentityUser>>();
+        audit = services.GetRequiredService<AuditLog>();
+        defaults = services.GetRequiredService<SiteDefaults>();
+        sso = services.GetRequiredService<SsoService>();
+        tickets = services.GetRequiredService<SignInTickets>();
+        ui = services.GetRequiredService<Ui>();
+    }
+
     [BindProperty(SupportsGet = true)] public string? ReturnUrl { get; set; }
     [BindProperty, Required(ErrorMessage = "val.required"), StringLength(254, ErrorMessage = "val.length"), Display(Name = "field.email")] public string Email { get; set; } = "";
-    [BindProperty, Required(ErrorMessage = "val.required"), StringLength(128, ErrorMessage = "val.length"), Display(Name = "field.password")] public string Password { get; set; } = "";
+    [BindProperty, StringLength(128, ErrorMessage = "val.length"), Display(Name = "field.password")] public string? Password { get; set; }
 
-    public IActionResult OnGet() => !defaults.Configured ? RedirectToPage("/Setup") : User.Role() is not null ? Finish() : Page();
+    /// <summary>The providers to offer; empty while single sign-on is off.</summary>
+    public IReadOnlyList<SignInOption> Options { get; private set; } = [];
+    public bool AskPassword { get; private set; }
+    /// <summary>The provider's address to continue at. A page in between, because browsers do not let a form lead to another site.</summary>
+    public string? ContinueUrl { get; private set; }
+    public string? ContinueName { get; private set; }
 
+    /// <summary>What went wrong at the provider, as an encoded message from the callback.</summary>
+    [TempData] public string? Problem { get; set; }
+
+    public async Task<IActionResult> OnGetAsync(CancellationToken ct)
+    {
+        if (!defaults.Configured)
+            return RedirectToPage("/Setup");
+        // A session that lacks a second factor it now needs must be able to start over here.
+        if (User.MayEnter())
+            return Finish();
+        if (Problem is { } problem)
+            ModelState.AddModelError(string.Empty, ui.Msg(problem));
+        await LoadAsync(ct);
+        return Page();
+    }
+
+    /// <summary>The first step: only the address.</summary>
     public async Task<IActionResult> OnPostAsync(CancellationToken ct)
     {
+        await LoadAsync(ct);
+        if (!ModelState.IsValid || AskPassword)
+            return Page();
+        Email = Email.Trim();
+        if (await sso.IsLocalAsync(Email))
+        {
+            AskPassword = true;
+            return Page();
+        }
+        var domain = Email[(Email.LastIndexOf('@') + 1)..];
+        var option = Options.Count == 1 ? Options[0] : Options.FirstOrDefault(o => o.Covers(domain));
+        if (option is null)
+        {
+            ModelState.AddModelError(string.Empty, ui.T("login.choose"));
+            return Page();
+        }
+        var ticket = SignInTicket.Create(option.Id, ReturnUrl);
+        ContinueUrl = await sso.StartAsync(ticket, Input.IsMailbox(Email) ? Email : null, ct);
+        if (ContinueUrl is null)
+            return RedirectToPage(new { ReturnUrl });
+        ContinueName = option.Name;
+        tickets.Store(HttpContext, ticket);
+        return Page();
+    }
+
+    public async Task<IActionResult> OnPostPasswordAsync(CancellationToken ct)
+    {
+        await LoadAsync(ct);
+        AskPassword = true;
+        if (string.IsNullOrEmpty(Password))
+            ModelState.AddModelError(nameof(Password), ui.T("val.required", ui.T("field.password")));
         if (!ModelState.IsValid) return Page();
-        var result = await signIn.PasswordSignInAsync(Email, Password, isPersistent: false, lockoutOnFailure: true);
+        var result = await signIn.PasswordSignInAsync(Email, Password!, isPersistent: false, lockoutOnFailure: true);
         if (result.RequiresTwoFactor)
             return RedirectToPage("./Verify", new { ReturnUrl });
         var known = await signIn.UserManager.FindByEmailAsync(Email);
@@ -37,6 +116,12 @@ public sealed class LoginModel(AcreDb db, SignInManager<IdentityUser> signIn, Au
         await db.SaveChangesAsync(ct);
         ModelState.AddModelError(string.Empty, ui.T("account.sign-in-rejected"));
         return Page();
+    }
+
+    private async Task LoadAsync(CancellationToken ct)
+    {
+        Options = await sso.OptionsAsync(ct);
+        AskPassword = Options.Count == 0;
     }
 
     private IActionResult Finish() => Url.IsLocalUrl(ReturnUrl) ? LocalRedirect(ReturnUrl!) : RedirectToPage("/Admin/Index");

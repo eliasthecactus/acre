@@ -3,7 +3,7 @@
   {"title": "Getting started", "pages": ["getting-started/quickstart", "getting-started/installation", "getting-started/first-setup"]},
   {"title": "Directories and applications", "pages": ["guide/directories", "guide/active-directory", "guide/entra-id", "guide/abacus", "guide/secret-server", "guide/dvelop"]},
   {"title": "Using Acre", "pages": ["guide/concepts", "guide/organization", "guide/schedules", "guide/reviews", "guide/activity", "reviewers"]},
-  {"title": "Settings", "pages": ["guide/email", "guide/branding", "operations/certificates", "operations/admin-access", "operations/administrators"]},
+  {"title": "Settings", "pages": ["guide/email", "guide/branding", "operations/certificates", "operations/admin-access", "operations/administrators", "operations/single-sign-on"]},
   {"title": "Operations", "pages": ["operations/monitoring", "operations/backup-restore", "operations/upgrades", "operations/admin-recovery"]},
   {"title": "Reference", "pages": ["reference/security", "reference/languages", "reference/troubleshooting", "development", "roadmap"]}
 ]

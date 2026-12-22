@@ -42,6 +42,7 @@ audit trail of everything that happened. **It never writes to a directory.**
 - **English and Swiss German**, light and dark mode.
 - **One hardened container.** App, worker and PostgreSQL in one read-only container with a strict Content Security
   Policy and optional TOTP two-factor sign-in for the console.
+- **Single sign-on** with Microsoft Entra ID: you choose which groups give the administrator or the maintainer role.
 
 <table>
   <tr>
@@ -89,7 +90,7 @@ it matches the installed version. The pages are in [docs/](docs/index.md):
 
 ## Roadmap
 
-Next up is administrator sign-in with Active Directory and Microsoft Entra ID accounts. See the
+Next up is console sign-in with Keycloak, authentik and LDAP. See the
 [roadmap](https://eliasthecactus.github.io/acre/roadmap).
 
 ## Development

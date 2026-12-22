@@ -204,14 +204,7 @@ internal sealed class EntraConnector(IHttpClientFactory clients, SecretBox secre
             ["client_id"] = application.ToString("D"), ["scope"] = GraphRoot.GetLeftPart(UriPartial.Authority) + "/.default",
             ["grant_type"] = "client_credentials"
         };
-        var secret = OpenSecret(source.Secret);
-        if (!string.IsNullOrWhiteSpace(source.CertificatePath))
-        {
-            fields["client_assertion_type"] = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
-            fields["client_assertion"] = CertificateAssertion(source.CertificatePath, secret, application, authority);
-        }
-        else if (!string.IsNullOrEmpty(secret)) fields["client_secret"] = secret;
-        else throw new DirectoryFailure("graph.no-credential");
+        AddCredential(fields, source, application, authority);
 
         using var request = new HttpRequestMessage(HttpMethod.Post, authority) { Content = new FormUrlEncodedContent(fields) };
         using var response = await SendAsync(client, request, ct);
@@ -225,6 +218,71 @@ internal sealed class EntraConnector(IHttpClientFactory clients, SecretBox secre
         var seconds = document.RootElement.TryGetProperty("expires_in", out var expires) && expires.ValueKind == JsonValueKind.Number &&
             expires.TryGetInt32(out var value) ? value : 3600;
         return (token, TimeSpan.FromSeconds(Math.Clamp(seconds, 300, 86400)));
+    }
+
+    /// <summary>
+    /// Exchanges the code of a sign-in for the ID token, with the source's own credential. The token is not checked here.
+    /// </summary>
+    internal async Task<string> RedeemAsync(DirectorySource source, string code, string verifier, string redirectUri, CancellationToken ct)
+    {
+        if (!Guid.TryParse(source.TenantId, out var tenant) || !Guid.TryParse(source.ClientId, out var application))
+            throw new DirectoryFailure("graph.ids-missing");
+        var authority = new Uri($"https://login.microsoftonline.com/{tenant:D}/oauth2/v2.0/token");
+        var fields = new Dictionary<string, string>
+        {
+            ["client_id"] = application.ToString("D"), ["grant_type"] = "authorization_code", ["code"] = code,
+            ["redirect_uri"] = redirectUri, ["code_verifier"] = verifier, ["scope"] = "openid profile email"
+        };
+        AddCredential(fields, source, application, authority);
+        using var client = clients.CreateClient(HttpClientName);
+        using var request = new HttpRequestMessage(HttpMethod.Post, authority) { Content = new FormUrlEncodedContent(fields) };
+        using var response = await SendAsync(client, request, ct);
+        if (!response.IsSuccessStatusCode)
+            throw new DirectoryFailure("graph.auth-failed");
+        using var document = await ReadJsonAsync(response, ct);
+        return StringProperty(document.RootElement, "id_token") ?? throw new DirectoryFailure("graph.no-token");
+    }
+
+    /// <summary>Whether the account may be used right now and which of these groups it is in, directly or through other groups.</summary>
+    internal async Task<AccountAccess> CheckAccessAsync(DirectorySource source, string subject, IReadOnlyCollection<string> groups, CancellationToken ct)
+    {
+        if (!Guid.TryParseExact(subject, "D", out var id))
+            return AccountAccess.None;
+        using var client = clients.CreateClient(HttpClientName);
+        var session = await ConnectAsync(client, source, fresh: false, ct);
+        using var user = await session.ReadAsync($"users/{id:D}?$select=id,accountEnabled,displayName,mail,userPrincipalName", ct, allowMissing: true);
+        if (user is null || Id(user.RootElement) != id.ToString("D") || Enabled(user.RootElement) is not true)
+            return AccountAccess.None;
+        var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var batch in groups.Chunk(20))
+        {
+            if (await MemberOfAsync(session, id, batch, ct) is { } members)
+                found.UnionWith(members);
+            else
+                // One deleted group makes Graph refuse the whole batch. The others must still count.
+                foreach (var group in batch)
+                    found.UnionWith(await MemberOfAsync(session, id, [group], ct) ?? []);
+        }
+        return new AccountAccess(true, StringProperty(user.RootElement, "displayName"),
+            StringProperty(user.RootElement, "mail") ?? StringProperty(user.RootElement, "userPrincipalName"), groups.Where(found.Contains).ToArray());
+    }
+
+    private static async Task<string[]?> MemberOfAsync(GraphSession session, Guid user, string[] groups, CancellationToken ct)
+    {
+        using var answer = await session.PostAsync($"users/{user:D}/checkMemberGroups", new { groupIds = groups }, ct);
+        return answer is null ? null : Items(answer).Select(v => v.ValueKind == JsonValueKind.String ? v.GetString()! : throw new DirectoryFailure("graph.invalid-id")).ToArray();
+    }
+
+    private void AddCredential(Dictionary<string, string> fields, DirectorySource source, Guid application, Uri authority)
+    {
+        var secret = OpenSecret(source.Secret);
+        if (!string.IsNullOrWhiteSpace(source.CertificatePath))
+        {
+            fields["client_assertion_type"] = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
+            fields["client_assertion"] = CertificateAssertion(source.CertificatePath, secret, application, authority);
+        }
+        else if (!string.IsNullOrEmpty(secret)) fields["client_secret"] = secret;
+        else throw new DirectoryFailure("graph.no-credential");
     }
 
     private sealed record CachedToken(string Value, DateTimeOffset ExpiresAt);
@@ -335,7 +393,7 @@ internal sealed class EntraConnector(IHttpClientFactory clients, SecretBox secre
             while (true)
             {
                 if (!visited.Add(uri)) throw new DirectoryFailure("graph.repeated-link");
-                using var document = await ReadPageAsync(uri, ct, false);
+                using var document = await SendAsync(uri, null, ct, false);
                 foreach (var item in Items(document)) yield return item;
                 var root = document!.RootElement;
                 if (!root.TryGetProperty("@odata.nextLink", out var next) || next.ValueKind == JsonValueKind.Null) yield break;
@@ -349,15 +407,21 @@ internal sealed class EntraConnector(IHttpClientFactory clients, SecretBox secre
         }
 
         public Task<JsonDocument?> ReadAsync(string path, CancellationToken ct, bool allowMissing = false) =>
-            ReadPageAsync(new Uri(GraphRoot, path), ct, allowMissing);
+            SendAsync(new Uri(GraphRoot, path), null, ct, allowMissing);
 
-        private async Task<JsonDocument?> ReadPageAsync(Uri uri, CancellationToken ct, bool allowMissing)
+        /// <summary>A read that Graph wants as a POST. Null when Graph does not know an object it names.</summary>
+        public Task<JsonDocument?> PostAsync(string path, object body, CancellationToken ct) =>
+            SendAsync(new Uri(GraphRoot, path), body, ct, allowMissing: true);
+
+        private async Task<JsonDocument?> SendAsync(Uri uri, object? body, CancellationToken ct, bool allowMissing)
         {
             var transient = 0;
             for (var attempt = 0; ; attempt++)
             {
                 await throttle.WaitAsync(tenant, ct);
-                using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+                using var request = new HttpRequestMessage(body is null ? HttpMethod.Get : HttpMethod.Post, uri);
+                // Text rather than a stream, so the request carries its length; some proxies refuse one without.
+                if (body is not null) request.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await token(ct));
                 HttpResponseMessage sent;
                 try { sent = await client.SendAsync(request, ct); }
@@ -388,7 +452,7 @@ internal sealed class EntraConnector(IHttpClientFactory clients, SecretBox secre
                     if (attempt < 2) continue;
                     throw new DirectoryFailure("graph.throttled");
                 }
-                if (allowMissing && response.StatusCode == HttpStatusCode.NotFound) return null;
+                if (allowMissing && (response.StatusCode == HttpStatusCode.NotFound || body is not null && response.StatusCode == HttpStatusCode.BadRequest)) return null;
                 throw new DirectoryFailure(response.StatusCode switch
                 {
                     HttpStatusCode.Forbidden => "graph.forbidden",
@@ -399,6 +463,12 @@ internal sealed class EntraConnector(IHttpClientFactory clients, SecretBox secre
             }
         }
     }
+}
+
+/// <param name="Groups">The groups asked about that the account is in.</param>
+internal sealed record AccountAccess(bool Active, string? Name, string? Address, string[] Groups)
+{
+    public static readonly AccountAccess None = new(false, null, null, []);
 }
 
 internal sealed class GraphThrottle(TimeProvider clock)

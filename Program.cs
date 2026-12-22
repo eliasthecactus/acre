@@ -11,6 +11,7 @@ using Acre.Localization;
 using Acre.Notifications;
 using Acre.Organization;
 using Acre.Reviews;
+using Acre.SingleSignOn;
 using Acre.Web;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
@@ -39,6 +40,8 @@ var keys = builder.Configuration["Acre:DataProtectionPath"]
     ?? throw new InvalidOperationException("Configure Acre__DataProtectionPath with a durable, private directory.");
 builder.Services.AddDataProtection().SetApplicationName("Acre").PersistKeysToFileSystem(new DirectoryInfo(keys));
 builder.Services.AddDbContext<AcreDb>(options => options.UseNpgsql(connectionString));
+// Before Identity adds its own.
+builder.Services.AddScoped<IUserValidator<IdentityUser>, ConsoleUserValidator>();
 builder.Services.AddIdentity<IdentityUser, IdentityRole>(options =>
 {
     options.Password.RequiredLength = 14;
@@ -50,7 +53,8 @@ builder.Services.AddIdentity<IdentityUser, IdentityRole>(options =>
     options.User.RequireUniqueEmail = true;
     options.Lockout.MaxFailedAccessAttempts = 10;
     options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
-}).AddEntityFrameworkStores<AcreDb>().AddDefaultTokenProviders().AddErrorDescriber<LocalizedIdentityErrors>().AddClaimsPrincipalFactory<ConsoleClaims>();
+}).AddEntityFrameworkStores<AcreDb>().AddDefaultTokenProviders().AddErrorDescriber<LocalizedIdentityErrors>().AddClaimsPrincipalFactory<ConsoleClaims>()
+    .AddSignInManager<ConsoleSignIn>();
 builder.Services.ConfigureApplicationCookie(options =>
 {
     options.Cookie.Name = "__Host-acre-admin";
@@ -62,7 +66,7 @@ builder.Services.ConfigureApplicationCookie(options =>
     options.LoginPath = "/Account/Login";
     options.AccessDeniedPath = "/Account/Denied";
     options.SlidingExpiration = false;
-    options.ExpireTimeSpan = TimeSpan.FromHours(8);
+    options.ExpireTimeSpan = SsoAccess.Session;
 });
 builder.Services.Configure<SecurityStampValidatorOptions>(x =>
 {
@@ -152,6 +156,10 @@ builder.Services.AddScoped<OrganizationService>();
 builder.Services.AddScoped<AdministrationService>();
 builder.Services.AddScoped<AdministratorService>();
 builder.Services.AddSingleton<EnrollmentTicket>();
+builder.Services.AddSingleton<SignInTickets>();
+builder.Services.AddSingleton<EntraSignIn>();
+builder.Services.AddScoped<SsoService>();
+builder.Services.AddScoped<SsoSettings>();
 builder.Services.AddSingleton<Documentation>();
 builder.Services.AddScoped<Branding>();
 builder.Services.AddScoped<ReviewService>();

@@ -13,8 +13,11 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace Acre.Pages.Account;
 
-/// <summary>Adds an authenticator to the signed-in account. Optional; opened right after the password was entered.</summary>
-[Authorize(Policy = ConsoleAccess.Policy)]
+/// <summary>
+/// Adds an authenticator to the signed-in account, right after the password was entered or the provider confirmed the person.
+/// Open to sessions that may not enter the console yet: that is the case when the provider's setting requires the authenticator.
+/// </summary>
+[Authorize]
 public sealed class EnrollModel(AcreDb db, UserManager<IdentityUser> users, SignInManager<IdentityUser> signIn,
     AuditLog audit, EnrollmentTicket tickets, Ui ui) : PageModel
 {
@@ -22,6 +25,8 @@ public sealed class EnrollModel(AcreDb db, UserManager<IdentityUser> users, Sign
     /// <summary>From <see cref="EnrollmentTicket"/>; without a valid one the account page asks for the password first.</summary>
     [BindProperty(SupportsGet = true)] public string? Ticket { get; set; }
     [BindProperty, Required(ErrorMessage = "val.required"), StringLength(16, ErrorMessage = "val.length"), Display(Name = "field.code")] public string Code { get; set; } = "";
+    /// <summary>Whether the console stays closed without an authenticator.</summary>
+    public bool Required => !User.MayEnter();
     public string? Key { get; private set; }
     /// <summary>The key in groups of four, easier to type by hand.</summary>
     public string? FormattedKey => Key is null ? null : string.Join(' ', Key.Chunk(4).Select(c => new string(c)));
@@ -38,6 +43,7 @@ public sealed class EnrollModel(AcreDb db, UserManager<IdentityUser> users, Sign
         await using var tx = await db.WriteAsync(ct);
         var user = await users.GetUserAsync(User);
         if (user is null) return Challenge();
+        if (User.Role() is null) return Forbid();
         if (await users.GetTwoFactorEnabledAsync(user))
             return LocalRedirect(ContinueUrl);
         if (!tickets.Accepts(Ticket, user.Id))
@@ -50,7 +56,7 @@ public sealed class EnrollModel(AcreDb db, UserManager<IdentityUser> users, Sign
         }
         Key = key;
         var issuer = ui.Brand.Name;
-        var account = await users.GetEmailAsync(user) ?? user.UserName ?? "admin";
+        var account = User.Identity?.Name ?? user.Email ?? user.Id;
         var uri = $"otpauth://totp/{Uri.EscapeDataString(issuer)}:{Uri.EscapeDataString(account)}?secret={key}&issuer={Uri.EscapeDataString(issuer)}&digits=6&period=30";
         using (var qr = QRCoder.QRCodeGenerator.GenerateQrCode(uri, QRCoder.QRCodeGenerator.ECCLevel.M))
             QrSvg = new QRCoder.SvgQRCode(qr).GetGraphic(4, "#000000", "#ffffff", true, QRCoder.SvgQRCode.SizingMode.ViewBoxAttribute);

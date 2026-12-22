@@ -45,7 +45,7 @@ public sealed class ConsoleAccessTests
             "Groups.Owner", "Groups.SaveView", "Integrations.Sync", "Operations.Retry", "Owner.Reassign", "Review.Cancel", "Review.Decide",
             "Review.Fallback", "Review.Reissue", "Review.Resolve", "Reviews.Bulk", "Reviews.CancelAll"
         ], allowed);
-        Assert.All([typeof(SettingsModel), typeof(SourceModel), typeof(TrustModel), typeof(AccessModel), typeof(CertificateModel), typeof(AdministratorsModel)],
+        Assert.All([typeof(SettingsModel), typeof(SourceModel), typeof(TrustModel), typeof(AccessModel), typeof(CertificateModel), typeof(AdministratorsModel), typeof(SignInModel)],
             page => Assert.Equal(ConsoleRole.Admin, ConsoleAccess.Needed(page, null)));
     }
 

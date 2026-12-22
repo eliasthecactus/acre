@@ -1,0 +1,188 @@
+@page
+@model Acre.Pages.Admin.SignInModel
+@{
+    ViewData["Title"] = Ui.T("nav.settings");
+}
+@section Subtitle { @Ui.T("settings.intro") }
+<div class="card">
+    <div class="row g-0">
+        <div class="col-12 col-md-3 border-end">
+            <div class="card-body">
+                <partial name="_SettingsNav" model="@("sign-in")" />
+            </div>
+        </div>
+        <div class="col-12 col-md-9 d-flex flex-column">
+            <div class="card-body">
+                <h2 class="mb-1">@Ui.T("sso.title")</h2>
+                <p class="text-secondary mb-0">@Ui.T("sso.intro")</p>
+            </div>
+            @if (Model.Rows.Count == 0)
+            {
+                <div class="card-body border-top">
+                    <partial name="_Empty" model='("cloud", Ui.T("sso.empty"), Ui.T("sso.empty-text"))' />
+                    <div class="text-center"><a class="btn btn-primary" asp-page="Integrations">@Ui.T("nav.integrations")</a></div>
+                </div>
+            }
+            else
+            {
+                <div class="card-body border-top">
+                    <h3 class="mb-1"><icon name="link" class="me-1 text-secondary" /> @Ui.T("sso.redirect")</h3>
+                    <p class="text-secondary mb-2">@Ui.T("sso.redirect-hint")</p>
+                    <div class="d-flex align-items-start gap-2">
+                        <code class="flex-fill p-2 text-break" id="redirect-uri">@Model.RedirectUri</code>
+                        <button type="button" class="btn flex-shrink-0" data-copy="redirect-uri" data-copied="@Ui.T("common.copied")">
+                            <icon name="copy" class="me-1" /> <span data-copy-label>@Ui.T("common.copy")</span>
+                        </button>
+                    </div>
+                </div>
+            }
+            @foreach (var row in Model.Rows)
+            {
+                <section class="border-top" aria-labelledby="source-@row.SourceId">
+                    <div class="card-body">
+                        <h3 class="mb-3" id="source-@row.SourceId">
+                            <icon name="brand-azure" class="me-1 text-secondary" /> @row.Name
+                            <span class="badge @(row.Enabled && row.SourceEnabled ? "bg-green-lt" : "bg-secondary-lt") ms-1">@Ui.T(row.Enabled && row.SourceEnabled ? "sso.on" : "sso.off")</span>
+                        </h3>
+                        @if (row.Enabled && !row.SourceEnabled)
+                        {
+                            <div class="alert alert-warning mb-3"><div class="alert-icon"><icon name="alert-triangle" /></div><div>@Ui.T("sso.source-disabled")</div></div>
+                        }
+                        <h4 class="mb-1">@Ui.T("sso.groups")</h4>
+                        <p class="text-secondary">@Ui.T("sso.groups-hint")</p>
+                        @if (row.Groups.Count > 0)
+                        {
+                            <div class="table-responsive mb-3">
+                                <table class="table table-vcenter">
+                                    <thead><tr><th>@Ui.T("sso.group")</th><th>@Ui.T("admins.role")</th><th class="w-1"><span class="visually-hidden">@Ui.T("admins.actions")</span></th></tr></thead>
+                                    <tbody>
+                                        @foreach (var group in row.Groups)
+                                        {
+                                            <tr>
+                                                <td class="text-break">
+                                                    @group.Name
+                                                    @if (group.Missing)
+                                                    {
+                                                        <span class="badge bg-yellow-lt ms-1">@Ui.T("sso.group-missing")</span>
+                                                    }
+                                                </td>
+                                                <td>@Ui.Enum(group.Role)</td>
+                                                <td>
+                                                    <form method="post" asp-page-handler="RemoveGroup" class="m-0" data-confirm="@Ui.T("sso.group-remove-confirm", group.Name)">
+                                                        <input type="hidden" name="id" value="@group.Id" />
+                                                        <button type="submit" class="btn btn-sm btn-ghost-danger text-nowrap"><icon name="trash" class="me-1" /> @Ui.T("admins.remove")</button>
+                                                    </form>
+                                                </td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                        }
+                        <form method="post" asp-page-handler="Group" class="row g-2 align-items-end">
+                            <input type="hidden" name="source" value="@row.SourceId" />
+                            <div class="col-12 col-sm">
+                                <label class="form-label required" for="group-@row.SourceId">@Ui.T("sso.group")</label>
+                                <select id="group-@row.SourceId" name="group" class="form-select" required data-people="/Admin/api/groups/@row.SourceId" data-empty="@Ui.T("sso.group-none")" placeholder="@Ui.T("sso.group-search")">
+                                    <option value="">@Ui.T("sso.group-search")</option>
+                                </select>
+                            </div>
+                            <div class="col-auto">
+                                <label class="form-label" for="role-@row.SourceId">@Ui.T("admins.role")</label>
+                                <select id="role-@row.SourceId" name="role" class="form-select">
+                                    @foreach (var role in Enum.GetValues<ConsoleRole>())
+                                    {
+                                        <option value="@role">@Ui.Enum(role)</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="col-auto">
+                                <button type="submit" class="btn text-nowrap"><icon name="plus" class="me-1" /> @Ui.T("sso.group-add")</button>
+                            </div>
+                        </form>
+                    </div>
+                    <form method="post" asp-page-handler="Save" class="card-body border-top">
+                        <input type="hidden" name="source" value="@row.SourceId" />
+                        <label class="form-check form-switch mb-3">
+                            <input type="checkbox" name="enabled" value="true" class="form-check-input" checked="@row.Enabled" />
+                            <span class="form-check-label">@Ui.T("sso.enable")</span>
+                            <span class="form-check-description">@Ui.T("sso.enable-hint")</span>
+                        </label>
+                        <label class="form-check form-switch mb-3">
+                            <input type="checkbox" name="twoFactor" value="true" class="form-check-input" checked="@row.TwoFactor" />
+                            <span class="form-check-label">@Ui.T("sso.two-factor")</span>
+                            <span class="form-check-description">@Ui.T("sso.two-factor-hint")</span>
+                        </label>
+                        @if (Model.Rows.Count > 1 || row.Domains is not null)
+                        {
+                            <div class="mb-3">
+                                <label class="form-label" for="domains-@row.SourceId">@Ui.T("sso.domains")</label>
+                                <input id="domains-@row.SourceId" name="domains" value="@row.Domains?.Replace(",", ", ")" class="form-control" maxlength="1000" autocomplete="off" placeholder="example.com" />
+                                <div class="form-hint">@Ui.T("sso.domains-hint")</div>
+                            </div>
+                        }
+                        <button type="submit" class="btn btn-primary"><icon name="check" class="me-1" /> @Ui.T("sso.save")</button>
+                    </form>
+                    @if (row.Accounts.Count > 0)
+                    {
+                        <div class="card-body border-top pb-2">
+                            <h4 class="mb-1">@Ui.T("sso.accounts")</h4>
+                            <p class="text-secondary mb-0">@Ui.T("sso.accounts-hint")</p>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="table table-vcenter card-table" id="accounts-@row.SourceId">
+                                <thead><tr><th>@Ui.T("sso.person")</th><th>@Ui.T("admins.role")</th><th>@Ui.T("sso.checked")</th><th class="w-1"><span class="visually-hidden">@Ui.T("admins.actions")</span></th></tr></thead>
+                                <tbody>
+                                    @foreach (var account in row.Accounts)
+                                    {
+                                        <tr>
+                                            <td class="text-break">
+                                                @account.Name
+                                                @if (account.UserId == Model.Self)
+                                                {
+                                                    <span class="badge bg-primary-lt ms-1">@Ui.T("admins.you")</span>
+                                                }
+                                                <div class="text-secondary small">@account.Address</div>
+                                                <div class="text-secondary small">@Ui.T("admins.last-sign-in"): @Ui.Stamp(account.SignedInAt)</div>
+                                            </td>
+                                            <td>
+                                                @if (account.Role is { } role)
+                                                {
+                                                    @Ui.Enum(role)
+                                                }
+                                                else
+                                                {
+                                                    <span class="badge bg-secondary-lt">@Ui.T("sso.no-role")</span>
+                                                }
+                                                @if (row.TwoFactor)
+                                                {
+                                                    <span class="badge @(account.TwoFactor ? "bg-green-lt" : "bg-yellow-lt")">@Ui.T(account.TwoFactor ? "admins.two-factor" : "admins.no-two-factor")</span>
+                                                }
+                                            </td>
+                                            <td class="small">
+                                                @Ui.Stamp(account.CheckedAt)
+                                                @if (account.CheckError is { } problem)
+                                                {
+                                                    <div class="text-danger">@Ui.Msg(problem)</div>
+                                                }
+                                            </td>
+                                            <td>
+                                                @if (account.TwoFactor && account.UserId != Model.Self)
+                                                {
+                                                    <form method="post" asp-page-handler="ResetFactor" class="m-0" data-confirm="@Ui.T("sso.factor-reset-confirm", account.Name)">
+                                                        <input type="hidden" name="id" value="@account.UserId" />
+                                                        <button type="submit" class="btn btn-sm btn-ghost-secondary text-nowrap"><icon name="key" class="me-1" /> @Ui.T("sso.factor-reset")</button>
+                                                    </form>
+                                                }
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </section>
+            }
+        </div>
+    </div>
+</div>

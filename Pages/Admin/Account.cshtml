@@ -4,6 +4,20 @@
     ViewData["Title"] = Ui.T("account.title");
 }
 @section Subtitle { @Model.Email }
+@if (Model.Provider is { } provider)
+{
+    <div class="card">
+        <div class="card-body">
+            <h2 class="card-title mb-1"><icon name="cloud" class="me-1 text-secondary" /> @Ui.T("account.sso", provider)</h2>
+            <p class="text-secondary mb-0">@Ui.T("account.sso-hint")</p>
+            @if (User.HasTwoFactor())
+            {
+                <p class="text-secondary mt-3 mb-0">@Ui.T("account.sso-two-factor", Model.CodesLeft)</p>
+            }
+        </div>
+    </div>
+    return;
+}
 <div class="row row-cards">
     <div class="col-12 col-lg-6">
         <form method="post" asp-page-handler="Password" class="card">

@@ -50,7 +50,8 @@ public static class DirectoryRegistration
         services.AddSingleton<AppTokens>();
         // Singletons: the connectors cache tokens and domain SIDs, the owner directory caches live lookups.
         services.AddSingleton<IDirectoryConnector, AdDsConnector>();
-        services.AddSingleton<IDirectoryConnector, EntraConnector>();
+        services.AddSingleton<EntraConnector>();
+        services.AddSingleton<IDirectoryConnector>(sp => sp.GetRequiredService<EntraConnector>());
         services.AddSingleton<IDirectoryConnector, AbacusConnector>();
         services.AddSingleton<IDirectoryConnector, DelineaConnector>();
         services.AddSingleton<IDirectoryConnector, DVelopConnector>();

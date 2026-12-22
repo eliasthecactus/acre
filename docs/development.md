@@ -19,7 +19,7 @@ tools/run-local.sh
 The script creates a private PostgreSQL cluster and a data protection key ring under `.dev/` (ignored by Git),
 builds the app, applies the migrations and serves it on `https://localhost:5443`. Open the setup page to create the
 first administrator; with `https://localhost:5443` as the public address, Acre then issues its certificate for
-`localhost` from its own root, which you can download under *Settings → HTTPS certificate* and trust locally. Stop it with ++ctrl+c++; PostgreSQL is stopped with it.
+`localhost` from its own root, which you can download under *Settings → HTTPS certificate* and trust locally. Stop it with `Ctrl+C`; PostgreSQL is stopped with it.
 
 ## Build and test
 

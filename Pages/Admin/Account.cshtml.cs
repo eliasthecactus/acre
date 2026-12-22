@@ -16,6 +16,8 @@ public sealed class AccountModel(AcreDb db, UserManager<IdentityUser> users, Sig
     public string Email { get; private set; } = "";
     public int CodesLeft { get; private set; }
     public bool TwoFactor { get; private set; }
+    /// <summary>The provider someone signed in with. Their password is there, and the settings decide about the second factor.</summary>
+    public string? Provider => User.Provider();
     /// <summary>New codes, shown in this one response only.</summary>
     public IReadOnlyList<string>? RecoveryCodes { get; private set; }
 
@@ -31,6 +33,8 @@ public sealed class AccountModel(AcreDb db, UserManager<IdentityUser> users, Sig
             return await ShowAsync();
         }
         var user = await CurrentAsync();
+        if (Provider is not null)
+            return RedirectToPage();
         if (!await ConfirmAsync(user, form.CurrentPassword, "admin.password.change", ct))
             return await ShowAsync();
         await using (var tx = await db.WriteAsync(ct))
@@ -59,6 +63,8 @@ public sealed class AccountModel(AcreDb db, UserManager<IdentityUser> users, Sig
         if (!ModelState.IsValid)
             return await ShowAsync();
         var user = await CurrentAsync();
+        if (Provider is not null)
+            return RedirectToPage();
         if (!user.TwoFactorEnabled)
             return RedirectToPage();
         if (!await ConfirmAsync(user, form.CurrentPassword, "admin.recovery-codes.renew", ct))
@@ -81,7 +87,7 @@ public sealed class AccountModel(AcreDb db, UserManager<IdentityUser> users, Sig
         if (!ModelState.IsValid)
             return await ShowAsync();
         var user = await CurrentAsync();
-        if (user.TwoFactorEnabled)
+        if (Provider is not null || user.TwoFactorEnabled)
             return RedirectToPage();
         if (!await ConfirmAsync(user, form.CurrentPassword, "admin.mfa.enroll", ct))
             return await ShowAsync();
@@ -94,6 +100,8 @@ public sealed class AccountModel(AcreDb db, UserManager<IdentityUser> users, Sig
         if (!ModelState.IsValid)
             return await ShowAsync();
         var user = await CurrentAsync();
+        if (Provider is not null)
+            return RedirectToPage();
         if (!user.TwoFactorEnabled)
             return RedirectToPage();
         if (!await ConfirmAsync(user, form.CurrentPassword, "admin.mfa.remove", ct))
@@ -146,7 +154,7 @@ public sealed class AccountModel(AcreDb db, UserManager<IdentityUser> users, Sig
     private async Task<IActionResult> ShowAsync()
     {
         var user = await CurrentAsync();
-        Email = user.Email ?? user.Id;
+        Email = User.Identity?.Name ?? user.Id;
         TwoFactor = user.TwoFactorEnabled;
         CodesLeft = await users.CountRecoveryCodesAsync(user);
         return Page();

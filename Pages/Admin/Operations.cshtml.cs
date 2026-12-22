@@ -369,7 +369,7 @@ public sealed class OperationsModel(AcreDb db, Acre.Notifications.MailControl ma
             from user in users.DefaultIfEmpty()
             select new AuditRow
             {
-                Id = entry.Id, At = entry.At, Action = entry.Action, Actor = entry.Actor, ActorName = user.Email ?? entry.Actor,
+                Id = entry.Id, At = entry.At, Action = entry.Action, Actor = entry.Actor, ActorName = user.Email ?? db.SsoAccounts.Where(a => a.UserId == entry.Actor).Select(a => a.Label).FirstOrDefault() ?? entry.Actor,
                 Target = entry.Target, Outcome = entry.Outcome, ClientIp = entry.ClientIp
             };
         if (Q is { } q)

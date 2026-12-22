@@ -8,12 +8,16 @@ public sealed class WorkerSignal(TimeProvider time)
 {
     private readonly SemaphoreSlim reconcile = new(0, 1);
     private readonly SemaphoreSlim sync = new(0, 1);
+    private readonly SemaphoreSlim access = new(0, 1);
 
     public void RequestReconcile() => Release(reconcile);
     public void RequestSync() => Release(sync);
+    public void RequestAccess() => Release(access);
 
     internal Task WaitReconcileAsync(TimeSpan delay, CancellationToken ct) => WaitAsync(reconcile, delay, ct);
     internal Task WaitSyncAsync(TimeSpan delay, CancellationToken ct) => WaitAsync(sync, delay, ct);
+
+    internal Task WaitAccessAsync(TimeSpan delay, CancellationToken ct) => WaitAsync(access, delay, ct);
 
     private async Task WaitAsync(SemaphoreSlim signal, TimeSpan delay, CancellationToken ct)
     {

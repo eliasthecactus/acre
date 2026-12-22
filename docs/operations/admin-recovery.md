@@ -22,7 +22,7 @@ docker exec --user app -it \
 Notes:
 
 - The command uses the language of the operator's terminal (`LANG`), falling back to English.
-- It works for administrators only. Maintainers get a new link from an administrator.
+- It works for local administrators only, not for people who use [single sign-on](single-sign-on.md). Maintainers get a new link from an administrator.
 - It does not reopen setup.
 - Docker access grants full control of the deployment. Restrict it to trusted operators.
 

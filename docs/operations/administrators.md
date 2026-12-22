@@ -1,6 +1,7 @@
 # Users and roles
 
 **Settings → Users** lists the local accounts that can sign in to the console, with their role, state and last sign-in.
+People who use their Microsoft account are managed by group under [Single sign-on](single-sign-on.md) instead.
 
 ## Roles
 
@@ -40,7 +41,7 @@ codes, ends open sessions and shows a new one-time link.
 Open sessions end at once. The audit log and past decisions keep the person's email address. Adding the same address
 again later restores the account with a new link.
 
-You cannot change, reset or remove your own account here, so one administrator always remains. If no administrator can
+You cannot change, reset or remove your own account here, and one local administrator with a password always remains. If no administrator can
 sign in any more, use [administrator recovery](admin-recovery.md).
 
 ## Your own account

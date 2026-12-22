@@ -152,6 +152,6 @@ public sealed class ReviewModel(AcreDb db, ReviewService reviews) : AdminPage
             if (person is not null)
                 return person.Address is { Length: > 0 } address && address != person.Name ? $"{person.Name} <{address}>" : person.Name;
         }
-        return await db.Users.AsNoTracking().Where(u => u.Id == actor).Select(u => u.Email).SingleOrDefaultAsync(ct) ?? actor;
+        return await db.Users.AsNoTracking().Where(u => u.Id == actor).Select(u => u.Email ?? db.SsoAccounts.Where(a => a.UserId == u.Id).Select(a => a.Label).FirstOrDefault()).SingleOrDefaultAsync(ct) ?? actor;
     }
 }

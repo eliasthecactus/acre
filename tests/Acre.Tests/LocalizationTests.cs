@@ -100,8 +100,10 @@ public partial class LocalizationTests
             }
         foreach (var guide in new[] { "ad", "entra" })
             Assert.True(Text.Has($"guide.{guide}.intro"), guide);
-        foreach (var worker in new[] { "scheduler", "outbox", "directory", "retention", "certificates" })
+        foreach (var worker in new[] { "scheduler", "outbox", "directory", "retention", "certificates", "access" })
             Assert.True(Text.Has($"worker.{worker}"));
+        foreach (var role in Enum.GetNames<Acre.Administration.ConsoleRole>())
+            Assert.True(Text.Has($"notice.sso-group.{role}"), role);
         foreach (var kind in Enum.GetNames<Acre.Data.JobKind>())
             Assert.True(Text.Has($"audit.action.mail.{kind.ToLowerInvariant()}"), kind);
         foreach (var state in new[] { "approved", "issuereported", "expired", "cancelled" })

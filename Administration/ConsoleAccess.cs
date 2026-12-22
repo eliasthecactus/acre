@@ -1,6 +1,8 @@
 using System.Reflection;
 using System.Security.Claims;
 using System.Security.Cryptography;
+using Acre.Data;
+using Acre.SingleSignOn;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -33,11 +35,13 @@ public static class ConsoleAccess
     /// <summary>The authorization policy for everyone who may enter the console, in any role.</summary>
     public const string Policy = "Console";
 
-    /// <summary>Present on every session of an account with two-factor sign-in turned on.</summary>
+    /// <summary>Present on every session that has to pass Acre's second factor: the account or its provider asks for it.</summary>
     public const string TwoFactorClaim = "acre:2fa";
 
+    public const string ProviderClaim = "acre:provider";
+
     // The settings pages that alerts link to.
-    private static readonly string[] AdminPaths = ["/Admin/Settings", "/Admin/Source", "/Admin/Certificate", "/Admin/Trust", "/Admin/Access", "/Admin/Administrators"];
+    private static readonly string[] AdminPaths = ["/Admin/Settings", "/Admin/Source", "/Admin/Certificate", "/Admin/Trust", "/Admin/Access", "/Admin/Administrators", "/Admin/SignIn"];
 
     /// <summary>The highest role of this person, or null without access to the console.</summary>
     public static ConsoleRole? Role(this ClaimsPrincipal user) =>
@@ -49,6 +53,9 @@ public static class ConsoleAccess
     /// <summary>Whether this person has a role and, if the account uses two-factor sign-in, this session passed it.</summary>
     public static bool MayEnter(this ClaimsPrincipal user) =>
         user.Role() is not null && (!user.HasTwoFactor() || user.HasClaim("amr", "mfa"));
+
+    /// <summary>The provider this person signed in with; null for a local account.</summary>
+    public static string? Provider(this ClaimsPrincipal user) => user.FindFirst(ProviderClaim)?.Value;
 
     public static bool HasTwoFactor(this ClaimsPrincipal user) => user.HasClaim(c => c.Type == TwoFactorClaim);
 
@@ -74,14 +81,29 @@ internal sealed class ConsoleAccessFilter : IAsyncPageFilter
     }
 }
 
-/// <summary>Marks sessions of accounts with two-factor sign-in, so one that did not pass it gets nowhere.</summary>
-internal sealed class ConsoleClaims(UserManager<IdentityUser> users, RoleManager<IdentityRole> roles, IOptions<IdentityOptions> options)
+/// <summary>
+/// Marks sessions that need the second factor, so one that did not pass it gets nowhere, and gives people from a provider the
+/// role their groups have right now. Runs on every request.
+/// </summary>
+internal sealed class ConsoleClaims(UserManager<IdentityUser> users, RoleManager<IdentityRole> roles, IOptions<IdentityOptions> options, AcreDb db, TimeProvider time)
     : UserClaimsPrincipalFactory<IdentityUser, IdentityRole>(users, roles, options)
 {
     protected override async Task<ClaimsIdentity> GenerateClaimsAsync(IdentityUser user)
     {
         var identity = await base.GenerateClaimsAsync(user);
-        if (user.TwoFactorEnabled)
+        if (await SsoAccess.GrantAsync(db, user.Id, time.GetUtcNow()) is { } grant)
+        {
+            // Only the groups count here, never a role stored with the user.
+            foreach (var claim in identity.FindAll(c => c.Type == identity.RoleClaimType || c.Type == identity.NameClaimType).ToArray())
+                identity.RemoveClaim(claim);
+            identity.AddClaim(new Claim(identity.NameClaimType, grant.Label));
+            identity.AddClaim(new Claim(ConsoleAccess.ProviderClaim, grant.ProviderName));
+            if (grant.Role is { } role)
+                identity.AddClaim(new Claim(identity.RoleClaimType, role.ToString()));
+            if (grant.TwoFactor)
+                identity.AddClaim(new Claim(ConsoleAccess.TwoFactorClaim, "on"));
+        }
+        else if (user.TwoFactorEnabled)
             identity.AddClaim(new Claim(ConsoleAccess.TwoFactorClaim, "on"));
         return identity;
     }

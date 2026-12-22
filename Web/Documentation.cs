@@ -239,6 +239,7 @@ public static class DocsHelp
         ["/Admin/Trust"] = "operations/certificates#enterprise-ca-for-ldaps-and-smtp",
         ["/Admin/Access"] = "operations/admin-access",
         ["/Admin/Administrators"] = "operations/administrators",
+        ["/Admin/SignIn"] = "operations/single-sign-on",
         ["/Admin/Account"] = "operations/administrators#your-own-account",
         ["/Admin/Exports"] = "operations/backup-restore#membership-exports"
     };

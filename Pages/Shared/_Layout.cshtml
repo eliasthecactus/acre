@@ -19,7 +19,7 @@
     [
         ("/Admin/Integrations", "plug-connected", "nav.integrations", ["/Admin/Source"]),
         ("/Admin/Operations", "activity", "nav.activity", []),
-        admin ? ("/Admin/Settings", "settings", "nav.settings", ["/Admin/Certificate", "/Admin/Trust", "/Admin/Access", "/Admin/Administrators", "/Admin/Exports"])
+        admin ? ("/Admin/Settings", "settings", "nav.settings", ["/Admin/Certificate", "/Admin/Trust", "/Admin/Access", "/Admin/Administrators", "/Admin/SignIn", "/Admin/Exports"])
             : ("/Admin/Exports", "table-export", "settings.tab.exports", []),
         ("/Admin/Docs", "file-text", "docs.title", []),
     ];
@@ -69,7 +69,7 @@
                 <div class="app-account mt-lg-auto">
                     <div class="dropdown dropup w-100">
                         <button type="button" class="btn btn-ghost-secondary w-100 justify-content-start text-start app-account-button" data-bs-toggle="dropdown" aria-expanded="false">
-                            <span class="avatar avatar-sm bg-primary-lt">@(account.Length > 0 ? char.ToUpperInvariant(account[0]) : '?')</span>
+                            <span class="avatar avatar-sm flex-shrink-0 bg-primary-lt">@(account.Length > 0 ? char.ToUpperInvariant(account[0]) : '?')</span>
                             <span class="ms-2 text-truncate">
                                 <span class="d-block text-body text-truncate small fw-medium">@account</span>
                                 <span class="d-block text-secondary small">@(User.Role() is { } role ? Ui.Enum(role) : null)</span>

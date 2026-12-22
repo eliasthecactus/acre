@@ -5,6 +5,7 @@ using Acre.Localization;
 using Acre.Notifications;
 using Acre.Organization;
 using Acre.Reviews;
+using Acre.SingleSignOn;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using System.Runtime.ExceptionServices;
@@ -31,7 +32,8 @@ public sealed class WorkerPulse(TimeProvider time)
 }
 
 /// <summary>
-/// Background loops: scheduling and reconciliation, outbox delivery, directory synchronization, retention, the daily
+/// Background loops: scheduling and reconciliation, outbox delivery, directory synchronization, the access of people signed in
+/// through a provider, retention, the daily
 /// membership export and the
 /// HTTPS certificate (renewal, expiry alerts and changes made by the recovery command).
 /// Each pass runs in its own scope. Web requests wake the scheduler and directory loops through <see cref="WorkerSignal"/>.
@@ -48,6 +50,8 @@ public sealed class AcreWorker(IServiceScopeFactory scopes, WorkerPulse pulse, W
             ct => Task.Delay(TimeSpan.FromSeconds(5), time, ct), pulse.Outbox, stoppingToken),
         LoopAsync("directory", SynchronizeAsync,
             ct => signal.WaitSyncAsync(TimeSpan.FromSeconds(20), ct), null, stoppingToken),
+        LoopAsync("access", (sp, ct) => sp.GetRequiredService<SsoService>().RecheckAsync(ct),
+            ct => signal.WaitAccessAsync(TimeSpan.FromMinutes(1), ct), null, stoppingToken),
         LoopAsync("retention", RetainAsync, ct => Task.Delay(TimeSpan.FromHours(24), time, ct), null, stoppingToken),
         LoopAsync("exports", (sp, ct) => sp.GetRequiredService<Acre.Administration.MembershipExports>().RunDueAsync(ct),
             ct => Task.Delay(TimeSpan.FromMinutes(15), time, ct), null, stoppingToken),
@@ -178,6 +182,9 @@ public sealed class AcreWorker(IServiceScopeFactory scopes, WorkerPulse pulse, W
             await db.AlertEvents.Where(a => a.ClearedAt < cutoff).ExecuteDeleteAsync(ct);
             await db.Audit.Where(a => a.At < cutoff).ExecuteDeleteAsync(ct);
             await db.SyncRuns.Where(r => r.CompletedAt < cutoff).ExecuteDeleteAsync(ct);
+            // A day later than the audit entries and reviews that name them. Signing in again creates the account anew.
+            var signInCutoff = cutoff.AddDays(-1);
+            await db.Users.Where(u => db.SsoAccounts.Any(a => a.UserId == u.Id && a.SignedInAt < signInCutoff)).ExecuteDeleteAsync(ct);
         }
         // The change history has its own, fixed retention.
         var changesCutoff = time.GetUtcNow().AddYears(-2);

@@ -1,7 +1,7 @@
 # Microsoft Entra ID
 
 Acre reads Microsoft Entra ID through Microsoft Graph with an **application** that has four read-only permissions and
-no access to mail, files or sign-ins. The commands below use the [Azure CLI](https://learn.microsoft.com/cli/azure/);
+no access to mail, files or sign-in logs. The commands below use the [Azure CLI](https://learn.microsoft.com/cli/azure/);
 [Azure Cloud Shell](https://shell.azure.com) has it installed. Run all commands in the same shell so the variables
 carry over.
 
@@ -29,8 +29,9 @@ TENANT_ID=$(az account show --query tenantId -o tsv)
 
 ## Step 2: Register the application
 
-A single-tenant application without redirect URI and without user sign-in. Acre signs in as the application itself
-(client credentials flow).
+A single-tenant application. Acre signs in as the application itself (client credentials flow), so no redirect URI is
+needed here. To let people sign in to the console with their Microsoft account too, add one later as described in
+[Single sign-on](../operations/single-sign-on.md).
 
 ```bash
 APP_ID=$(az ad app create --display-name "Acre Access Reviews" \

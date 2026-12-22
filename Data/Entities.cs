@@ -500,3 +500,53 @@ public sealed class SavedView
     public string CreatedBy { get; set; } = "";
     public DateTimeOffset CreatedAt { get; set; }
 }
+
+/// <summary>
+/// A service whose people may sign in to the console, once they are in one of its <see cref="SignInGroup"/>s. Microsoft Entra
+/// reuses the app registration and credential of a directory source.
+/// </summary>
+public sealed class SignInProvider
+{
+    public long Id { get; set; }
+    public long SourceId { get; set; }
+    public bool Enabled { get; set; }
+    /// <summary>Whether Acre asks for a code of its own after the provider's sign-in.</summary>
+    public bool TwoFactor { get; set; }
+    /// <summary>Mail domains that lead here from the sign-in page when several providers are on, comma separated.</summary>
+    public string? Domains { get; set; }
+}
+
+/// <summary>A group at the provider and the role it gives.</summary>
+public sealed class SignInGroup
+{
+    public long Id { get; set; }
+    public long ProviderId { get; set; }
+    /// <summary>The group's ID at the provider.</summary>
+    public string ExternalId { get; set; } = "";
+    public string Name { get; set; } = "";
+    public Acre.Administration.ConsoleRole Role { get; set; }
+}
+
+/// <summary>
+/// The account of someone who signs in through a provider. The provider's ID identifies the person, never the address: the
+/// same address as a local account is somebody else. Its user has no password, no email and no role of its own.
+/// </summary>
+public sealed class SsoAccount
+{
+    public string UserId { get; set; } = "";
+    public long ProviderId { get; set; }
+    public string Subject { get; set; } = "";
+    public string? Address { get; set; }
+    public string Name { get; set; } = "";
+    /// <summary>The address and the provider, so that nobody mistakes the account for a local one of the same address.</summary>
+    public string Label { get; set; } = "";
+    /// <summary>The selected groups the person was in at the last check. The role follows from them on every request.</summary>
+    public string[] Groups { get; set; } = [];
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset SignedInAt { get; set; }
+    /// <summary>When the provider last confirmed the account. Access ends when this gets too old.</summary>
+    public DateTimeOffset CheckedAt { get; set; }
+    public DateTimeOffset CheckDueAt { get; set; }
+    /// <summary>Why the last check failed, as an encoded message.</summary>
+    public string? CheckError { get; set; }
+}

@@ -32,6 +32,9 @@ public sealed class AcreDb(DbContextOptions<AcreDb> options) : IdentityDbContext
     public DbSet<TlsCertificate> Certificates => Set<TlsCertificate>();
     public DbSet<TrustedCertificate> TrustedCertificates => Set<TrustedCertificate>();
     public DbSet<SavedView> SavedViews => Set<SavedView>();
+    public DbSet<SignInProvider> SignInProviders => Set<SignInProvider>();
+    public DbSet<SignInGroup> SignInGroups => Set<SignInGroup>();
+    public DbSet<SsoAccount> SsoAccounts => Set<SsoAccount>();
 
     // Lock all state transitions against decisions and publication of a newer directory view.
     // Provider inventory reads and SMTP transmission do not need to own this lock.
@@ -193,6 +196,25 @@ public sealed class AcreDb(DbContextOptions<AcreDb> options) : IdentityDbContext
         trusted.Property(x => x.Thumbprint).HasMaxLength(64);
         trusted.Property(x => x.Subject).HasMaxLength(1024);
         trusted.Property(x => x.Issuer).HasMaxLength(1024);
+        var providers = model.Entity<SignInProvider>();
+        providers.HasIndex(x => x.SourceId).IsUnique();
+        providers.HasOne<DirectorySource>().WithMany().HasForeignKey(x => x.SourceId).OnDelete(DeleteBehavior.Restrict);
+        providers.Property(x => x.Domains).HasMaxLength(1000);
+        var signInGroups = model.Entity<SignInGroup>();
+        signInGroups.HasOne<SignInProvider>().WithMany().HasForeignKey(x => x.ProviderId).OnDelete(DeleteBehavior.Cascade);
+        signInGroups.HasIndex(x => new { x.ProviderId, x.ExternalId }).IsUnique();
+        signInGroups.Property(x => x.ExternalId).HasMaxLength(256);
+        signInGroups.Property(x => x.Name).HasMaxLength(256);
+        var accounts = model.Entity<SsoAccount>();
+        accounts.HasKey(x => x.UserId);
+        accounts.HasOne<IdentityUser>().WithOne().HasForeignKey<SsoAccount>(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        accounts.HasOne<SignInProvider>().WithMany().HasForeignKey(x => x.ProviderId).OnDelete(DeleteBehavior.Restrict);
+        accounts.HasIndex(x => new { x.ProviderId, x.Subject }).IsUnique();
+        accounts.HasIndex(x => x.CheckDueAt);
+        accounts.Property(x => x.Subject).HasMaxLength(256);
+        accounts.Property(x => x.Address).HasMaxLength(320);
+        accounts.Property(x => x.Name).HasMaxLength(256);
+        accounts.Property(x => x.Label).HasMaxLength(640);
         var exports = model.Entity<MembershipExport>();
         exports.ToTable("Exports");
         exports.HasIndex(x => x.Day);

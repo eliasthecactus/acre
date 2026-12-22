@@ -1,6 +1,7 @@
 using Acre.Audit;
 using Acre.Data;
 using Acre.Infrastructure;
+using Acre.SingleSignOn;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
@@ -68,6 +69,8 @@ public sealed class AdministratorService(AcreDb db, UserManager<IdentityUser> us
         if (await users.IsInRoleAsync(user, role.ToString()))
             return null;
         await SetRoleAsync(user, role);
+        if (role != ConsoleRole.Admin)
+            await RequireLocalAdministratorAsync(actor, ct);
         var email = user.Email ?? user.Id;
         audit.Record(actor, "admin.role.change", $"{email}: {role}");
         await db.SaveChangesAsync(ct);
@@ -91,7 +94,10 @@ public sealed class AdministratorService(AcreDb db, UserManager<IdentityUser> us
     {
         await using var tx = await db.WriteAsync(ct);
         var user = await OtherAsync(id, actor);
+        var administrator = await users.IsInRoleAsync(user, nameof(ConsoleRole.Admin));
         await SetRoleAsync(user, null);
+        if (administrator)
+            await RequireLocalAdministratorAsync(actor, ct);
         await EraseAsync(user);
         var email = user.Email ?? user.Id;
         audit.Record(actor, "admin.remove", email);
@@ -141,8 +147,19 @@ public sealed class AdministratorService(AcreDb db, UserManager<IdentityUser> us
     // Two administrators removing each other at the same moment must not leave none: the second one is no longer allowed to.
     private async Task RequireAdministratorAsync(string actor)
     {
-        if (await users.FindByIdAsync(actor) is not { } user || !await users.IsInRoleAsync(user, nameof(ConsoleRole.Admin)))
+        if (await users.FindByIdAsync(actor) is not { } user || !await users.IsInRoleAsync(user, nameof(ConsoleRole.Admin)) &&
+            (await SsoAccess.GrantAsync(db, actor, time.GetUtcNow()))?.Role != ConsoleRole.Admin)
             throw new UserError("err.admin-missing");
+    }
+
+    // Someone signed in through a provider could otherwise remove the last account that works without it. A local
+    // administrator doing this is one that remains.
+    private async Task RequireLocalAdministratorAsync(string actor, CancellationToken ct)
+    {
+        await db.SaveChangesAsync(ct);
+        if (!await db.Users.AnyAsync(u => (u.PasswordHash != null || u.Id == actor) &&
+                db.UserRoles.Any(m => m.UserId == u.Id && db.Roles.Any(r => r.Id == m.RoleId && r.Name == nameof(ConsoleRole.Admin))), ct))
+            throw new UserError("err.admin-last");
     }
 
     private static void Known(ConsoleRole role)
@@ -179,6 +196,15 @@ public sealed class AdministratorService(AcreDb db, UserManager<IdentityUser> us
         Ensure(await users.ResetAccessFailedCountAsync(user));
         Ensure(await users.SetLockoutEndDateAsync(user, null));
         // Ends every session on its next request and invalidates links issued before.
+        Ensure(await users.UpdateSecurityStampAsync(user));
+    }
+
+    /// <summary>Removes the authenticator and a lockout from failed codes, and ends the sessions.</summary>
+    internal async Task ClearFactorAsync(IdentityUser user)
+    {
+        await RemoveTwoFactorAsync(user);
+        Ensure(await users.ResetAccessFailedCountAsync(user));
+        Ensure(await users.SetLockoutEndDateAsync(user, null));
         Ensure(await users.UpdateSecurityStampAsync(user));
     }
 

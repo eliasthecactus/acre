@@ -18,6 +18,11 @@
 - Signing in requires a password (at least 14 characters) and, if the account has one, a TOTP authenticator; recovery
   codes are one-time. Two-factor sign-in is optional per account. Adding it needs the password, removing it needs the
   password and a current or recovery code.
+- With [single sign-on](../operations/single-sign-on.md), people sign in at Microsoft Entra ID: OpenID Connect with an
+  authorization code, PKCE, state and nonce. Acre checks the signature, issuer, audience, tenant and lifetime of the token
+  and identifies people by their object ID, never by address. Groups are asked live from Microsoft Graph at sign-in and
+  about every 15 minutes. Without a confirmation, access ends after one hour.
+- Local accounts never use single sign-on, and one local administrator always remains.
 - Ten failed sign-ins lock the account for 15 minutes. Sessions expire after eight hours.
 - The session cookie is `__Host-` prefixed, `Secure`, `HttpOnly` and `SameSite=Lax`. All forms carry anti-forgery
   tokens.
