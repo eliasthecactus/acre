@@ -21,7 +21,8 @@ internal sealed class AdDsConnector(SecretBox secrets, TrustStore trust) : IDire
     private const string Accounts = "(objectClass=user)";
     private const string AnyObject = "(objectClass=*)";
     private const string MemberRange = "member;range=";
-    private static readonly string[] PrincipalFields = ["objectGUID", "objectClass", "objectSid", "displayName", "name", "mail", "userAccountControl", "primaryGroupID", "preferredLanguage", "sAMAccountName", "givenName", "sn"];
+    private static readonly string[] PrincipalFields = ["objectGUID", "objectClass", "objectSid", "displayName", "name", "mail", "userAccountControl", "primaryGroupID", "preferredLanguage", "sAMAccountName", "givenName", "sn",
+        "lastLogonTimestamp", "whenCreated", "accountExpires"];
     private static readonly string[] GroupFields = ["objectGUID", "objectSid", "displayName", "name", "uSNChanged", "member;range=0-*", "nTSecurityDescriptor"];
     private static readonly LdapControl DomainScope = new("1.2.840.113556.1.4.1339", true, null!);
     private static readonly LdapControl ExtendedDnControl = new("1.2.840.113556.1.4.529", true, [0x30, 0x03, 0x02, 0x01, 0x01]);
@@ -95,6 +96,8 @@ internal sealed class AdDsConnector(SecretBox secrets, TrustStore trust) : IDire
             else if (primaryGroups.TryGetValue(rid.Value, out var group)) group.Members.Add(account.Id);
         }
         inventory.EnumeratedKinds.UnionWith([ObjectKind.Group, ObjectKind.User, ObjectKind.Device]);
+        // AD omits what this account may not read. Someone in a domain has signed in, so no date at all means unreadable.
+        inventory.SignInsRead = inventory.Objects.Values.Any(o => o.LastSignInAt is not null);
         if (primaryIncomplete)
             foreach (var group in primaryGroups.Values) group.Incomplete(PrimaryCoverageError);
 
@@ -353,9 +356,27 @@ internal sealed class AdDsConnector(SecretBox secrets, TrustStore trust) : IDire
             Login: kind == ObjectKind.User ? entry.GetStringValueOrDefault("sAMAccountName") : null,
             GivenName: kind == ObjectKind.User ? entry.GetStringValueOrDefault("givenName") : null,
             Surname: kind == ObjectKind.User ? entry.GetStringValueOrDefault("sn") : null);
+        if (kind == ObjectKind.User)
+            principal = principal with
+            {
+                Sid = entry.GetBytesValueOrDefault("objectSid") is { } sid && IsSid(sid) ? Sddl(sid) : null,
+                LastSignInAt = FileTime(entry.GetStringValueOrDefault("lastLogonTimestamp")),
+                CreatedAt = GeneralizedTime(entry.GetStringValueOrDefault("whenCreated")),
+                ExpiresAt = FileTime(entry.GetStringValueOrDefault("accountExpires"))
+            };
         inventory.Observe(principal);
         return principal;
     }
+
+    /// <summary>A Windows file time; 0 and the largest value both mean never.</summary>
+    internal static DateTimeOffset? FileTime(string? value) =>
+        long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var ticks) && ticks > 0 &&
+        ticks <= DateTimeOffset.MaxValue.ToFileTime() ? DateTimeOffset.FromFileTime(ticks).ToUniversalTime() : null;
+
+    /// <summary>The time AD writes for whenCreated, such as 20240115083012.0Z.</summary>
+    internal static DateTimeOffset? GeneralizedTime(string? value) =>
+        DateTimeOffset.TryParseExact(value, "yyyyMMddHHmmss'.0Z'", CultureInfo.InvariantCulture,
+            DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var at) ? at : null;
 
     private static void ObserveForeign(DirectoryInventory inventory, LdapEntry entry)
     {

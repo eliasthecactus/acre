@@ -39,9 +39,10 @@ public sealed class ConsoleAccessTests
             .Order(StringComparer.Ordinal);
         Assert.Equal(
         [
-            "Account.Codes", "Account.Enroll", "Account.Password", "Account.RemoveFactor", "Exports.Create",
+            "Account.Codes", "Account.Enroll", "Account.Password", "Account.RemoveFactor", "Accounts.Move", "Accounts.Owner",
+            "DirectoryAccount.Description", "DirectoryAccount.Owner", "DirectoryAccount.Placement", "DirectoryAccount.Schedule", "DirectoryAccount.SchedulePreview", "DirectoryAccount.Start", "Exports.Create",
             "FolderRules.Back", "FolderRules.Delete", "FolderRules.Enable", "FolderRules.Order", "FolderRules.Save", "FolderRules.Test", "Folders.Changes", "Folders.Create",
-            "Folders.Delete", "Folders.Inherit", "Folders.Move", "Folders.Owner", "Folders.Save", "Folders.Schedule", "Folders.SchedulePreview", "Group.Changes",
+            "Folders.Delete", "Folders.Ignore", "Folders.Inherit", "Folders.Move", "Folders.Owner", "Folders.Save", "Folders.Schedule", "Folders.SchedulePreview", "Group.Changes",
             "Group.Description", "Group.Owner", "Group.Placement", "Group.Schedule", "Group.SchedulePreview", "Group.Start", "Groups.DeleteView", "Groups.Move",
             "Groups.Owner", "Groups.SaveView", "Integrations.Sync", "Operations.Retry", "Owner.Reassign", "Review.Cancel", "Review.Decide",
             "Review.Fallback", "Review.Reissue", "Review.Resolve", "Reviews.Bulk", "Reviews.CancelAll"

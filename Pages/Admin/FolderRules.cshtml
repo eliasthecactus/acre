@@ -47,6 +47,14 @@
                     {
                         <li>@Ui.T("rules.preview-owners", pending.OwnerChanges)</li>
                     }
+                    @if (pending.Ignored > 0)
+                    {
+                        <li>@Ui.T("rules.preview-ignored", pending.Ignored)</li>
+                    }
+                    @if (pending.Reviewed > 0)
+                    {
+                        <li>@Ui.T("rules.preview-reviewed", pending.Reviewed)</li>
+                    }
                     @if (preview.FixedMatches > 0)
                     {
                         <li>@Ui.T("rules.preview-fixed", preview.FixedMatches)</li>
@@ -93,11 +101,11 @@
                         {
                             <tr>
                                 <td>
-                                    <a class="fw-medium" asp-page="Group" asp-route-id="@row.Move.Group.Id" target="_blank">@row.Move.Group.Name</a>
+                                    <a class="fw-medium" asp-page="@(row.Move.Group.Account ? "DirectoryAccount" : "Group")" asp-route-id="@row.Move.Group.Id" target="_blank">@row.Move.Group.Name</a>
                                     <div class="text-secondary small">@(Model.Sources.FirstOrDefault(s => s.Id == row.Move.Group.SourceId)?.Name)</div>
                                 </td>
-                                <td class="text-secondary">@tree.Path(row.Move.Group.FolderId, Ui)</td>
-                                <td>@tree.Path(row.Move.FolderId, Ui)</td>
+                                <td class="text-secondary">@tree.Label(row.Move.Group.FolderId, Ui)</td>
+                                <td>@tree.Label(row.Move.FolderId, Ui)</td>
                                 <td>
                                     @if (!row.OwnerChanges)
                                     {
@@ -159,13 +167,24 @@ else if (Model.Edit is { } edit)
                         <option value="">@Ui.T("groups.bulk-folder-choose")</option>
                         @foreach (var folder in tree.Folders)
                         {
-                            <option value="@folder.Id" selected="@(folder.Id == form.FolderId)">@tree.Path(folder.Id, Ui)</option>
+                            <option value="@folder.Id" selected="@(folder.Id == form.FolderId)">@tree.Label(folder.Id, Ui)</option>
                         }
                     </select>
                     @if (tree.Folders.Count == 0)
                     {
                         <div class="form-hint">@Ui.T("rules.no-folders") <a asp-page="Folders" asp-route-id="">@Ui.T("folders.create")</a></div>
                     }
+                </div>
+                <div class="col-12">
+                    <div class="form-label">@Ui.T("rules.target")</div>
+                    @foreach (var target in Enum.GetValues<RuleTarget>())
+                    {
+                        <label class="form-check form-check-inline mb-0">
+                            <input type="radio" class="form-check-input" name="Form.Target" value="@target" checked="@(form.Target == target)" />
+                            <span class="form-check-label">@Ui.Enum(target)</span>
+                        </label>
+                    }
+                    <div class="form-hint">@Ui.T("rules.target-hint")</div>
                 </div>
                 <div class="col-12">
                     <div class="form-label">@Ui.T("rules.mode")</div>
@@ -215,6 +234,7 @@ else if (Model.Edit is { } edit)
                             <option value="@type" selected="@(type == form.Type)">@Ui.T($"facet.{type}")</option>
                         }
                     </select>
+                    <div class="form-hint">@Ui.T("rules.type-hint")</div>
                 </div>
                 <div class="col-12">
                     <label class="form-check form-switch mb-0">
@@ -292,6 +312,10 @@ else
                                 </td>
                                 <td class="@dim">
                                     <a class="fw-medium" asp-page="FolderRules" asp-route-edit="@rule.Id">@rule.Name</a>
+                                    @if (rule.Target == RuleTarget.Accounts)
+                                    {
+                                        <span class="badge bg-purple-lt ms-1">@Ui.Enum(rule.Target)</span>
+                                    }
                                     @if (rule.UseRegex)
                                     {
                                         <span class="badge bg-secondary-lt ms-1">@Ui.T("rules.regex-badge")</span>
@@ -313,7 +337,7 @@ else
                                     }
                                     else
                                     {
-                                        <a class="text-reset" asp-page="Folders" asp-route-id="@rule.FolderId"><icon name="folder" class="icon-sm" /> @tree.Path(rule.FolderId, Ui)</a>
+                                        <a class="text-reset" asp-page="Folders" asp-route-id="@rule.FolderId"><icon name="folder" class="icon-sm" /> @tree.Label(rule.FolderId, Ui)</a>
                                     }
                                 </td>
                                 <td class="text-end @dim">

@@ -118,16 +118,19 @@ internal sealed class FakeDirectory : IDisposable
                 await stream.WriteAsync(Result(id, 1, bound ? 0 : 49));
             }
             else if (tag.TagValue == 3 && bound)
-                await SearchAsync(stream, id, reader.ReadSequence(tag));
+                {
+                var search = reader.ReadSequence(tag);
+                await SearchAsync(stream, id, search, paged: reader.HasData && message.AsSpan().IndexOf(PagedResults) >= 0);
+            }
             else
                 return;
         }
     }
 
-    private async Task SearchAsync(Stream stream, int id, AsnReader search)
+    private async Task SearchAsync(Stream stream, int id, AsnReader search, bool paged)
     {
         var start = Encoding.UTF8.GetString(search.ReadOctetString());
-        search.ReadEncodedValue();
+        var exact = search.ReadEncodedValue().Span[^1] == 0;
         search.ReadEncodedValue();
         var limit = (int)search.ReadInteger();
         search.ReadInteger();
@@ -140,7 +143,7 @@ internal sealed class FakeDirectory : IDisposable
             await stream.WriteAsync(Result(id, 5, 32));
             return;
         }
-        var found = Entries.Where(e => e.Dn.EndsWith(start, StringComparison.OrdinalIgnoreCase) && Matches(e, new AsnReader(filter, AsnEncodingRules.BER))).ToArray();
+        var found = Entries.Where(e => (exact ? Same(e.Dn, start) : e.Dn.EndsWith(start, StringComparison.OrdinalIgnoreCase)) && Matches(e, new AsnReader(filter, AsnEncodingRules.BER))).ToArray();
         foreach (var entry in limit > 0 ? found.Take(limit) : found)
         {
             var writer = new AsnWriter(AsnEncodingRules.BER);
@@ -162,7 +165,7 @@ internal sealed class FakeDirectory : IDisposable
             }
             await stream.WriteAsync(writer.Encode());
         }
-        await stream.WriteAsync(Result(id, 5, limit > 0 && found.Length > limit ? 4 : 0));
+        await stream.WriteAsync(Result(id, 5, limit > 0 && found.Length > limit ? 4 : 0, lastPage: paged));
     }
 
     private bool Matches(Entry entry, AsnReader filter)
@@ -212,7 +215,10 @@ internal sealed class FakeDirectory : IDisposable
     private static bool Has(Entry entry, string name, byte[] value) => entry.Values.TryGetValue(name, out var values) &&
         values.Any(v => v.AsSpan().SequenceEqual(value) || (!name.StartsWith("object", StringComparison.Ordinal) && Same(Encoding.UTF8.GetString(v), Encoding.UTF8.GetString(value))));
 
-    private static byte[] Result(int id, int operation, int code)
+    private static ReadOnlySpan<byte> PagedResults => "1.2.840.113556.1.4.319"u8;
+
+    /// <param name="lastPage">Answers a paged search: everything came on this page.</param>
+    private static byte[] Result(int id, int operation, int code, bool lastPage = false)
     {
         var writer = new AsnWriter(AsnEncodingRules.BER);
         using (writer.PushSequence())
@@ -224,6 +230,13 @@ internal sealed class FakeDirectory : IDisposable
                 writer.WriteOctetString([]);
                 writer.WriteOctetString([]);
             }
+            if (lastPage)
+                using (writer.PushSequence(new Asn1Tag(TagClass.ContextSpecific, 0)))
+                using (writer.PushSequence())
+                {
+                    writer.WriteOctetString(PagedResults);
+                    writer.WriteOctetString([0x30, 0x05, 0x02, 0x01, 0x00, 0x04, 0x00]);
+                }
         }
         return writer.Encode();
     }

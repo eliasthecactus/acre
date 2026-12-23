@@ -2,15 +2,16 @@
 @model Acre.Pages.Admin.ReviewModel
 @{
     var review = Model.Review;
+    var account = Model.IsAccount;
     ViewData["Title"] = Ui.T("review.number", review.Id);
 }
 @section Pretitle { <a asp-page="Reviews"><icon name="arrow-left" class="icon-sm" /> @Ui.T("nav.reviews")</a> }
 @section Subtitle {
-    <a asp-page="Group" asp-route-id="@review.GroupId">@Model.GroupName</a> · @Model.SourceName
-    · <a asp-page="Reviews" asp-route-groupId="@review.GroupId" asp-route-status="all">@Ui.T("review.history")</a>
+    <a asp-page="@(account ? "DirectoryAccount" : "Group")" asp-route-id="@review.GroupId">@Model.GroupName</a> · @Model.SourceName
+    · <a asp-page="Reviews" asp-route-groupId="@review.GroupId" asp-route-status="all">@Ui.T(account ? "account.all-reviews" : "review.history")</a>
 }
 @section Actions {
-    <span class="@Tone.Badge(Tone.Of(review.State)) fs-4 px-3 py-2">@Ui.Enum(review.State)</span>
+    <span class="@Tone.Badge(Tone.Of(review.State)) fs-4 px-3 py-2">@Ui.State(review.State, account)</span>
     @if (review.Overdue && Model.Actionable)
     {
         <span class="badge bg-red-lt fs-4 px-3 py-2">@Ui.T("review.overdue")</span>
@@ -63,7 +64,7 @@
             @if (Model.Description is { } description)
             {
                 <div class="card-body border-top">
-                    <div class="datagrid-title">@Ui.T("group.description")</div>
+                    <div class="datagrid-title">@Ui.T(account ? "account.description" : "group.description")</div>
                     <div class="text-pre">@description</div>
                 </div>
             }
@@ -133,14 +134,14 @@
                     <div class="form-selectgroup mb-3">
                         <label class="form-selectgroup-item">
                             <input type="radio" asp-for="Choice" value="Approve" class="form-selectgroup-input" required />
-                            <span class="form-selectgroup-label"><icon name="circle-check" class="me-1 text-green" /> @Ui.T("review.approve")</span>
+                            <span class="form-selectgroup-label"><icon name="circle-check" class="me-1 text-green" /> @Ui.T(account ? "account.needed" : "review.approve")</span>
                         </label>
                         <label class="form-selectgroup-item">
                             <input type="radio" asp-for="Choice" value="Issue" class="form-selectgroup-input" required />
-                            <span class="form-selectgroup-label"><icon name="flag" class="me-1 text-red" /> @Ui.T("review.issue")</span>
+                            <span class="form-selectgroup-label"><icon name="flag" class="me-1 text-red" /> @Ui.T(account ? "account.unneeded" : "review.issue")</span>
                         </label>
                     </div>
-                    <label class="form-label" asp-for="Comment">@Ui.T("review.comment")</label>
+                    <label class="form-label" asp-for="Comment">@Ui.T(account ? "account.comment" : "review.comment")</label>
                     <textarea asp-for="Comment" class="form-control" rows="3" maxlength="8000"></textarea>
                 </div>
                 <div class="card-footer text-end">
@@ -158,7 +159,7 @@
                             <icon name="@(decision.Choice == ReviewDecision.Approve ? "circle-check" : "flag")" />
                         </span>
                         <div class="flex-fill">
-                            <div>@Ui.T(decision.Late ? "review.decided-late" : "review.decided", Ui.Enum(decision.Choice), Model.DecidedBy ?? decision.Actor, decision.At)</div>
+                            <div>@Ui.T(decision.Late ? "review.decided-late" : "review.decided", Ui.Choice(decision.Choice, account), Model.DecidedBy ?? decision.Actor, decision.At)</div>
                             @if (decision.ClientIp is { } clientIp)
                             {
                                 <div class="small text-secondary">@Ui.T("review.decided-ip", clientIp)</div>
@@ -174,11 +175,15 @@
                     {
                         <hr />
                         <h3 class="h4">@Ui.T("review.resolution")</h3>
-                        <p class="preserve mb-0">@resolution</p>
+                        <p class="preserve mb-0">@Ui.Msg(resolution)</p>
                     }
                     else if (review.State == ReviewState.IssueReported)
                     {
                         <hr />
+                        @if (account)
+                        {
+                            <p class="text-secondary">@Ui.T("account.auto-resolve")</p>
+                        }
                         <form method="post" asp-page-handler="Resolve">
                             <label class="form-label required" asp-for="ResolutionNote">@Ui.T("field.resolution-note")</label>
                             <textarea asp-for="ResolutionNote" class="form-control mb-3" maxlength="8000" required rows="4"></textarea>
@@ -206,7 +211,7 @@
         }
         <div class="card">
             <div class="card-header">
-                <h2 class="card-title">@Ui.T("review.snapshots")</h2>
+                <h2 class="card-title">@Ui.T(account ? "account.snapshots" : "review.snapshots")</h2>
                 @if (Model.Versions.Length > 1)
                 {
                     <div class="card-actions">
@@ -220,7 +225,12 @@
                     </div>
                 }
             </div>
-            @if (Model.Membership is { } membership)
+            @if (Model.Membership is { Account: { } facts } reviewed)
+            {
+                <div class="card-body border-bottom"><partial name="_AccountFacts" model="AccountFacts.Of(facts)" /></div>
+                <partial name="_AccountGroups" model="reviewed.Groups" />
+            }
+            else if (Model.Membership is { } membership)
             {
                 <div class="card-body border-bottom py-2">
                     <ul class="nav nav-pills" role="tablist">

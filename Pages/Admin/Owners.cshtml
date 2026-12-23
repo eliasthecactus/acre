@@ -94,6 +94,10 @@
                         <td>
                             <div class="fw-medium">@Ui.Number(owner.Groups.Count)</div>
                             <div class="text-secondary small">@Ui.T("owners.split", owner.Direct, owner.Inherited)</div>
+                            @if (owner.Accounts > 0)
+                            {
+                                <a class="small" asp-page="Accounts" asp-route-ownerId="@owner.Id">@Ui.T("owner.accounts", owner.Accounts)</a>
+                            }
                         </td>
                         <td>@Ui.Number(owner.Folders.Count)</td>
                         <td>

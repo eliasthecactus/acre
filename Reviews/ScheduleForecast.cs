@@ -7,7 +7,8 @@ using Microsoft.EntityFrameworkCore;
 namespace Acre.Reviews;
 
 /// <summary>A review item that takes part in schedules, with what decides when its next review starts.</summary>
-public sealed record ScheduledItem(long Id, string? Rule, long? FolderId, DateTimeOffset? Last);
+/// <param name="Held">Was in an ignored folder when the worker last looked, or is an account it has not seen yet: occurrences that passed are skipped.</param>
+public sealed record ScheduledItem(long Id, string? Rule, long? FolderId, DateTimeOffset? Last, bool Held = false);
 
 /// <summary>A schedule as it would be after saving: for one review item, one folder, or the whole installation.</summary>
 /// <param name="Rule">The own rule, or null to inherit.</param>
@@ -21,34 +22,43 @@ public sealed record ScheduleChange(long? GroupId, long? FolderId, ScheduleRule?
 /// <param name="Replaced">Open reviews that those would close as expired.</param>
 /// <param name="Due">Whether the review item's review is about to start anyway.</param>
 /// <param name="Scheduled">Whether the review item takes part in schedules at all.</param>
+/// <param name="Ignored">Whether the review item or folder is ignored, itself or through a folder above.</param>
 public sealed record Forecast(ScheduleRule Rule, IReadOnlyList<DateTimeOffset> Next, DateTimeOffset? Latest, int Starts, int Replaced,
-    bool Due, bool Scheduled, bool Paused);
+    bool Due, bool Scheduled, bool Paused, bool Ignored = false);
 
 /// <summary>Predicts scheduled reviews with the same rules the worker starts them by.</summary>
 public sealed class ScheduleForecast(AcreDb db, TimeProvider time)
 {
     public const int Shown = 3;
 
-    /// <summary>The review items the worker starts scheduled reviews for: present, not paused, and not an Entra copy of an AD group.</summary>
+    /// <summary>
+    /// The review items the worker starts scheduled reviews for: present, not paused, and not a copy of one that is reviewed in
+    /// its place. Accounts take part while they are enabled.
+    /// </summary>
     internal static IQueryable<ScheduledItem> Items(AcreDb db, long? evenIfPaused = null) =>
         from obj in db.Objects.AsNoTracking()
         join source in db.Sources.AsNoTracking() on obj.SourceId equals source.Id
         join config in db.GroupSettings.AsNoTracking() on obj.Id equals config.GroupId into configs
         from config in configs.DefaultIfEmpty()
-        where obj.Kind == ObjectKind.Group && !obj.Missing && !obj.Foreign && source.Enabled &&
+        where (obj.Kind == ObjectKind.Group || (obj.Kind == ObjectKind.User && obj.Enabled != false)) &&
+            !obj.Missing && !obj.Foreign && source.Enabled &&
             (config == null || config.PauseReason == null || obj.Id == evenIfPaused) &&
-            !GroupLinks.Query(db).Any(l => l.CopyId == obj.Id)
+            !GroupLinks.Query(db).Any(l => l.CopyId == obj.Id) && !AccountLinks.Query(db).Any(l => l.CopyId == obj.Id)
         orderby obj.Id
         select new ScheduledItem(obj.Id, config == null ? null : config.ScheduleJson, config == null ? null : config.FolderId,
-            config == null ? null : config.LastScheduledAt);
+            config == null ? null : config.LastScheduledAt, (config != null && config.IgnoredAt != null) ||
+            // A new account waits for the next occurrence, see ReviewService.TrackAsync.
+            (obj.Kind == ObjectKind.User && (config == null || config.LastScheduledAt == null)));
 
-    /// <summary>The items whose latest occurrence has passed without a review.</summary>
+    /// <summary>The items whose latest occurrence has passed without a review; never ignored ones.</summary>
     internal static List<long> Due(IEnumerable<ScheduledItem> items, IReadOnlyDictionary<long, Folder> folders, string global, DateTimeOffset now)
     {
         var latest = new Dictionary<string, DateTimeOffset?>(StringComparer.Ordinal);
         var due = new List<long>();
         foreach (var item in items)
         {
+            if (item.Held || FolderInheritance.Ignoring(folders, item.FolderId) is not null)
+                continue;
             var json = item.Rule ?? FolderInheritance.Schedule(folders, item.FolderId).Json ?? global;
             if (!latest.TryGetValue(json, out var occurrence))
             {
@@ -74,10 +84,12 @@ public sealed class ScheduleForecast(AcreDb db, TimeProvider time)
 
         var json = change.Rule is null ? null : ScheduleRule.Write(change.Rule);
         string effective;
+        var place = change.FolderId;
         if (change.GroupId is { } id)
         {
             var folder = items.FirstOrDefault(i => i.Id == id)?.FolderId ??
                 await db.GroupSettings.Where(g => g.GroupId == id).Select(g => g.FolderId).SingleOrDefaultAsync(ct);
+            place = folder;
             effective = json ?? FolderInheritance.Schedule(folders, folder).Json ?? global;
             items = items.Where(i => i.Id == id && !change.Paused).Select(i => i with { Rule = json }).ToArray();
         }
@@ -95,7 +107,8 @@ public sealed class ScheduleForecast(AcreDb db, TimeProvider time)
             (r.State == ReviewState.Open || r.State == ReviewState.Blocked), ct);
         var rule = ScheduleRule.Read(effective);
         var valid = Schedule.Validate(rule, out var zone) is null;
-        return new Forecast(rule, valid && !change.Paused ? Schedule.Upcoming(rule, zone, now, Shown) : [], valid ? Schedule.Latest(rule, zone, now) : null,
-            starts.Length, replaced, change.GroupId is { } item && before.Contains(item), items.Length > 0, change.Paused);
+        var ignored = FolderInheritance.Ignoring(folders, place) is not null;
+        return new Forecast(rule, valid && !change.Paused && !ignored ? Schedule.Upcoming(rule, zone, now, Shown) : [], valid ? Schedule.Latest(rule, zone, now) : null,
+            starts.Length, replaced, change.GroupId is { } item && before.Contains(item), items.Length > 0, change.Paused, ignored);
     }
 }

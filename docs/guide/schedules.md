@@ -48,6 +48,11 @@ On a review item's page, under *Review schedule*:
 - **Pause scheduled reviews of this review item** stops new scheduled occurrences. A reason is required and shown on
   the review item. Manual reviews remain possible.
 
+To exclude review items from every kind of review, put them in an [ignored folder](organization.md#ignored-folders).
+
+[Accounts](organization.md#accounts) follow the same schedules. An account that Acre sees for the first time gets its first review on the
+next date, not at once.
+
 ## What happens at each occurrence
 
 1. At the send time, the worker starts a review for every due review item that has an effective schedule.

@@ -62,6 +62,20 @@ marked **membership incomplete**, an alert names the problem, and reviews of tha
 - Entra ID: a group with hidden membership and no `Member.Read.Hidden` permission.
 - Members from another AD domain whose source is not configured or not synchronized yet.
 
+## Account details
+
+For every user in AD and Entra ID, Acre also reads what helps to judge whether the account is still needed. An owner's
+page shows it under **Account**, and so do the page of the [account](organization.md#accounts) and its reviews:
+
+| | Active Directory | Entra ID |
+| --- | --- | --- |
+| Enabled or disabled | yes | yes |
+| Last sign-in | yes, [up to 14 days behind](active-directory.md#what-acre-reads) | [optional](entra-id.md#optional-sign-in-dates) |
+| Created | yes | yes, except for some accounts from before June 2018 |
+| Expires | yes | Entra ID has no such date |
+
+*None recorded* means that the directory knows of no sign-in. *Not read* means that Acre does not know.
+
 ## Account matching for applications
 
 Accounts in Abacus, Secret Server and d.velop belong to people who also have an Active Directory or Entra ID account. Acre

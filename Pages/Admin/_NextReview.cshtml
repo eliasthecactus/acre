@@ -1,5 +1,9 @@
 @model Acre.Reviews.Forecast
-@if (Model.Paused)
+@if (Model.Ignored)
+{
+    <span class="badge bg-secondary-lt"><icon name="filter-off" class="icon-sm" /> @Ui.T("groups.ignored")</span>
+}
+else if (Model.Paused)
 {
     <span class="badge bg-orange-lt"><icon name="player-pause" class="icon-sm" /> @Ui.T("groups.paused")</span>
 }

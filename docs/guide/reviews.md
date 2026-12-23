@@ -14,7 +14,7 @@ A review starts as **Blocked**, on schedule or by hand. From there:
 | Open | Approved | The owner approves |
 | Open | Issue reported | The owner reports an issue. An administrator or maintainer then records the resolution. |
 | Blocked, Open | Expired | The next occurrence supersedes it |
-| Blocked, Open | Cancelled | The review item was removed, its source disabled, or the review cancelled by hand |
+| Blocked, Open | Cancelled | The review item was removed, its source disabled, the account disabled, its folder ignored, or the review cancelled by hand |
 
 Approved, expired and cancelled reviews are finished.
 
@@ -31,13 +31,27 @@ occurrence. Each recipient gets:
 
 The **owner mail** is an overview: the number of review items, a few names, the deadline and one link to the
 [review page](../reviewers.md). The owner confirms the correct review items together and opens a single review item to
-report a problem.
+report a problem. A long list is shown in pages of 50, up to 500 with *Per page*, and is confirmed page by page.
 
 The **fallback mail** contains no link. It summarizes why review items have no reachable owner (no owner assigned, owner
 disabled, no usable address and so on) and links to the console. Administrators then either assign owners, so the
 reviews go to them, or decide themselves (see below).
 
 A packet ends when none of its reviews is open anymore. The next occurrence starts a new one.
+
+## Reviews of accounts
+
+[Accounts](organization.md#accounts) are reviewed on the same dates and in the same mails as review items. The owner sees
+the last sign-in, the status and the groups of each account and chooses:
+
+- **Still needed**: the review is finished. It counts as *Approved*.
+- **No longer needed**: an alert is raised, as for a reported issue. A comment is optional. Disable the account in the
+  directory: the report **resolves itself** once a synchronization finds the account disabled or removed. If you settle it another
+  way, record the resolution on the review's page.
+
+Reviews of accounts carry the badge *Account* in the list. The buttons above the list show only one kind of review. If you decide several reviews at once, **Approve** means *Still
+needed* and **Report an issue** means *No longer needed*. A review waits as **Blocked** while the directory data is
+older than the maximum snapshot age.
 
 ## Decide or cancel several reviews
 
@@ -91,6 +105,8 @@ immediately. Fix the membership in the directory, then on the review's page:
 1. Describe what was done in **Resolution note** (required).
 2. Optionally tick **Request a fresh review** to start a new review that the owner can confirm after the change.
 3. Choose **Record resolution**.
+
+A report that an [account](#reviews-of-accounts) is no longer needed resolves itself when the account is disabled.
 
 Acre records decisions; it never changes directory access itself.
 

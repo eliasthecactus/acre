@@ -161,7 +161,7 @@ public sealed class OrganizationService(AcreDb db, AuditLog audit, AlertService 
         return string.Join(" / ", names);
     }
 
-    /// <summary>Sets or clears the explicit owner of several groups in one change. Returns how many groups changed.</summary>
+    /// <summary>Sets or clears the explicit owner of several groups or accounts in one change. Returns how many changed.</summary>
     public async Task<int> SetGroupOwnersAsync(IReadOnlyCollection<long> groupIds, long? ownerId, string actor, CancellationToken ct)
     {
         var ids = groupIds.Distinct().ToArray();
@@ -172,9 +172,7 @@ public sealed class OrganizationService(AcreDb db, AuditLog audit, AlertService 
         await using var tx = await db.WriteAsync(ct);
         if (ownerId is { } user && !await IsEligibleOwnerAsync(user, ct))
             throw new UserError("err.owner-ineligible");
-        var found = await db.Objects.CountAsync(o => ids.Contains(o.Id) && o.Kind == ObjectKind.Group && !o.Foreign, ct);
-        if (found != ids.Length)
-            throw new UserError("err.group-missing");
+        var kinds = await PlaceableAsync(ids, ct);
         var settings = await db.GroupSettings.Where(g => ids.Contains(g.GroupId)).ToDictionaryAsync(g => g.GroupId, ct);
         var changed = 0;
         foreach (var id in ids)
@@ -189,7 +187,7 @@ public sealed class OrganizationService(AcreDb db, AuditLog audit, AlertService 
             if (setting.OwnerId == ownerId)
                 continue;
             setting.OwnerId = ownerId;
-            audit.Record(actor, ownerId is null ? "group.owner.clear" : "group.owner.assign", $"group:{id}");
+            RecordOwner(actor, kinds[id], id, ownerId);
             ++changed;
         }
         if (changed > 0)
@@ -197,7 +195,7 @@ public sealed class OrganizationService(AcreDb db, AuditLog audit, AlertService 
         return changed;
     }
 
-    /// <summary>Places several groups in a folder, or at the root, in one change. Returns how many groups moved.</summary>
+    /// <summary>Places several groups or accounts in a folder, or at the root, in one change. Returns how many moved.</summary>
     public async Task<int> MoveGroupsAsync(IReadOnlyCollection<long> groupIds, long? folderId, string actor, CancellationToken ct)
     {
         var ids = groupIds.Distinct().ToArray();
@@ -208,9 +206,7 @@ public sealed class OrganizationService(AcreDb db, AuditLog audit, AlertService 
         await using var tx = await db.WriteAsync(ct);
         if (folderId is { } folder && !await db.Folders.AnyAsync(f => f.Id == folder, ct))
             throw new UserError("err.folder-missing");
-        var found = await db.Objects.CountAsync(o => ids.Contains(o.Id) && o.Kind == ObjectKind.Group && !o.Foreign, ct);
-        if (found != ids.Length)
-            throw new UserError("err.group-missing");
+        var kinds = await PlaceableAsync(ids, ct);
         var settings = await db.GroupSettings.Where(g => ids.Contains(g.GroupId)).ToDictionaryAsync(g => g.GroupId, ct);
         var moved = 0;
         foreach (var id in ids)
@@ -222,7 +218,7 @@ public sealed class OrganizationService(AcreDb db, AuditLog audit, AlertService 
             }
             if (!Fix(setting, folderId))
                 continue;
-            audit.Record(actor, "group.move", $"group:{id}");
+            Record(actor, kinds[id], id, "move");
             ++moved;
         }
         if (moved > 0)
@@ -231,7 +227,7 @@ public sealed class OrganizationService(AcreDb db, AuditLog audit, AlertService 
     }
 
     /// <summary>
-    /// Moves every explicit assignment of one owner, on groups and folders, to another owner or clears them. Groups that
+    /// Moves every explicit assignment of one owner, on groups, accounts and folders, to another owner or clears them. Groups that
     /// inherit through a folder follow that folder. Returns how many groups and folders changed.
     /// </summary>
     public async Task<(int Groups, int Folders)> ReassignOwnerAsync(long fromId, long? toId, string actor, CancellationToken ct)
@@ -246,10 +242,12 @@ public sealed class OrganizationService(AcreDb db, AuditLog audit, AlertService 
         // Folder owners can be replaced, not removed.
         if (toId is null && folders.Count > 0)
             throw new UserError("err.folder-owner-reassign", folders.Count);
+        var ids = groups.Select(g => g.GroupId).ToArray();
+        var kinds = await db.Objects.Where(o => ids.Contains(o.Id)).ToDictionaryAsync(o => o.Id, o => o.Kind, ct);
         foreach (var group in groups)
         {
             group.OwnerId = toId;
-            audit.Record(actor, toId is null ? "group.owner.clear" : "group.owner.assign", $"group:{group.GroupId}");
+            RecordOwner(actor, kinds[group.GroupId], group.GroupId, toId);
         }
         foreach (var folder in folders)
         {
@@ -279,27 +277,36 @@ public sealed class OrganizationService(AcreDb db, AuditLog audit, AlertService 
     }
 
     public Task<bool> SetGroupOwnerAsync(long groupId, long? ownerId, string actor, CancellationToken ct) =>
-        UpdateGroupAsync(groupId, async setting =>
+        UpdateGroupAsync(groupId, async (setting, kind) =>
         {
             if (setting.OwnerId == ownerId)
                 return false;
             if (ownerId is { } user && !await IsEligibleOwnerAsync(user, ct))
                 throw new UserError("err.owner-ineligible");
             setting.OwnerId = ownerId;
-            audit.Record(actor, ownerId is null ? "group.owner.clear" : "group.owner.assign", $"group:{groupId}");
+            RecordOwner(actor, kind, groupId, ownerId);
             return true;
-        }, ct);
+        }, ct, accounts: true);
 
-    public Task<bool> MoveGroupAsync(long groupId, long? folderId, string actor, CancellationToken ct) =>
-        UpdateGroupAsync(groupId, async setting =>
-        {
-            if (folderId is { } folder && !await db.Folders.AnyAsync(f => f.Id == folder, ct))
-                throw new UserError("err.folder-missing");
-            if (!Fix(setting, folderId))
-                return false;
-            audit.Record(actor, "group.move", $"group:{groupId}");
-            return true;
-        }, ct);
+    public async Task<bool> MoveGroupAsync(long groupId, long? folderId, string actor, CancellationToken ct) =>
+        await MoveGroupsAsync([groupId], folderId, actor, ct) > 0;
+
+    /// <summary>The kind of each of these groups and accounts; refuses anything else.</summary>
+    private async Task<Dictionary<long, ObjectKind>> PlaceableAsync(long[] ids, CancellationToken ct)
+    {
+        var kinds = await db.Objects.Where(o => ids.Contains(o.Id) && (o.Kind == ObjectKind.Group || o.Kind == ObjectKind.User) && !o.Foreign)
+            .ToDictionaryAsync(o => o.Id, o => o.Kind, ct);
+        return kinds.Count == ids.Length ? kinds : throw new UserError("err.group-missing");
+    }
+
+    private void RecordOwner(string actor, ObjectKind kind, long id, long? ownerId) =>
+        Record(actor, kind, id, $"owner.{(ownerId is null ? "clear" : "assign")}");
+
+    private void Record(string actor, ObjectKind kind, long id, string action)
+    {
+        var prefix = kind == ObjectKind.User ? "account" : "group";
+        audit.Record(actor, $"{prefix}.{action}", $"{prefix}:{id}");
+    }
 
     /// <summary>Places a group by hand, so dynamic rules leave it alone. False when it was already fixed there.</summary>
     private static bool Fix(GroupSetting setting, long? folderId)
@@ -325,8 +332,7 @@ public sealed class OrganizationService(AcreDb db, AuditLog audit, AlertService 
         if (ids.Length > MaxBulk)
             throw new UserError("err.bulk-many", MaxBulk);
         await using var tx = await db.WriteAsync(ct);
-        if (await db.Objects.CountAsync(o => ids.Contains(o.Id) && o.Kind == ObjectKind.Group && !o.Foreign, ct) != ids.Length)
-            throw new UserError("err.group-missing");
+        var kinds = await PlaceableAsync(ids, ct);
         var settings = await db.GroupSettings.Where(g => ids.Contains(g.GroupId) && g.FolderRuleId == null &&
             (g.FolderId != null || g.RootPinned)).ToListAsync(ct);
         if (settings.Count == 0)
@@ -335,7 +341,7 @@ public sealed class OrganizationService(AcreDb db, AuditLog audit, AlertService 
         {
             setting.FolderId = null;
             setting.RootPinned = false;
-            audit.Record(actor, "group.folder.release", $"group:{setting.GroupId}");
+            Record(actor, kinds[setting.GroupId], setting.GroupId, "folder.release");
         }
         await db.SaveChangesAsync(ct);
         await FolderRules.ApplyAsync(db, audit, actor, ct);
@@ -344,7 +350,7 @@ public sealed class OrganizationService(AcreDb db, AuditLog audit, AlertService 
     }
 
     public Task<bool> SetGroupScheduleAsync(long groupId, ScheduleRule? rule, string? pauseReason, string actor, CancellationToken ct) =>
-        UpdateGroupAsync(groupId, setting =>
+        UpdateGroupAsync(groupId, (setting, kind) =>
         {
             if (rule is not null && Schedule.Validate(rule) is { } error)
                 throw new UserError(error);
@@ -354,16 +360,16 @@ public sealed class OrganizationService(AcreDb db, AuditLog audit, AlertService 
             if (same && setting.PauseReason == pauseReason)
                 return Task.FromResult(false);
             if (!same)
-                audit.Record(actor, "group.schedule.change", $"group:{groupId}");
+                Record(actor, kind, groupId, "schedule.change");
             if (setting.PauseReason != pauseReason)
-                audit.Record(actor, pauseReason is null ? "group.schedule.resume" : "group.schedule.pause", $"group:{groupId}");
+                Record(actor, kind, groupId, pauseReason is null ? "schedule.resume" : "schedule.pause");
             setting.ScheduleJson = json;
             setting.PauseReason = pauseReason;
             return Task.FromResult(true);
-        }, ct);
+        }, ct, accounts: true);
 
     public Task<bool> SetGroupChangePolicyAsync(long groupId, ChangePolicy? policy, string actor, CancellationToken ct) =>
-        policy is { } value && !Enum.IsDefined(value) ? throw new UserError("err.change-policy") : UpdateGroupAsync(groupId, setting =>
+        policy is { } value && !Enum.IsDefined(value) ? throw new UserError("err.change-policy") : UpdateGroupAsync(groupId, (setting, _) =>
         {
             if (setting.ChangePolicy == policy)
                 return Task.FromResult(false);
@@ -378,14 +384,14 @@ public sealed class OrganizationService(AcreDb db, AuditLog audit, AlertService 
         description = string.IsNullOrWhiteSpace(description) ? null : description.Trim().ReplaceLineEndings("\n");
         if (description?.Length > GroupDescription.MaxLength)
             throw new UserError("err.description-length", GroupDescription.MaxLength);
-        return UpdateGroupAsync(groupId, setting =>
+        return UpdateGroupAsync(groupId, (setting, kind) =>
         {
             if (setting.Description == description)
                 return Task.FromResult(false);
             setting.Description = description;
-            audit.Record(actor, description is null ? "group.description.clear" : "group.description.change", $"group:{groupId}");
+            Record(actor, kind, groupId, description is null ? "description.clear" : "description.change");
             return Task.FromResult(true);
-        }, ct);
+        }, ct, accounts: true);
     }
 
     /// <summary>Sets the schedule the folder's groups inherit, or clears it so they inherit from further up.</summary>
@@ -401,6 +407,26 @@ public sealed class OrganizationService(AcreDb db, AuditLog audit, AlertService 
             return false;
         folder.ScheduleJson = json;
         audit.Record(actor, json is null ? "folder.schedule.clear" : "folder.schedule.change", $"folder:{folderId}");
+        await CommitAsync(tx, true, ct);
+        return true;
+    }
+
+    /// <summary>
+    /// Ignores a folder for a reason, or with null reviews it again. The worker then cancels the open reviews of the groups
+    /// in it and below; when it is reviewed again, they get their next review at the next occurrence.
+    /// </summary>
+    public async Task<bool> SetFolderIgnoredAsync(long folderId, string? reason, string actor, CancellationToken ct)
+    {
+        reason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
+        if (reason?.Length > Folder.IgnoreReasonLength)
+            throw new UserError("err.ignore-reason-length", Folder.IgnoreReasonLength);
+        await using var tx = await db.WriteAsync(ct);
+        var folder = await db.Folders.FindAsync([folderId], ct) ?? throw new UserError("err.folder-missing");
+        if (folder.IgnoreReason == reason)
+            return false;
+        folder.IgnoreReason = reason;
+        audit.Record(actor, reason is null ? "folder.unignore" : "folder.ignore",
+            $"folder:{folderId}", reason ?? "ok");
         await CommitAsync(tx, true, ct);
         return true;
     }
@@ -462,14 +488,16 @@ public sealed class OrganizationService(AcreDb db, AuditLog audit, AlertService 
              person.Enabled == true && source.Enabled && source.LastSuccessAt != null
          select person.Id).AnyAsync(ct);
 
-    private async Task<bool> UpdateGroupAsync(long groupId, Func<GroupSetting, Task<bool>> update, CancellationToken ct)
+    /// <param name="accounts">Whether accounts have this setting too.</param>
+    private async Task<bool> UpdateGroupAsync(long groupId, Func<GroupSetting, ObjectKind, Task<bool>> update, CancellationToken ct, bool accounts = false)
     {
         await using var tx = await db.WriteAsync(ct);
-        if (!await db.Objects.AnyAsync(o => o.Id == groupId && o.Kind == ObjectKind.Group && !o.Foreign, ct))
+        if (await db.Objects.Where(o => o.Id == groupId && !o.Foreign).Select(o => (ObjectKind?)o.Kind).SingleOrDefaultAsync(ct) is not { } kind ||
+            !(kind == ObjectKind.Group || (accounts && kind == ObjectKind.User)))
             throw new UserError("err.group-missing");
         var existing = await db.GroupSettings.FindAsync([groupId], ct);
         var setting = existing ?? new GroupSetting { GroupId = groupId };
-        if (!await update(setting))
+        if (!await update(setting, kind))
             return false;
         if (existing is null)
             db.GroupSettings.Add(setting);

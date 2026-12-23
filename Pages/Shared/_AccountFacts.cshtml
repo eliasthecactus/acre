@@ -1,0 +1,52 @@
+@model AccountFacts
+@* What the directory says about an account: for administrators as of the last sync, for reviewers as of the snapshot. *@
+<div class="datagrid">
+    <div class="datagrid-item">
+        <div class="datagrid-title">@Ui.T("account.status")</div>
+        <div class="datagrid-content"><partial name="_AccountState" model="(Model.Missing, Model.Enabled)" /></div>
+    </div>
+    @if (Model.Login is { } login)
+    {
+        <div class="datagrid-item"><div class="datagrid-title">@Ui.T("account.login")</div><div class="datagrid-content text-break">@login</div></div>
+    }
+    @if (Model.Address is { } address && !string.Equals(address, Model.Login, StringComparison.OrdinalIgnoreCase))
+    {
+        <div class="datagrid-item"><div class="datagrid-title">@Ui.T("account.address")</div><div class="datagrid-content text-break">@address</div></div>
+    }
+    @if (Model.Kind is DirectoryKind.AdDs or DirectoryKind.Entra)
+    {
+        <div class="datagrid-item">
+            <div class="datagrid-title">@Ui.T("account.last-sign-in")</div>
+            <div class="datagrid-content">@Ui.Time(Model.LastSignInAt, Model.SignInsRead ? "account.no-sign-in" : "account.sign-in-unread")</div>
+            @if (Model.Kind == DirectoryKind.AdDs && Model.SignInsRead)
+            {
+                <div class="text-secondary small">@Ui.T("account.sign-in-ad")</div>
+            }
+        </div>
+        <div class="datagrid-item"><div class="datagrid-title">@Ui.T("account.created")</div><div class="datagrid-content">@Ui.Time(Model.CreatedAt, "account.unknown")</div></div>
+    }
+    @if (Model.Kind == DirectoryKind.AdDs)
+    {
+        <div class="datagrid-item"><div class="datagrid-title">@Ui.T("account.expires")</div><div class="datagrid-content">@Ui.Time(Model.ExpiresAt, "account.never")</div></div>
+    }
+    @if (Model.Matched)
+    {
+        <div class="datagrid-item">
+            <div class="datagrid-title">@Ui.T("account.person")</div>
+            <div class="datagrid-content">
+                @if (Model.Person is not { } person)
+                {
+                    <span class="badge bg-yellow-lt" title="@Ui.T("members.person-none-title")">@Ui.T("members.person-none")</span>
+                }
+                else
+                {
+                    @Ui.T("members.person", person.Name, person.SourceName)
+                    @if (person.Enabled == false)
+                    {
+                        <span class="badge bg-red-lt ms-1">@Ui.T("account.disabled")</span>
+                    }
+                }
+            </div>
+        </div>
+    }
+</div>

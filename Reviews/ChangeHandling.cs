@@ -76,6 +76,8 @@ public sealed partial class ReviewService
             if (copies.Contains(id))
                 return ChangePolicy.Record;
             var config = configs.GetValueOrDefault(id);
+            if (FolderInheritance.Ignoring(folders, config?.FolderId) is not null)
+                return ChangePolicy.Record;
             return FolderInheritance.ChangePolicy(folders, config?.ChangePolicy, config?.FolderId, settings.ChangePolicy);
         });
         return (pending, policies);

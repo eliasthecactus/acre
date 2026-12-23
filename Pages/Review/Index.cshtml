@@ -6,14 +6,16 @@
 }
 @if (Model.View is { } view)
 {
-    var open = view.Items.Where(i => i.State is ReviewState.Open or ReviewState.Blocked).ToArray();
-    var done = view.Items.Where(i => i.State is ReviewState.Approved or ReviewState.IssueReported).ToArray();
+    // Opening an item and coming back keeps the place in the list.
+    int? listPage = view.OpenPage > 1 ? view.OpenPage : null;
+    int? accountPage = view.AccountPage > 1 ? view.AccountPage : null;
+    int? size = view.Size != Pager.DefaultSize ? view.Size : null;
     <div class="d-flex flex-wrap align-items-start gap-3 mb-4">
         <span class="avatar avatar-lg bg-primary-lt"><icon name="clipboard-check" /></span>
         <div class="flex-fill">
             <div class="text-secondary text-uppercase small fw-semibold">@Ui.T("review.title")</div>
             <h1 class="h1 mb-1">@Ui.T("portal.heading")</h1>
-            <div class="text-secondary">@Ui.T("portal.progress", done.Length, view.Items.Length)</div>
+            <div class="text-secondary">@Ui.T("portal.progress", view.DoneCount, view.DoneCount + view.OpenCount + view.AccountCount)</div>
         </div>
         @if (view.Deadline is { } deadline)
         {
@@ -39,10 +41,17 @@
         <div class="alert-icon"><icon name="info-circle" /></div>
         <div>
             <div>@Ui.T("review.mailbox-authority")</div>
-            <div class="text-secondary">@Ui.T("portal.how")</div>
+            @if (view.OpenCount > 0)
+            {
+                <div class="text-secondary">@Ui.T("portal.how")</div>
+            }
+            @if (view.AccountCount > 0)
+            {
+                <div class="text-secondary">@Ui.T("portal.how-accounts")</div>
+            }
         </div>
     </div>
-    @if (open.Length == 0)
+    @if (view.OpenCount + view.AccountCount == 0)
     {
         <div class="card card-md mb-4">
             <div class="card-body text-center py-5">
@@ -52,12 +61,15 @@
             </div>
         </div>
     }
-    else
+    @if (view.OpenCount > 0)
     {
         <form method="post" asp-page="/Review/Index" class="card mb-4">
+            <input type="hidden" name="A" value="@view.AccountPage" />
+            <input type="hidden" name="P" value="@view.OpenPage" />
+            <input type="hidden" name="Size" value="@view.Size" />
             <div class="card-header">
                 <div>
-                    <h2 class="card-title">@Ui.T("portal.open", open.Length)</h2>
+                    <h2 class="card-title">@Ui.T("portal.open", view.OpenCount)</h2>
                     <div class="card-subtitle">@Ui.T("portal.open-hint")</div>
                 </div>
             </div>
@@ -75,7 +87,7 @@
                         </tr>
                     </thead>
                     <tbody>
-                    @foreach (var item in open)
+                    @foreach (var item in view.Open)
                     {
                         <tr>
                             <td>
@@ -83,7 +95,7 @@
                                        disabled="@(!item.Decidable)" aria-label="@item.GroupName" />
                             </td>
                             <td>
-                                <a class="fw-medium" asp-page="/Review/Group" asp-route-id="@item.ReviewId">@item.GroupName</a>
+                                <a class="fw-medium" asp-page="/Review/Group" asp-route-id="@item.ReviewId" asp-route-p="@listPage" asp-route-a="@accountPage" asp-route-size="@size">@item.GroupName</a>
                                 <div class="text-secondary small">@item.SourceName</div>
                                 @if (item.Description is { } description)
                                 {
@@ -115,7 +127,7 @@
                                         </ul>
                                         @if (item.Direct > item.Preview.Length)
                                         {
-                                            <a class="small" asp-page="/Review/Group" asp-route-id="@item.ReviewId">@Ui.T("portal.all-members", item.Direct)</a>
+                                            <a class="small" asp-page="/Review/Group" asp-route-id="@item.ReviewId" asp-route-p="@listPage" asp-route-a="@accountPage" asp-route-size="@size">@Ui.T("portal.all-members", item.Direct)</a>
                                         }
                                     </details>
                                 }
@@ -146,7 +158,7 @@
                                 }
                             </td>
                             <td>
-                                <a class="btn btn-sm" asp-page="/Review/Group" asp-route-id="@item.ReviewId">@Ui.T("portal.inspect")</a>
+                                <a class="btn btn-sm" asp-page="/Review/Group" asp-route-id="@item.ReviewId" asp-route-p="@listPage" asp-route-a="@accountPage" asp-route-size="@size">@Ui.T("portal.inspect")</a>
                             </td>
                         </tr>
                     }
@@ -154,28 +166,116 @@
                 </table>
             </div>
             <div class="card-footer d-flex flex-wrap align-items-center gap-2">
-                <div class="text-secondary small flex-fill">@Ui.T("portal.issue-hint")</div>
+                <div class="text-secondary small flex-fill">
+                    @Ui.T("portal.issue-hint")
+                    @if (view.OpenPage > 1 || view.MoreOpen)
+                    {
+                        <div>@Ui.T("portal.page-hint")</div>
+                    }
+                </div>
                 <button type="submit" class="btn btn-primary">
                     <icon name="circle-check" class="me-1" /> @Ui.T("portal.approve-selected")
                     <span class="ms-1" data-check-count="Items" data-template="@Ui.T("groups.selected", "{0}")"></span>
                 </button>
             </div>
+            <partial name="_Pager" model="Model.OpenPager(view)" />
         </form>
     }
-    @if (done.Length > 0)
+    @if (view.AccountCount > 0)
+    {
+        <form method="post" asp-page="/Review/Index" class="card mb-4">
+            <input type="hidden" name="P" value="@view.OpenPage" />
+            <input type="hidden" name="A" value="@view.AccountPage" />
+            <input type="hidden" name="Size" value="@view.Size" />
+            <div class="card-header">
+                <div>
+                    <h2 class="card-title">@Ui.T("portal.accounts", view.AccountCount)</h2>
+                    <div class="card-subtitle">@Ui.T("portal.accounts-hint")</div>
+                </div>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-vcenter card-table">
+                    <thead>
+                        <tr>
+                            <th class="w-1">
+                                <input type="checkbox" class="form-check-input m-0 align-middle" data-check-all="Accounts" aria-label="@Ui.T("accounts.select-all")" />
+                            </th>
+                            <th scope="col">@Ui.T("accounts.col.account")</th>
+                            <th scope="col">@Ui.T("account.last-sign-in")</th>
+                            <th scope="col">@Ui.T("account.groups")</th>
+                            <th scope="col" class="w-1"></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                    @foreach (var item in view.Accounts)
+                    {
+                        var account = item.Account;
+                        <tr>
+                            <td>
+                                <input type="checkbox" name="Accounts" value="@item.ReviewId:@item.Version" class="form-check-input m-0 align-middle"
+                                       disabled="@(!item.Decidable)" aria-label="@item.GroupName" />
+                            </td>
+                            <td>
+                                <a class="fw-medium" asp-page="/Review/Group" asp-route-id="@item.ReviewId" asp-route-p="@listPage" asp-route-a="@accountPage" asp-route-size="@size">@item.GroupName</a>
+                                @if (account?.Login is { } login)
+                                {
+                                    <div class="text-secondary small text-break">@login</div>
+                                }
+                                <div class="text-secondary small">@item.SourceName</div>
+                                @if (item.Description is { } description)
+                                {
+                                    <div class="small text-secondary text-pre portal-description mt-1">@description</div>
+                                }
+                                @if (account is { Matched: true, Person: null })
+                                {
+                                    <span class="badge bg-yellow-lt mt-1" title="@Ui.T("members.person-none-title")">@Ui.T("members.person-none")</span>
+                                }
+                                else if (account?.Person is { Enabled: false } person)
+                                {
+                                    <span class="badge bg-red-lt mt-1">@Ui.T("members.person-disabled", person.SourceName)</span>
+                                }
+                                @if (!item.Decidable)
+                                {
+                                    <div class="text-warning small">@Ui.T("portal.updating-account")</div>
+                                }
+                            </td>
+                            <td class="text-secondary">@(account is null ? null : Ui.Time(account.LastSignInAt, account.SignInsRead ? "account.no-sign-in" : "account.sign-in-unread"))</td>
+                            <td class="text-secondary">@Ui.Number(item.MemberOf)</td>
+                            <td><a class="btn btn-sm" asp-page="/Review/Group" asp-route-id="@item.ReviewId" asp-route-p="@listPage" asp-route-a="@accountPage" asp-route-size="@size">@Ui.T("portal.inspect")</a></td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+            <div class="card-footer d-flex flex-wrap align-items-center gap-2">
+                <div class="text-secondary small flex-fill">
+                    <span data-check-count="Accounts" data-template="@Ui.T("groups.selected", "{0}")"></span>
+                    @if (view.AccountPage > 1 || view.MoreAccounts)
+                    {
+                        <div>@Ui.T("portal.page-hint-accounts")</div>
+                    }
+                </div>
+                <button type="submit" name="Choice" value="Issue" class="btn"><icon name="circle-x" class="me-1 text-red" /> @Ui.T("account.unneeded")</button>
+                <button type="submit" name="Choice" value="Approve" class="btn btn-primary"><icon name="circle-check" class="me-1" /> @Ui.T("account.needed")</button>
+            </div>
+            <partial name="_Pager" model="Model.AccountPager(view)" />
+        </form>
+    }
+    @if (view.DoneCount > 0)
     {
         <div class="card">
-            <div class="card-header"><h2 class="card-title">@Ui.T("portal.done", done.Length)</h2></div>
+            <div class="card-header"><h2 class="card-title">@Ui.T("portal.done", view.DoneCount)</h2></div>
             <div class="list-group list-group-flush">
-                @foreach (var item in done)
+                @foreach (var item in view.Done)
                 {
                     <div class="list-group-item d-flex align-items-center gap-2">
                         <icon name="@(item.State == ReviewState.Approved ? "circle-check" : "flag")" class="@(item.State == ReviewState.Approved ? "text-green" : "text-red")" />
                         <span class="flex-fill">@item.GroupName <span class="text-secondary small">· @item.SourceName</span></span>
-                        <span class="@Tone.Badge(Tone.Of(item.State))">@Ui.Enum(item.State)</span>
+                        <span class="@Tone.Badge(Tone.Of(item.State))">@Ui.State(item.State, item.Account is not null)</span>
                     </div>
                 }
             </div>
+            <partial name="_Pager" model="Model.DonePager(view)" />
         </div>
     }
 }

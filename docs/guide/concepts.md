@@ -32,6 +32,11 @@ directory's group (foreign groups) are shown, but cannot be placed, owned or rev
 Membership that cannot be read completely (for example because the account lacks permission, or the group hides its
 members) is marked **incomplete**. Reviews of such review items wait instead of showing a misleading empty list.
 
+## Account
+
+An **account** is a user of a source. Accounts are reviewed like groups: their owner says whether each one is
+**still needed** or **no longer needed**. See [Accounts](organization.md#accounts).
+
 ## Platform folder
 
 Folders organize imported review items across sources, for example by department or application. They exist only in Acre:
@@ -40,6 +45,8 @@ a closer assignment inherit it.
 
 You place review items by hand or let [dynamic rules](organization.md#dynamic-rules) place them by their name. A
 placement by hand always wins.
+
+An [ignored folder](organization.md#ignored-folders) holds review items that are not reviewed at all.
 
 ## Owner
 
@@ -81,6 +88,8 @@ A **snapshot** is the membership of the review item when the review was prepared
 including nested groups. *Settings → General → Maximum snapshot age* defines how old the underlying data may be. If
 the membership changes while a review is open, Acre takes a new snapshot version. The owner always sees and decides
 about the current version; a decision about an older one is not saved.
+
+The snapshot of an account holds its details and direct groups instead. A new sign-in date alone makes no new version.
 
 ## Packet and review mail
 

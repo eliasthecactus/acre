@@ -1,0 +1,31 @@
+@model Acre.Reviews.SnapshotMember[]
+@if (Model.Length == 0)
+{
+    <div class="card-body text-secondary">@Ui.T("account.no-groups")</div>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table table-vcenter card-table">
+            <thead><tr><th scope="col">@Ui.T("account.group")</th><th scope="col">@Ui.T("members.source")</th></tr></thead>
+            <tbody>
+                @foreach (var group in Model.OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase))
+                {
+                    <tr>
+                        <td class="fw-medium text-break">
+                            @if (User.MayEnter())
+                            {
+                                <a class="text-reset" asp-page="/Admin/Group" asp-route-id="@group.Id">@group.Name</a>
+                            }
+                            else
+                            {
+                                @group.Name
+                            }
+                        </td>
+                        <td class="text-secondary">@group.SourceName</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}

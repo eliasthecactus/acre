@@ -22,6 +22,8 @@ public sealed class ReviewModel(AcreDb db, ReviewService reviews) : AdminPage
     public Data.Review Review { get; private set; } = null!;
     public string GroupName { get; private set; } = "";
     public string SourceName { get; private set; } = "";
+    /// <summary>Whether an account is reviewed, not a group.</summary>
+    public bool IsAccount { get; private set; }
     public Decision? Decision { get; private set; }
     /// <summary>Who decided, readable: the owner's name and address or the administrator's sign-in.</summary>
     public string? DecidedBy { get; private set; }
@@ -57,8 +59,6 @@ public sealed class ReviewModel(AcreDb db, ReviewService reviews) : AdminPage
     {
         if (Choice is not (ReviewDecision.Approve or ReviewDecision.Issue))
             Error("review.err.choice");
-        else if (Choice == ReviewDecision.Issue && string.IsNullOrWhiteSpace(Comment))
-            Error("review.err.comment");
         if (!ModelState.IsValid)
             return await ShowAsync(id, ct);
         try
@@ -106,12 +106,13 @@ public sealed class ReviewModel(AcreDb db, ReviewService reviews) : AdminPage
                             join directoryGroup in db.Objects.AsNoTracking() on review.GroupId equals directoryGroup.Id
                             join source in db.Sources.AsNoTracking() on directoryGroup.SourceId equals source.Id
                             where review.Id == id
-                            select new { Review = review, Group = directoryGroup.Name, Source = source.Name }).SingleOrDefaultAsync(ct);
+                            select new { Review = review, Group = directoryGroup.Name, directoryGroup.Kind, Source = source.Name }).SingleOrDefaultAsync(ct);
         if (detail is null)
             return NotFound();
         Review = detail.Review;
         GroupName = detail.Group;
         SourceName = detail.Source;
+        IsAccount = detail.Kind == ObjectKind.User;
         Decision = await db.Decisions.AsNoTracking().SingleOrDefaultAsync(d => d.ReviewId == id, ct);
         if (Decision is { } decided)
             DecidedBy = await DeciderAsync(decided.Actor, ct);

@@ -9,13 +9,18 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace Acre.Pages.Review;
 
-/// <summary>One group of the owner's packet: all members, and approving it or reporting a problem.</summary>
+/// <summary>One group or account of the owner's packet with its details, and the decision about it.</summary>
 [AllowAnonymous]
 public sealed class GroupModel(ReviewService reviews, ReviewSession session, Ui ui) : PageModel
 {
     [BindProperty] public ReviewDecision? Choice { get; set; }
     [BindProperty] public string? Comment { get; set; }
     [BindProperty] public int Version { get; set; }
+
+    /// <summary>The pages of the overview the owner came from, to return there.</summary>
+    [BindProperty(SupportsGet = true)] public int P { get; set; } = 1;
+    [BindProperty(SupportsGet = true)] public int A { get; set; } = 1;
+    [BindProperty(SupportsGet = true)] public int Size { get; set; } = Pager.DefaultSize;
 
     internal PortalGroup? Group { get; private set; }
     public string? Message { get; private set; }
@@ -28,8 +33,6 @@ public sealed class GroupModel(ReviewService reviews, ReviewSession session, Ui 
             return LocalRedirect(ReviewSession.CleanPath);
         if (Choice is not (ReviewDecision.Approve or ReviewDecision.Issue))
             ModelState.AddModelError(nameof(Choice), ui.T("review.err.choice"));
-        if (Choice == ReviewDecision.Issue && string.IsNullOrWhiteSpace(Comment))
-            ModelState.AddModelError(nameof(Comment), ui.T("review.err.comment"));
         if (Comment is { Length: > 8000 })
             ModelState.AddModelError(nameof(Comment), ui.T("review.err.comment-length", 8000));
         if (!ModelState.IsValid)
@@ -39,7 +42,7 @@ public sealed class GroupModel(ReviewService reviews, ReviewSession session, Ui 
             var result = await reviews.DecideAsync(credential, [(id, Version)], Choice!.Value, Comment, NetworkList.Text(HttpContext.Connection.RemoteIpAddress), ct);
             if (result is not { } outcome)
                 return LocalRedirect(ReviewSession.CleanPath);
-            return LocalRedirect($"{ReviewSession.CleanPath}?saved={outcome.Recorded}&skipped={outcome.Skipped}");
+            return LocalRedirect(ReviewSession.Overview(P, Size, outcome.Recorded, outcome.Skipped, A));
         }
         catch (UserError error)
         {

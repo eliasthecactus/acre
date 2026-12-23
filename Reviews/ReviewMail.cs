@@ -30,7 +30,7 @@ internal sealed class ReviewMail(AcreDb db, ReviewService reviews, AlertService 
                           join source in db.Sources.AsNoTracking() on obj.SourceId equals source.Id
                           where review.PacketId == packet.Id && review.State == ReviewState.Open
                           orderby obj.Name, review.Id
-                          select new { review.Id, review.AnnouncedAt, review.Deadline, review.ResponseDays, review.RouteReason, obj.Name, Source = source.Name })
+                          select new { review.Id, review.AnnouncedAt, review.Deadline, review.ResponseDays, review.RouteReason, obj.Name, Source = source.Name, Account = obj.Kind == ObjectKind.User })
             .ToArrayAsync(ct);
         var reminder = job.Kind == JobKind.Reminder;
         var named = reminder
@@ -59,9 +59,11 @@ internal sealed class ReviewMail(AcreDb db, ReviewService reviews, AlertService 
             : [];
         var kind = job.Kind switch { JobKind.Reminder => PacketMailKind.Reminder, JobKind.Update => PacketMailKind.Update, _ => PacketMailKind.Invitation };
         var content = new PacketMailContent(kind, fallback, named.Length, open.Length,
-            named.Take(PacketMailContent.ListLimit).Select(r => new PacketMailGroup(r.Name, r.Source)).ToArray(),
+            // Each section lists as many, so a long one cannot hide the other.
+            named.GroupBy(r => r.Account).SelectMany(g => g.Take(PacketMailContent.ListLimit)).Select(r => new PacketMailGroup(r.Name, r.Source, r.Account)).ToArray(),
             reminder ? named.Min(r => r.Deadline) : null, named.Max(r => r.ResponseDays), link, reasons, settings.BaseUrl,
-            fallback ? null : MailRecipient.Of(await db.Objects.AsNoTracking().SingleOrDefaultAsync(o => o.Id == packet.OwnerId, ct)));
+            fallback ? null : MailRecipient.Of(await db.Objects.AsNoTracking().SingleOrDefaultAsync(o => o.Id == packet.OwnerId, ct)),
+            named.Count(r => r.Account));
         var payload = reminder ? null : JsonSerializer.Serialize(named.Select(r => r.Id).ToArray());
         return new Preparation.Send(packet.Email, await LanguageAsync(packet, settings, ct), content, payload);
     }

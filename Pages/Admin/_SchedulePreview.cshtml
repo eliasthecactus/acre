@@ -6,7 +6,11 @@
 else if (Model.Forecast is { } forecast)
 {
     <div class="fw-medium"><icon name="calendar-event" class="icon-sm" /> @Ui.T("sched.upcoming")</div>
-    @if (forecast.Paused)
+    @if (forecast.Ignored)
+    {
+        <div class="text-secondary">@Ui.T("sched.upcoming-ignored")</div>
+    }
+    else if (forecast.Paused)
     {
         <div class="text-secondary">@Ui.T("sched.upcoming-paused")</div>
     }

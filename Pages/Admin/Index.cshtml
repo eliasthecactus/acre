@@ -81,6 +81,20 @@
         </div>
     }
 </div>
+@if (Model.Accounts > 0)
+{
+    <p class="text-secondary mb-2"><icon name="user" class="icon-sm" /> <a asp-page="Accounts">@Ui.T("dashboard.accounts", Model.Accounts)</a>
+        @if (Model.UnownedAccounts > 0)
+        {
+            <a class="ms-2" asp-page="Accounts" asp-route-assignment="none">@Ui.T("dashboard.accounts-unowned", Model.UnownedAccounts)</a>
+        }
+    </p>
+}
+@if (Model.Ignored > 0)
+{
+    <p class="text-secondary mb-4"><icon name="filter-off" class="icon-sm" /> @Ui.T("dashboard.ignored", Model.Ignored)
+        <a asp-page="Groups" asp-route-review="ignored">@Ui.T("dashboard.ignored-link")</a></p>
+}
 <div class="row row-cards">
     <div class="col-lg-8">
         <div class="card h-100">

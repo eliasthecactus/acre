@@ -1,0 +1,13 @@
+@model (bool Missing, bool? Enabled)
+@if (Model.Missing)
+{
+    <span class="badge bg-red-lt">@Ui.T("account.removed")</span>
+}
+else if (Model.Enabled is not { } enabled)
+{
+    <span class="badge bg-secondary-lt">@Ui.T("account.unknown")</span>
+}
+else
+{
+    <span class="badge bg-@(enabled ? "green" : "red")-lt">@Ui.T(enabled ? "account.enabled" : "account.disabled")</span>
+}

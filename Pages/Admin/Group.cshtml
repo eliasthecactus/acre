@@ -6,7 +6,7 @@
     var setting = Model.Row.Setting;
     ViewData["Title"] = group.Name;
     var linked = Model.LinkedTo;
-    var reviewable = !group.Missing && !group.Foreign && source.Enabled && linked is null;
+    var reviewable = !group.Missing && !group.Foreign && source.Enabled && linked is null && Model.Ignoring is null;
     var inventory = group.Missing ? ("group.status.removed", "secondary") : group.Foreign ? ("group.status.foreign", "purple")
         : !source.Enabled ? ("group.status.source-disabled", "secondary") : ("group.status.present", "green");
 }
@@ -180,21 +180,19 @@
         }
         else
         {
-            <div class="card mb-3">
-                <div class="card-header">
+            @if (Model.Ignoring is { } ignoring)
+            {
+                <div class="alert alert-info">
+                    <div class="alert-icon"><icon name="filter-off" /></div>
                     <div>
-                        <h2 class="card-title">@Ui.T("group.owner-assignment")</h2>
-                        <div class="card-subtitle">@Ui.T("group.owner-assignment-hint")</div>
+                        <h4 class="alert-heading">@Ui.T("group.ignored-title")</h4>
+                        <div class="alert-description">@Ui.T("group.ignored-hint", Model.Organization.Path(ignoring.Id, Ui))</div>
+                        <div class="alert-description text-pre">@Ui.T("folders.ignored-reason", ignoring.IgnoreReason)</div>
+                        <a class="alert-link" asp-page="Folders" asp-route-id="@ignoring.Id">@Ui.T("group.ignored-open")</a>
                     </div>
                 </div>
-                <div class="card-body">
-                    <partial name="_OwnerSearch" model="Model.OwnerQuery" />
-                    <form method="post" asp-page-handler="Owner">
-                        <partial name="_OwnerPicker" model="Model.Picker" />
-                        <div class="mt-3"><button type="submit" class="btn btn-primary">@Ui.T("owner.save")</button></div>
-                    </form>
-                </div>
-            </div>
+            }
+            <partial name="_ItemOwner" model="new ItemOwner(Model.Picker, Model.OwnerQuery)" />
             <div class="card mb-3">
                 <div class="card-header">
                     <div>
@@ -211,7 +209,7 @@
                                 <option value="0" selected="@(Model.Placement == 0)">@Ui.T("folders.root")</option>
                                 @foreach (var folder in Model.Organization.Folders)
                                 {
-                                    <option value="@folder.Id" selected="@(Model.Placement == folder.Id)">@Model.Organization.Path(folder.Id, Ui)</option>
+                                    <option value="@folder.Id" selected="@(Model.Placement == folder.Id)">@Model.Organization.Label(folder.Id, Ui)</option>
                                 }
                             </select>
                         </div>
@@ -269,53 +267,7 @@
                     <div class="col-12 form-hint">@Ui.T("changes.policy-explain")</div>
                 </div>
             </form>
-            <form method="post" asp-page-handler="Schedule" class="card" data-schedule-preview="@Url.Page("Group", "SchedulePreview", new { id = group.Id })">
-                <div class="card-header">
-                    <div>
-                        <h2 class="card-title">@Ui.T("group.schedule")</h2>
-                        <div class="card-subtitle">
-                            @(setting?.ScheduleJson is not null ? Ui.T("group.schedule.override") : Model.ScheduleFolder is { } scheduleFolder ? Ui.T("group.schedule.folder", Model.Organization.Path(scheduleFolder.Id, Ui)) : Ui.T("group.schedule.global"))
-                            · @Ui.T("group.schedule.last", Ui.Time(setting?.LastScheduledAt))
-                        </div>
-                    </div>
-                    <div class="card-actions">
-                        @if (setting?.PauseReason is { } reason)
-                        {
-                            <span class="badge bg-orange-lt" title="@reason"><icon name="player-pause" class="icon-sm" /> @Ui.T("groups.paused")</span>
-                        }
-                        else
-                        {
-                            <span class="badge bg-green-lt">@Ui.T("group.schedule.active-badge")</span>
-                        }
-                    </div>
-                </div>
-                <div class="card-body">
-                    @if (setting?.PauseReason is { } pauseReason)
-                    {
-                        <div class="alert alert-warning">@Ui.T("group.schedule.paused", pauseReason)</div>
-                    }
-                    <label class="form-check form-switch mb-3">
-                        <input asp-for="Schedule.Override" class="form-check-input" />
-                        <span class="form-check-label">@Ui.T("group.schedule.use-override-inherited")</span>
-                    </label>
-                    <partial name="_ScheduleFields" for="Schedule" />
-                    <hr class="my-4" />
-                    <label class="form-check form-switch mb-3">
-                        <input asp-for="Schedule.Paused" class="form-check-input" />
-                        <span class="form-check-label">@Ui.T("group.schedule.pause")</span>
-                    </label>
-                    <label class="form-label" asp-for="Schedule.PauseReason">@Ui.T("field.pause-reason")</label>
-                    <input asp-for="Schedule.PauseReason" class="form-control" maxlength="1000" />
-                    <div class="mt-4" data-schedule-result aria-live="polite"><partial name="_SchedulePreview" model="Model.Preview" /></div>
-                </div>
-                <div class="card-footer d-flex align-items-center">
-                    @if (User.IsAdmin())
-                    {
-                        <a asp-page="Settings" asp-route-tab="schedule" class="text-secondary">@Ui.T("group.schedule.edit-global")</a>
-                    }
-                    <button type="submit" class="btn btn-primary ms-auto">@Ui.T("group.schedule.save")</button>
-                </div>
-            </form>
+            <partial name="_ItemSchedule" model="Model.ScheduleCard" />
         }
     </div>
 </div>

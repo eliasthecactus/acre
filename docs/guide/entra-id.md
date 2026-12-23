@@ -1,7 +1,7 @@
 # Microsoft Entra ID
 
 Acre reads Microsoft Entra ID through Microsoft Graph with an **application** that has four read-only permissions and
-no access to mail, files or sign-in logs. The commands below use the [Azure CLI](https://learn.microsoft.com/cli/azure/);
+no access to mail, files or sign-in logs. One more permission is [optional](#optional-sign-in-dates). The commands below use the [Azure CLI](https://learn.microsoft.com/cli/azure/);
 [Azure Cloud Shell](https://shell.azure.com) has it installed. Run all commands in the same shell so the variables
 carry over.
 
@@ -11,7 +11,8 @@ carry over.
 | --- | --- |
 | `GET /groups?$select=id,displayName,visibility,onPremisesSyncEnabled,onPremisesSecurityIdentifier` | All groups, including whether their membership is hidden and the AD SID of groups synchronized from AD |
 | `GET /groups/{id}/members` | Direct members of each group |
-| `GET /users?$select=id,displayName,givenName,surname,accountEnabled,mail,preferredLanguage` | Account state, name, address and language of members and owners |
+| `GET /users?$select=id,displayName,givenName,surname,accountEnabled,mail,preferredLanguage,userPrincipalName,createdDateTime,onPremisesSyncEnabled,onPremisesSecurityIdentifier` | Account state, name, address, language, sign-in name, creation date and, for users synchronized from AD, the AD SID |
+| `GET /users?$select=id,signInActivity` | Only with [sign-in dates](#optional-sign-in-dates): when each account last signed in |
 | `GET /servicePrincipals` and `/servicePrincipals/{id}/memberOf` | Service principals that are members (Graph v1.0 can omit them from group member lists) |
 
 Graph does not list Exchange dynamic distribution groups. Membership that cannot be read is marked incomplete, never
@@ -109,6 +110,30 @@ echo "Certificate path: /run/acre/secrets/graph-corporate.pfx"
 Open **Directories → Add a directory source**, choose **Entra ID** and enter *Tenant ID*, *Application (client) ID*
 and *Mounted certificate path* from above. Put the password of the `.pfx` file into *New credential secret*, then
 choose **Save and test**.
+
+## Optional: sign-in dates
+
+Acre can also read when each account last signed in, which helps to judge whether it is still used. This is off by
+default because it needs more than the rest:
+
+- a **Microsoft Entra ID P1 or P2** licence in the tenant,
+- the application permission **`AuditLog.Read.All`**, which would also allow reading audit and sign-in logs. Acre reads
+  only the `signInActivity` of the users and stores only one date per account.
+
+Run this in the shell from step 3, or set `APP_ID` and `GRAPH` again first:
+
+```bash
+role=$(az ad sp show --id "$GRAPH" --query "appRoles[?value=='AuditLog.Read.All'].id | [0]" -o tsv)
+az ad app permission add --id "$APP_ID" --api "$GRAPH" --api-permissions "$role=Role"
+az ad app permission admin-consent --id "$APP_ID"
+```
+
+Then turn on **Read when accounts last signed in** on the source and choose **Save and test**. The test fails if the
+permission or the licence is missing. If either is lost later, synchronization goes on without the dates: Acre raises an
+alert and keeps the last known ones.
+
+Acre shows the last **successful** sign-in, interactive or not. Failed attempts do not count. Microsoft records this date
+since 1 December 2023; an account that has not signed in since then shows *None recorded*.
 
 ## Rotate the certificate
 

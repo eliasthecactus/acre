@@ -25,6 +25,13 @@ public sealed class PagerTests
     }
 
     [Fact]
+    public void A_second_list_keeps_the_page_of_the_first()
+    {
+        var pager = new Pager(1, true, "/Review", new Dictionary<string, string?> { ["p"] = "3" }, Key: "done");
+        Assert.Equal("/Review?p=3&done=2", pager.Link(2));
+    }
+
+    [Fact]
     public void The_default_size_stays_out_of_links()
     {
         var pager = new Pager(1, true, "/Admin/Groups", Filters);

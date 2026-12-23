@@ -5,7 +5,7 @@ namespace Acre.Notifications;
 
 public enum PacketMailKind { Invitation, Update, Reminder }
 
-public sealed record PacketMailGroup(string Name, string Source);
+public sealed record PacketMailGroup(string Name, string Source, bool Account = false);
 
 /// <summary>Who a mail is addressed to, for the greeting: first and last name from the directory, else the display name.</summary>
 public sealed record MailRecipient(string? GivenName, string? Surname, string? Name)
@@ -19,11 +19,11 @@ public sealed record PacketMailReason(string Reason, int Count);
 /// <summary>
 /// What a packet mail says: one mail per recipient and schedule occurrence instead of one per group. <see cref="Count"/> is
 /// how many groups this mail announces (or still waits for, in a reminder); <see cref="Open"/> is everything still open in
-/// the packet. A fallback mail summarizes by <see cref="Reasons"/> and links to the administration instead of a token.
+/// the packet, and <see cref="Accounts"/> how many of the announced ones are accounts. A fallback mail summarizes by <see cref="Reasons"/> and links to the administration instead of a token.
 /// </summary>
 public sealed record PacketMailContent(PacketMailKind Kind, bool Fallback, int Count, int Open, IReadOnlyList<PacketMailGroup> Groups,
     DateTimeOffset? Deadline, int ResponseDays, string? Link, IReadOnlyList<PacketMailReason> Reasons, string BaseUrl,
-    MailRecipient? Recipient = null)
+    MailRecipient? Recipient = null, int Accounts = 0)
 {
     public const int ListLimit = 25;
 }
@@ -83,8 +83,15 @@ public sealed class MailTemplates(Text text)
             PacketMailKind.Reminder => ("mail.packet.reminder-subject", "mail.packet.reminder-intro"),
             _ => ("mail.packet.subject", "mail.packet.intro")
         };
+        // Accounts are asked about differently. In a mail with both, only the first mail and the instructions differ.
+        var onlyAccounts = mail.Accounts > 0 && mail.Accounts == mail.Count;
+        var mixed = mail.Accounts > 0 && !onlyAccounts;
+        if (onlyAccounts)
+            (subjectKey, introKey) = (subjectKey + ".accounts", introKey + ".accounts");
+        else if (mixed && mail.Kind == PacketMailKind.Invitation)
+            introKey += ".mixed";
         var subject = Truncate(text.Count(f, subjectKey, mail.Count, mail.Count, brand.Name));
-        var intro = text.Count(f, introKey, introKey == "mail.packet.update-intro" ? mail.Open : mail.Count, mail.Count, mail.Open);
+        var intro = text.Count(f, introKey, mail.Kind == PacketMailKind.Update ? mail.Open : mail.Count, mail.Count, mail.Open);
         var privacy = text.Format(f, "mail.review.privacy", brand.Name);
         var greeting = Greeting(brand, f, mail.Recipient);
         var lines = Opening(greeting, intro);
@@ -92,19 +99,32 @@ public sealed class MailTemplates(Text text)
         html.Heading(subject);
         html.Paragraph(intro);
 
-        var groups = mail.Groups.Take(PacketMailContent.ListLimit).Select(g => text.Format(f, "mail.packet.group", g.Name, g.Source)).ToList();
-        if (mail.Count > groups.Count)
-            groups.Add(text.Format(f, "mail.digest.more", mail.Count - groups.Count));
-        lines.AddRange(groups.Select(g => "- " + g));
-        lines.Add("");
-        html.Facts(groups);
+        void Section(string? heading, bool accounts, int total)
+        {
+            if (total == 0)
+                return;
+            if (heading is not null)
+            {
+                lines.Add(text.Format(f, heading));
+                html.Paragraph(text.Format(f, heading));
+            }
+            var items = mail.Groups.Where(g => g.Account == accounts).Take(PacketMailContent.ListLimit)
+                .Select(g => text.Format(f, "mail.packet.group", g.Name, g.Source)).ToList();
+            if (total > items.Count)
+                items.Add(text.Format(f, "mail.digest.more", total - items.Count));
+            lines.AddRange(items.Select(g => "- " + g));
+            lines.Add("");
+            html.Facts(items);
+        }
+        Section(mixed ? "mail.packet.section-groups" : null, false, mail.Count - mail.Accounts);
+        Section(mixed ? "mail.packet.section-accounts" : null, true, mail.Accounts);
 
         var window = mail.Deadline is { } deadline
             ? text.Format(f, "mail.review.deadline", deadline)
             : text.Count(f, "mail.packet.window", mail.ResponseDays, mail.ResponseDays);
         lines.Add(window);
         html.Paragraph(window);
-        var how = text.Format(f, "mail.packet.how");
+        var how = text.Format(f, onlyAccounts ? "mail.packet.how.accounts" : mixed ? "mail.packet.how.mixed" : "mail.packet.how");
         lines.Add(how);
         lines.Add("");
         html.Paragraph(how);

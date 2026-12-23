@@ -9,6 +9,7 @@ using Acre.Organization;
 using Acre.Reviews;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Configuration;
@@ -41,6 +42,7 @@ public sealed class PacketFlowTests : IAsyncLifetime
     private readonly FakeTimeProvider clock = new(Start);
     private readonly FakeDirectory directory = new();
     private readonly RecordingTransport transport = new();
+    private readonly CommandCounter commands = new();
     private ServiceProvider services = null!;
 
     public async Task InitializeAsync()
@@ -49,7 +51,7 @@ public sealed class PacketFlowTests : IAsyncLifetime
         var collection = new ServiceCollection();
         collection.AddLogging();
         collection.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
-        collection.AddDbContext<AcreDb>(o => o.UseNpgsql(postgres.GetConnectionString()));
+        collection.AddDbContext<AcreDb>(o => o.UseNpgsql(postgres.GetConnectionString()).AddInterceptors(commands));
         collection.AddSingleton<TimeProvider>(clock);
         collection.AddDataProtection().UseEphemeralDataProtectionProvider();
         collection.AddSingleton<SecretBox>();
@@ -64,6 +66,8 @@ public sealed class PacketFlowTests : IAsyncLifetime
         collection.AddSingleton<IDirectoryConnector>(directory);
         collection.AddSingleton(sp => new OwnerDirectory(sp.GetServices<IDirectoryConnector>(), clock));
         collection.AddScoped<OwnershipMonitor>();
+        collection.AddScoped<OrganizationService>();
+        collection.AddSingleton(new WorkerSignal(clock));
         collection.AddScoped<ReviewService>();
         collection.AddScoped<IOutboxParticipant, ReviewMail>();
         collection.AddScoped<Acre.Administration.MembershipExports>();
@@ -404,16 +408,16 @@ public sealed class PacketFlowTests : IAsyncLifetime
         await WithReviewsAsync(async reviews =>
         {
             var credential = await reviews.ExchangeAsync(token, default) ?? throw new InvalidOperationException("Token rejected.");
-            var view = await reviews.PortalAsync(credential, default);
+            var view = await reviews.PortalAsync(credential, 1, 1, 1, 50, default);
             Assert.Equal(PortalStatus.Ready, view.Status);
-            Assert.Equal(6, view.Items.Length);
-            var items = view.Items.Select(i => (i.ReviewId, i.Version)).ToList();
+            Assert.Equal(6, view.Open.Length);
+            var items = view.Open.Select(i => (i.ReviewId, i.Version)).ToList();
             items[0] = (items[0].ReviewId, items[0].Version + 1);
             var first = await reviews.DecideAsync(credential, items.Take(5).ToArray(), ReviewDecision.Approve, null, "203.0.113.7", default);
             Assert.Equal((4, 1), first);
-            var rest = view.Items.Where(i => i.ReviewId == items[0].ReviewId || i.ReviewId == items[5].ReviewId).Select(i => (i.ReviewId, i.Version)).ToArray();
+            var rest = view.Open.Where(i => i.ReviewId == items[0].ReviewId || i.ReviewId == items[5].ReviewId).Select(i => (i.ReviewId, i.Version)).ToArray();
             Assert.Equal((2, 0), await reviews.DecideAsync(credential, rest, ReviewDecision.Issue, "Remove the intern.", null, default));
-            Assert.Equal(PortalStatus.Done, (await reviews.PortalAsync(credential, default)).Status);
+            Assert.Equal(PortalStatus.Done, (await reviews.PortalAsync(credential, 1, 1, 1, 50, default)).Status);
         });
         // Each decided item remembers when it was last reviewed.
         Assert.Equal(6, await CountAsync(db => db.GroupSettings.CountAsync(g => g.LastReviewedAt == clock.GetUtcNow())));
@@ -657,6 +661,75 @@ public sealed class PacketFlowTests : IAsyncLifetime
     }
 
     [DatabaseFact]
+    public async Task Ignored_items_are_not_reviewed_and_start_again_at_the_next_date()
+    {
+        await MigrateAsync();
+        var seeded = await SeedAsync(groups: 3);
+        var (group, other, parent) = (seeded.Groups[0], seeded.Groups[1], seeded.Groups[2]);
+        directory.Set("owner-a", OwnerStatus.Enabled, "owner-a@example.test");
+        long folder = 0;
+        await WithDbAsync(async db =>
+        {
+            (await db.Settings.SingleAsync()).ChangePolicy = ChangePolicy.Review;
+            var top = new Folder { Name = "Built in" };
+            db.Folders.Add(top);
+            await db.SaveChangesAsync();
+            var below = new Folder { Name = "Below", ParentId = top.Id };
+            db.Folders.Add(below);
+            await db.SaveChangesAsync();
+            await db.GroupSettings.Where(g => g.GroupId == group).ExecuteUpdateAsync(u => u.SetProperty(g => g.FolderId, below.Id));
+            db.Edges.Add(new MembershipEdge { GroupId = parent, MemberId = group });
+            await db.SaveChangesAsync();
+            folder = top.Id;
+        });
+        Task IgnoreAsync(string? reason) => WithDbAsync(db => db.Folders.Where(f => f.Id == folder).ExecuteUpdateAsync(u => u.SetProperty(f => f.IgnoreReason, reason)));
+        Task<Review[]> ReviewsAsync(long id) => CountAsync(db => db.Reviews.AsNoTracking().Where(r => r.GroupId == id).OrderBy(r => r.Id).ToArrayAsync());
+
+        await ScheduleAsync();
+        Assert.Equal(ReviewState.Open, (await ReviewsAsync(group)).Single().State);
+
+        // Ignoring the folder above cancels the open review; the other items keep theirs.
+        await IgnoreAsync("Built in");
+        await ScheduleAsync();
+        var cancelled = (await ReviewsAsync(group)).Single();
+        Assert.Equal(ReviewState.Cancelled, cancelled.State);
+        Assert.Contains("close.group-ignored", cancelled.CloseReason);
+        Assert.Equal(ReviewState.Open, (await ReviewsAsync(other)).Single().State);
+
+        // No manual review, and a change is only recorded.
+        await WithReviewsAsync(async reviews =>
+        {
+            var error = await Assert.ThrowsAsync<UserError>(() => reviews.StartAsync(group, "admin", default));
+            Assert.Equal("err.group-ignored", error.Text.Key);
+        });
+        await WithDbAsync(async db =>
+        {
+            db.Changes.Add(new MembershipChange { SourceId = await db.Sources.Select(s => s.Id).SingleAsync(), GroupId = group, MemberId = seeded.Extra, Kind = ChangeKind.MemberAdded, At = Start });
+            await db.SaveChangesAsync();
+        });
+        // Dates pass for the others only, and the review of a group that contains the ignored one still shows it.
+        clock.Advance(TimeSpan.FromDays(62));
+        await ScheduleAsync();
+        Assert.Single(await ReviewsAsync(group));
+        Assert.Equal(2, (await ReviewsAsync(other)).Length);
+        Assert.Equal(0, await CountAsync(db => db.Changes.CountAsync(c => c.HandledAt == null)));
+        var containing = (await ReviewsAsync(parent)).Last();
+        var snapshot = SnapshotData.Read(await CountAsync(db => db.Snapshots.Where(s => s.ReviewId == containing.Id && s.Version == containing.Version).Select(s => s.DataJson).SingleAsync()));
+        Assert.Contains(snapshot.Direct, m => m.Id == group);
+
+        // Reviewed again: nothing starts for the dates that passed, the next date does.
+        await IgnoreAsync(null);
+        await ScheduleAsync();
+        await ScheduleAsync();
+        Assert.Single(await ReviewsAsync(group));
+        Assert.Equal(0, await CountAsync(db => db.GroupSettings.CountAsync(g => g.GroupId == group && g.IgnoredAt != null)));
+        clock.Advance(TimeSpan.FromDays(32));
+        await ScheduleAsync();
+        Assert.Equal(ReviewState.Open, (await ReviewsAsync(group)).Last().State);
+        Assert.Equal(2, (await ReviewsAsync(group)).Length);
+    }
+
+    [DatabaseFact]
     public async Task An_Entra_copy_of_an_AD_group_is_reviewed_through_the_AD_group_only()
     {
         await MigrateAsync();
@@ -825,6 +898,409 @@ public sealed class PacketFlowTests : IAsyncLifetime
 
     private static ScheduleRule Rule() => new(Recurrence.Monthly, new DateOnly(2026, 11, 1), new TimeOnly(9, 0), "UTC", 1, 1, 7, 5);
 
+    /// <summary>All groups to owner A, so they land in one packet.</summary>
+    private Task GiveAllToOwnerAsync() => WithDbAsync(async db =>
+    {
+        var a = await db.Objects.Where(o => o.ExternalId == "owner-a").Select(o => o.Id).SingleAsync();
+        await db.GroupSettings.ExecuteDeleteAsync();
+        db.GroupSettings.AddRange((await db.Objects.Where(o => o.Kind == ObjectKind.Group).Select(o => o.Id).ToArrayAsync())
+            .Select(id => new GroupSetting { GroupId = id, OwnerId = a }));
+        await db.SaveChangesAsync();
+    });
+
+    [DatabaseFact]
+    public async Task Rechecking_open_reviews_reads_the_directory_per_batch_not_per_review()
+    {
+        await MigrateAsync();
+        await SeedAsync(groups: ReviewService.BatchSize + 50);
+        directory.Set("owner-a", OwnerStatus.Enabled, "a@example.test");
+        await GiveAllToOwnerAsync();
+        await ScheduleAsync();
+        await ScheduleAsync();
+        var before = commands.Count;
+        await ScheduleAsync();
+        // Two batches. One query for each review would be 250.
+        Assert.InRange(commands.Count - before, 1, 100);
+        Assert.Equal(ReviewService.BatchSize + 50, await CountAsync(db => db.Reviews.CountAsync(r => r.State == ReviewState.Open && r.Version == 1)));
+        Assert.Equal(1, await CountAsync(db => db.Packets.CountAsync()));
+    }
+
+    [DatabaseFact]
+    public async Task Each_review_of_a_batch_gets_its_own_result()
+    {
+        await MigrateAsync();
+        var seeded = await SeedAsync(groups: 12);
+        foreach (var owner in new[] { "a", "b", "c" })
+            directory.Set($"owner-{owner}", OwnerStatus.Enabled, $"{owner}@example.test");
+        await ScheduleAsync();
+        await WithDbAsync(async db =>
+        {
+            var b = await db.Objects.Where(o => o.ExternalId == "owner-b").Select(o => o.Id).SingleAsync();
+            var ignored = new Folder { Name = "Ignored", IgnoreReason = "Technical" };
+            db.Folders.Add(ignored);
+            db.Edges.Add(new MembershipEdge { GroupId = seeded.Groups[0], MemberId = seeded.Extra });
+            // Group 3 now contains group 1, so the added member reaches it too.
+            db.Edges.Add(new MembershipEdge { GroupId = seeded.Groups[2], MemberId = seeded.Groups[0] });
+            await db.SaveChangesAsync();
+            (await db.Objects.FindAsync(seeded.Groups[1]))!.Missing = true;
+            (await db.GroupSettings.FindAsync(seeded.Groups[3]))!.OwnerId = b;
+            (await db.GroupSettings.FindAsync(seeded.Groups[4]))!.FolderId = ignored.Id;
+            (await db.Objects.FindAsync(seeded.Groups[6]))!.CoverageComplete = false;
+            await db.SaveChangesAsync();
+        });
+        directory.Set("owner-c", OwnerStatus.Disabled);
+        clock.Advance(TimeSpan.FromMinutes(31));
+        await ScheduleAsync();
+
+        var reviews = await CountAsync(db => db.Reviews.AsNoTracking().ToDictionaryAsync(r => r.GroupId));
+        Review Of(int group) => reviews[seeded.Groups[group]];
+        Assert.Equal((ReviewState.Open, 2), (Of(0).State, Of(0).Version));
+        Assert.Equal(ReviewState.Cancelled, Of(1).State);
+        Assert.Contains("close.group-removed", Of(1).CloseReason, StringComparison.Ordinal);
+        Assert.Equal((ReviewState.Open, 2), (Of(2).State, Of(2).Version));
+        Assert.Equal((ReviewState.Open, 1, "b@example.test"), (Of(3).State, Of(3).Version, Of(3).RoutedEmail));
+        Assert.Contains("close.group-ignored", Of(4).CloseReason, StringComparison.Ordinal);
+        Assert.Equal((ReviewState.Open, 1, "a@example.test"), (Of(5).State, Of(5).Version, Of(5).RoutedEmail));
+        Assert.Equal(ReviewState.Blocked, Of(6).State);
+        Assert.Equal((ReviewState.Open, 1, "b@example.test"), (Of(7).State, Of(7).Version, Of(7).RoutedEmail));
+        Assert.All(new[] { 10, 11 }, i => Assert.Equal((ReviewState.Open, Fallback), (Of(i).State, Of(i).RoutedEmail)));
+        // Reviews with the same recipient share its packet.
+        Assert.Equal(Of(7).PacketId, Of(3).PacketId);
+        Assert.Equal(Of(10).PacketId, Of(11).PacketId);
+        var unread = Of(6).Id;
+        var alert = $"review:{unread}:coverage";
+        Assert.True(await CountAsync(db => db.Alerts.AnyAsync(a => a.Key == alert && a.ClearedAt == null)));
+
+        // Readable again: the alert of the batch clears, and the review opens for the same owner.
+        await WithDbAsync(db => db.Objects.ExecuteUpdateAsync(u => u.SetProperty(o => o.CoverageComplete, true)));
+        await ScheduleAsync();
+        Assert.False(await CountAsync(db => db.Alerts.AnyAsync(a => a.Key == alert && a.ClearedAt == null)));
+        Assert.Equal(ReviewState.Open, await CountAsync(db => db.Reviews.Where(r => r.Id == unread).Select(r => r.State).SingleAsync()));
+    }
+
+    [DatabaseFact]
+    public async Task An_owner_works_through_a_large_packet_page_by_page()
+    {
+        await MigrateAsync();
+        await SeedAsync(groups: 60);
+        directory.Set("owner-a", OwnerStatus.Enabled, "a@example.test");
+        await GiveAllToOwnerAsync();
+        await ScheduleAsync();
+        clock.Advance(TimeSpan.FromMinutes(16));
+        await ScheduleAsync();
+        await DeliverAsync();
+        await WithReviewsAsync(async reviews =>
+        {
+            var credential = await reviews.ExchangeAsync(TokenOf(transport.To("a@example.test").Single()), default) ?? throw new InvalidOperationException("Token rejected.");
+            var last = await reviews.PortalAsync(credential, 99, 1, 1, 25, default);
+            // A page past the end is the last one. The counts and the deadline cover everything.
+            Assert.Equal((3, 60, 0, false), (last.OpenPage, last.OpenCount, last.DoneCount, last.MoreOpen));
+            Assert.Equal(Enumerable.Range(51, 10).Select(i => $"Group {i:D4}"), last.Open.Select(i => i.GroupName));
+            Assert.NotNull(last.Deadline);
+
+            var first = await reviews.PortalAsync(credential, 0, 1, 1, 25, default);
+            Assert.Equal((1, true, "Group 0001"), (first.OpenPage, first.MoreOpen, first.Open[0].GroupName));
+            Assert.Equal((25, 0), await reviews.DecideAsync(credential, first.Open.Select(i => (i.ReviewId, i.Version)).ToArray(), ReviewDecision.Approve, null, null, default));
+
+            // The next open ones move up, and the decided ones have pages of their own.
+            var next = await reviews.PortalAsync(credential, 1, 1, 2, 25, default);
+            Assert.Equal((35, 25, "Group 0026", 1), (next.OpenCount, next.DoneCount, next.Open[0].GroupName, next.DonePage));
+            Assert.Equal("Group 0001", next.Done[0].GroupName);
+        });
+    }
+
+    /// <summary>Folder "Staff" of owner A below "Company" of owner B, with these accounts in it.</summary>
+    private Task<Dictionary<string, long>> PlaceAccountsAsync(params string[] accounts) => CountAsync(async db =>
+    {
+        var ids = await db.Objects.Where(o => o.Kind == ObjectKind.User).ToDictionaryAsync(o => o.ExternalId, o => o.Id);
+        var company = new Folder { Name = "Company", OwnerId = ids["owner-b"] };
+        db.Folders.Add(company);
+        await db.SaveChangesAsync();
+        var staff = new Folder { Name = "Staff", ParentId = company.Id, OwnerId = ids["owner-a"] };
+        db.Folders.Add(staff);
+        await db.SaveChangesAsync();
+        var placed = accounts.Select(a => ids[a]).ToArray();
+        await db.GroupSettings.Where(g => placed.Contains(g.GroupId)).ExecuteDeleteAsync();
+        db.GroupSettings.AddRange(placed.Select(a => new GroupSetting { GroupId = a, FolderId = staff.Id }));
+        await db.SaveChangesAsync();
+        ids["staff"] = staff.Id;
+        ids["ignored"] = await db.Folders.Where(f => f.IgnoreReason != null).Select(f => f.Id).SingleAsync();
+        return ids;
+    });
+
+    /// <summary>A scheduler pass with a fresh sync, which account reviews need.</summary>
+    private async Task ScheduleSyncedAsync()
+    {
+        await WithDbAsync(db => db.Sources.ExecuteUpdateAsync(u => u.SetProperty(s => s.LastSuccessAt, clock.GetUtcNow())));
+        await ScheduleAsync();
+    }
+
+    private Task<Dictionary<string, Review>> AccountReviewsAsync() => CountAsync(async db =>
+        (await (from review in db.Reviews.AsNoTracking()
+                join item in db.Objects.AsNoTracking() on review.GroupId equals item.Id
+                where item.Kind == ObjectKind.User
+                select new { item.ExternalId, review }).ToArrayAsync())
+            .GroupBy(r => r.ExternalId).ToDictionary(g => g.Key, g => g.MaxBy(r => r.review.Id)!.review));
+
+    [DatabaseFact]
+    public async Task Folder_owners_review_accounts_but_never_their_own()
+    {
+        await MigrateAsync();
+        var seeded = await SeedAsync(groups: 1);
+        directory.Set("owner-a", OwnerStatus.Enabled, "a@example.test");
+        directory.Set("owner-b", OwnerStatus.Enabled, "b@example.test");
+        var ids = await PlaceAccountsAsync("member", "extra", "owner-a", "owner-c");
+        await WithDbAsync(db => db.Objects.Where(o => o.ExternalId == "owner-c").ExecuteUpdateAsync(u => u.SetProperty(o => o.Enabled, false)));
+
+        // Placing accounts starts nothing: their first review comes with the next occurrence.
+        await ScheduleSyncedAsync();
+        await ScheduleSyncedAsync();
+        Assert.Empty(await AccountReviewsAsync());
+
+        clock.Advance(TimeSpan.FromDays(31));
+        await ScheduleSyncedAsync();
+        var reviews = await AccountReviewsAsync();
+        Assert.Equal(["extra", "member", "owner-a"], reviews.Keys.Order());
+        Assert.All(reviews.Values, r => Assert.Equal((ReviewState.Open, 1), (r.State, r.Version)));
+        Assert.Equal(("a@example.test", "a@example.test", "b@example.test"), (reviews["member"].RoutedEmail, reviews["extra"].RoutedEmail, reviews["owner-a"].RoutedEmail));
+        // The groups of an owner share the packet with their accounts.
+        Assert.Equal(await CountAsync(db => db.Reviews.Where(r => r.GroupId == seeded.Groups[0] && r.ClosedAt == null).Select(r => r.PacketId).SingleAsync()), reviews["member"].PacketId);
+
+        // A newer sign-in is no new version, another group is.
+        await WithDbAsync(async db =>
+        {
+            await db.Objects.Where(o => o.ExternalId == "member").ExecuteUpdateAsync(u => u.SetProperty(o => o.LastSignInAt, clock.GetUtcNow()));
+            db.Edges.Add(new MembershipEdge { GroupId = seeded.Groups[0], MemberId = ids["extra"] });
+            await db.SaveChangesAsync();
+        });
+        await ScheduleSyncedAsync();
+        await WithDbAsync(db => db.Objects.Where(o => o.ExternalId == "member").ExecuteUpdateAsync(u => u.SetProperty(o => o.LastSignInAt, clock.GetUtcNow().AddDays(-1))));
+        await ScheduleSyncedAsync();
+        reviews = await AccountReviewsAsync();
+        // The first sign-in ever counts once, later dates do not.
+        Assert.Equal((2, 2, 1), (reviews["member"].Version, reviews["extra"].Version, reviews["owner-a"].Version));
+
+        clock.Advance(TimeSpan.FromMinutes(16));
+        await ScheduleSyncedAsync();
+        await DeliverAsync();
+        Assert.Contains("still needed", transport.To("b@example.test").Single().Message.Subject, StringComparison.Ordinal);
+        var mail = transport.To("a@example.test").Single();
+        Assert.Contains("Accounts:", mail.Message.Body, StringComparison.Ordinal);
+        await WithReviewsAsync(async service =>
+        {
+            var credential = await service.ExchangeAsync(TokenOf(mail), default) ?? throw new InvalidOperationException("Token rejected.");
+            var view = await service.PortalAsync(credential, 1, 1, 1, 50, default);
+            Assert.Equal((1, 2, 0), (view.OpenCount, view.AccountCount, view.DoneCount));
+            Assert.Equal(["Extra", "Member"], view.Accounts.Select(a => a.GroupName));
+            Assert.All(view.Accounts, a => Assert.Equal((1, true), (a.MemberOf, a.Account!.Enabled)));
+            // Someone has to say what is wrong with a group. For an account, the choice says it all.
+            var group = view.Open.Single();
+            var error = await Assert.ThrowsAsync<UserError>(() => service.DecideAsync(credential, [(group.ReviewId, group.Version)], ReviewDecision.Issue, null, null, default));
+            Assert.Equal("review.err.comment", error.Text.Key);
+            Assert.Equal((1, 0), await service.DecideAsync(credential, [(view.Accounts[0].ReviewId, view.Accounts[0].Version)], ReviewDecision.Issue, null, null, default));
+            Assert.Equal((1, 0), await service.DecideAsync(credential, [(view.Accounts[1].ReviewId, view.Accounts[1].Version)], ReviewDecision.Approve, null, null, default));
+        });
+        reviews = await AccountReviewsAsync();
+        Assert.Equal((ReviewState.IssueReported, ReviewState.Approved), (reviews["extra"].State, reviews["member"].State));
+        Assert.Contains("close.account-unneeded", reviews["extra"].CloseReason, StringComparison.Ordinal);
+        var alert = await CountAsync(db => db.Alerts.AsNoTracking().SingleAsync(a => a.Key == $"review:{reviews["extra"].Id}:issue"));
+        Assert.Contains("review.account-alert", alert.Message, StringComparison.Ordinal);
+    }
+
+    [DatabaseFact]
+    public async Task Ignored_accounts_are_not_reviewed_and_an_unusable_owner_raises_one_alert()
+    {
+        await MigrateAsync();
+        await SeedAsync(groups: 0);
+        var ids = await PlaceAccountsAsync("member", "extra", "owner-c");
+        await ScheduleSyncedAsync();
+        clock.Advance(TimeSpan.FromDays(31));
+        await WithDbAsync(db => db.Objects.Where(o => o.ExternalId == "owner-a").ExecuteUpdateAsync(u => u.SetProperty(o => o.Enabled, false)));
+        directory.Set("owner-a", OwnerStatus.Disabled);
+        await ScheduleSyncedAsync();
+        var reviews = await AccountReviewsAsync();
+        Assert.Equal(3, reviews.Count);
+        Assert.All(reviews.Values, r => Assert.Equal(Fallback, r.RoutedEmail));
+        var alerts = await CountAsync(db => db.Alerts.AsNoTracking().Where(a => a.ClearedAt == null && a.Key.Contains("owner")).Select(a => a.Key).ToArrayAsync());
+        Assert.Equal($"owner:accounts:{ids["owner-a"]}", Assert.Single(alerts));
+
+        await WithDbAsync(async db =>
+        {
+            await db.GroupSettings.Where(g => g.GroupId == ids["member"]).ExecuteUpdateAsync(u => u.SetProperty(g => g.FolderId, ids["ignored"]));
+            await db.Objects.Where(o => o.Id == ids["extra"]).ExecuteUpdateAsync(u => u.SetProperty(o => o.Enabled, false));
+            await db.Folders.Where(f => f.Id == ids["staff"]).ExecuteUpdateAsync(u => u.SetProperty(f => f.OwnerId, ids["owner-b"]));
+        });
+        directory.Set("owner-b", OwnerStatus.Enabled, "b@example.test");
+        await ScheduleSyncedAsync();
+        reviews = await AccountReviewsAsync();
+        Assert.Contains("close.group-ignored", reviews["member"].CloseReason, StringComparison.Ordinal);
+        Assert.Contains("close.account-disabled", reviews["extra"].CloseReason, StringComparison.Ordinal);
+        Assert.Equal((ReviewState.Open, "b@example.test"), (reviews["owner-c"].State, reviews["owner-c"].RoutedEmail));
+        Assert.False(await CountAsync(db => db.Alerts.AnyAsync(a => a.ClearedAt == null && a.Key.StartsWith("owner:accounts:"))));
+        await WithReviewsAsync(async service =>
+        {
+            Assert.Equal("err.group-ignored", (await Assert.ThrowsAsync<UserError>(() => service.StartAsync(ids["member"], "admin", default))).Text.Key);
+            Assert.Equal("err.account-disabled", (await Assert.ThrowsAsync<UserError>(() => service.StartAsync(ids["extra"], "admin", default))).Text.Key);
+        });
+
+        // Back in the folder after a missed occurrence: that one is skipped.
+        clock.Advance(TimeSpan.FromDays(31));
+        await ScheduleSyncedAsync();
+        await WithDbAsync(db => db.GroupSettings.Where(g => g.GroupId == ids["member"]).ExecuteUpdateAsync(u => u.SetProperty(g => g.FolderId, ids["staff"])));
+        await ScheduleSyncedAsync();
+        await ScheduleSyncedAsync();
+        Assert.Equal(1, await CountAsync(db => db.Reviews.CountAsync(r => r.GroupId == ids["member"])));
+        clock.Advance(TimeSpan.FromDays(31));
+        await ScheduleSyncedAsync();
+        Assert.Equal(2, await CountAsync(db => db.Reviews.CountAsync(r => r.GroupId == ids["member"])));
+
+        // Directory data that is too old blocks the review instead of showing it.
+        clock.Advance(TimeSpan.FromDays(31));
+        await ScheduleAsync();
+        Assert.Equal(ReviewState.Blocked, (await AccountReviewsAsync())["member"].State);
+    }
+
+    [DatabaseFact]
+    public async Task Accounts_without_any_setting_are_reviewed_through_the_fallback_mailbox()
+    {
+        await MigrateAsync();
+        await SeedAsync(groups: 0);
+        directory.Set("owner-a", OwnerStatus.Enabled, "a@example.test");
+        var ids = await CountAsync(db => db.Objects.ToDictionaryAsync(o => o.ExternalId, o => o.Id));
+        var ignored = await CountAsync(db => db.Folders.Select(f => f.Id).SingleAsync());
+        await WithDbAsync(db => db.GroupSettings.ExecuteDeleteAsync());
+
+        // A new directory starts nothing at once, although its latest occurrence has passed.
+        clock.Advance(TimeSpan.FromDays(31));
+        await ScheduleSyncedAsync();
+        await ScheduleSyncedAsync();
+        Assert.Empty(await AccountReviewsAsync());
+        clock.Advance(TimeSpan.FromDays(31));
+        await ScheduleSyncedAsync();
+        var reviews = await AccountReviewsAsync();
+        Assert.Equal(5, reviews.Count);
+        Assert.All(reviews.Values, r => Assert.Equal((ReviewState.Open, Fallback), (r.State, r.RoutedEmail)));
+        Assert.All(reviews.Values, r => Assert.Contains("route.unowned", r.RouteReason, StringComparison.Ordinal));
+        // One message for all of them, however many there are.
+        Assert.Equal("owner:unowned-accounts", await CountAsync(db => db.Alerts.Where(a => a.ClearedAt == null && a.Key.Contains("owner")).Select(a => a.Key).SingleAsync()));
+
+        // An owner of their own, but nobody for their own account; ignored and paused like groups.
+        await using (var scope = services.CreateAsyncScope())
+        {
+            var organization = scope.ServiceProvider.GetRequiredService<OrganizationService>();
+            await organization.SetGroupOwnersAsync([ids["member"], ids["owner-a"]], ids["owner-a"], "admin", default);
+            await organization.MoveGroupAsync(ids["extra"], ignored, "admin", default);
+            await organization.SetGroupScheduleAsync(ids["owner-c"], null, "Break-glass", "admin", default);
+        }
+        await ScheduleSyncedAsync();
+        reviews = await AccountReviewsAsync();
+        Assert.Equal(("a@example.test", Fallback), (reviews["member"].RoutedEmail, reviews["owner-a"].RoutedEmail));
+        Assert.Contains("route.self", reviews["owner-a"].RouteReason, StringComparison.Ordinal);
+        Assert.Contains("close.group-ignored", reviews["extra"].CloseReason, StringComparison.Ordinal);
+        clock.Advance(TimeSpan.FromDays(31));
+        await ScheduleSyncedAsync();
+        Task<int> ReviewsOf(string id) => CountAsync(db => db.Reviews.CountAsync(r => r.GroupId == ids[id]));
+        Assert.Equal((2, 1, 1), (await ReviewsOf("member"), await ReviewsOf("extra"), await ReviewsOf("owner-c")));
+        var actions = await CountAsync(db => db.Audit.Where(a => a.Actor == "admin").Select(a => a.Action).ToListAsync());
+        Assert.Equal("account.move account.owner.assign account.owner.assign account.schedule.pause", string.Join(' ', actions.Order(StringComparer.Ordinal)));
+    }
+
+    [DatabaseFact]
+    public async Task A_synchronized_copy_is_reviewed_through_the_AD_account_as_long_as_there_is_one()
+    {
+        await MigrateAsync();
+        await SeedAsync(groups: 0);
+        directory.Set("owner-a", OwnerStatus.Enabled, "a@example.test");
+        directory.Set("owner-b", OwnerStatus.Enabled, "b@example.test");
+        await WithDbAsync(async db =>
+        {
+            var entra = new DirectorySource { Kind = DirectoryKind.Entra, Name = "tenant", LastSuccessAt = Start };
+            db.Sources.Add(entra);
+            await db.SaveChangesAsync();
+            db.Objects.Add(new DirectoryObject { SourceId = entra.Id, ExternalId = "copy", Kind = ObjectKind.User, Name = "Copy of A", Enabled = true, Sid = "S-1" });
+            await db.SaveChangesAsync();
+            await db.Objects.Where(o => o.ExternalId == "owner-a").ExecuteUpdateAsync(u => u.SetProperty(o => o.Sid, "S-1"));
+        });
+        var ids = await PlaceAccountsAsync("copy", "owner-a");
+        await ScheduleSyncedAsync();
+        clock.Advance(TimeSpan.FromDays(31));
+        await ScheduleSyncedAsync();
+        Assert.Equal("owner-a", (await AccountReviewsAsync()).Keys.Single());
+
+        // Ignoring the AD account ignores the person: the copy does not step in.
+        await WithDbAsync(db => db.GroupSettings.Where(g => g.GroupId == ids["owner-a"]).ExecuteUpdateAsync(u => u.SetProperty(g => g.FolderId, ids["ignored"])));
+        clock.Advance(TimeSpan.FromDays(31));
+        await ScheduleSyncedAsync();
+        Assert.Equal((1, ReviewState.Cancelled), ((await AccountReviewsAsync()).Count, (await AccountReviewsAsync())["owner-a"].State));
+
+        await WithDbAsync(db => db.Objects.Where(o => o.Id == ids["owner-a"]).ExecuteUpdateAsync(u => u.SetProperty(o => o.Missing, true)));
+        clock.Advance(TimeSpan.FromDays(31));
+        await ScheduleSyncedAsync();
+        // The copy belongs to owner A as well, so the next owner up reviews it.
+        Assert.Equal((ReviewState.Open, "b@example.test"), ((await AccountReviewsAsync())["copy"].State, (await AccountReviewsAsync())["copy"].RoutedEmail));
+    }
+
+    [DatabaseFact]
+    public async Task A_report_settles_itself_once_the_account_is_disabled_or_gone()
+    {
+        await MigrateAsync();
+        var seeded = await SeedAsync(groups: 1);
+        directory.Set("owner-a", OwnerStatus.Enabled, "a@example.test");
+        directory.Set("owner-b", OwnerStatus.Enabled, "b@example.test");
+        var ids = await PlaceAccountsAsync("member", "extra", "owner-c");
+        await ScheduleSyncedAsync();
+        clock.Advance(TimeSpan.FromDays(31));
+        await ScheduleSyncedAsync();
+        var reviews = await AccountReviewsAsync();
+        var group = await CountAsync(db => db.Reviews.Where(r => r.GroupId == seeded.Groups[0] && r.ClosedAt == null).Select(r => new { r.Id, r.Version }).SingleAsync());
+        await WithReviewsAsync(service => service.DecideAsAdminAsync([.. reviews.Values.Select(r => (r.Id, r.Version)), (group.Id, group.Version)],
+            ReviewDecision.Issue, "Old", "admin", null, default));
+        Task<string[]> OpenAsync() => CountAsync(db => db.Alerts.Where(a => a.ClearedAt == null && a.Key.EndsWith(":issue")).OrderBy(a => a.Key).Select(a => a.Key).ToArrayAsync());
+        Assert.Equal(4, (await OpenAsync()).Length);
+
+        // Still active, only out of its folder: nothing is settled yet.
+        await WithDbAsync(db => db.GroupSettings.Where(g => g.GroupId == ids["owner-c"]).ExecuteUpdateAsync(u => u.SetProperty(g => g.FolderId, (long?)null)));
+        await ScheduleSyncedAsync();
+        Assert.Equal(4, (await OpenAsync()).Length);
+
+        await WithDbAsync(async db =>
+        {
+            await db.Objects.Where(o => o.Id == ids["member"]).ExecuteUpdateAsync(u => u.SetProperty(o => o.Enabled, false));
+            await db.Objects.Where(o => o.Id == ids["extra"] || o.Id == seeded.Groups[0]).ExecuteUpdateAsync(u => u.SetProperty(o => o.Missing, true));
+        });
+        await ScheduleSyncedAsync();
+        await ScheduleSyncedAsync();
+        reviews = await AccountReviewsAsync();
+        Assert.Contains("resolution.account-disabled", reviews["member"].ResolutionNote, StringComparison.Ordinal);
+        Assert.Contains("resolution.account-removed", reviews["extra"].ResolutionNote, StringComparison.Ordinal);
+        Assert.Null(reviews["owner-c"].ResolutionNote);
+        // The report about a group stays: only a person knows whether its members are right now.
+        Assert.Equal(new[] { group.Id, reviews["owner-c"].Id }.Select(id => $"review:{id}:issue").Order(StringComparer.Ordinal), (await OpenAsync()).Order(StringComparer.Ordinal));
+        Assert.Equal(2, await CountAsync(db => db.Audit.CountAsync(a => a.Action == "review.resolve" && a.Actor == "worker")));
+    }
+
+    [DatabaseFact]
+    public async Task Unused_accounts_are_found_without_mistaking_new_or_unknown_ones()
+    {
+        await MigrateAsync();
+        await SeedAsync(groups: 0);
+        var since = Start.AddDays(-90);
+        async Task Set(string id, DateTimeOffset? signedIn, DateTimeOffset? created) => await WithDbAsync(db => db.Objects.Where(o => o.ExternalId == id)
+            .ExecuteUpdateAsync(u => u.SetProperty(o => o.LastSignInAt, signedIn).SetProperty(o => o.AccountCreatedAt, created)));
+        await Set("member", since.AddDays(-1), since.AddDays(-500));
+        await Set("extra", since.AddDays(1), since.AddDays(-500));
+        await Set("owner-a", null, since.AddDays(-500));
+        await Set("owner-b", null, since.AddDays(1));
+        await Set("owner-c", null, null);
+        Task<string[]> UnusedAsync() => CountAsync(db => Acre.Pages.Admin.AccountsModel.UnusedSince(Acre.Pages.Admin.AdminQueries.Accounts(db), since)
+            .Select(r => r.Group.ExternalId).ToArrayAsync());
+
+        await WithDbAsync(db => db.Sources.ExecuteUpdateAsync(u => u.SetProperty(s => s.SignInsReadAt, (DateTimeOffset?)null)));
+        Assert.Empty(await UnusedAsync());
+        await WithDbAsync(db => db.Sources.ExecuteUpdateAsync(u => u.SetProperty(s => s.SignInsReadAt, Start)));
+        Assert.Equal(["member", "owner-a", "owner-c"], (await UnusedAsync()).Order(StringComparer.Ordinal));
+    }
+
     private async Task ExecuteAsync(string sql)
     {
         await using var connection = new Npgsql.NpgsqlConnection(postgres.GetConnectionString());
@@ -864,12 +1340,16 @@ public sealed class PacketFlowTests : IAsyncLifetime
             var member = User("member", "Member");
             var extra = User("extra", "Extra");
             db.Objects.AddRange([.. owners, member, extra]);
+            // Accounts are reviewed as well unless they are ignored; most tests are about groups only.
+            var people = new Folder { Name = "People", IgnoreReason = "Not reviewed here" };
+            db.Folders.Add(people);
             var created = Enumerable.Range(1, groups).Select(i => new DirectoryObject
             {
                 SourceId = source.Id, ExternalId = $"group-{i}", Kind = ObjectKind.Group, Name = $"Group {i:D4}", CoverageComplete = true, MembershipAt = Start
             }).ToArray();
             db.Objects.AddRange(created);
             await db.SaveChangesAsync();
+            db.GroupSettings.AddRange(owners.Append(member).Append(extra).Select(u => new GroupSetting { GroupId = u.Id, FolderId = people.Id }));
             for (var i = 0; i < created.Length; i++)
             {
                 db.Edges.Add(new MembershipEdge { GroupId = created[i].Id, MemberId = member.Id });
@@ -936,6 +1416,18 @@ public sealed class PacketFlowTests : IAsyncLifetime
     {
         await using var scope = services.CreateAsyncScope();
         await act(scope.ServiceProvider.GetRequiredService<ReviewService>());
+    }
+
+    private sealed class CommandCounter : DbCommandInterceptor
+    {
+        private int count;
+        public int Count => Volatile.Read(ref count);
+        public override ValueTask<InterceptionResult<System.Data.Common.DbDataReader>> ReaderExecutingAsync(System.Data.Common.DbCommand command,
+            CommandEventData data, InterceptionResult<System.Data.Common.DbDataReader> result, CancellationToken ct = default)
+        {
+            Interlocked.Increment(ref count);
+            return base.ReaderExecutingAsync(command, data, result, ct);
+        }
     }
 
     private sealed class FakeDirectory : IDirectoryConnector

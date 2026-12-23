@@ -204,6 +204,12 @@ namespace Acre.Data.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
 
+                    b.Property<DateTimeOffset?>("AccountCreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("AccountExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("Address")
                         .HasColumnType("text");
 
@@ -244,6 +250,9 @@ namespace Acre.Data.Migrations
 
                     b.Property<string>("Language")
                         .HasColumnType("text");
+
+                    b.Property<DateTimeOffset?>("LastSignInAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("Login")
                         .HasMaxLength(256)
@@ -339,6 +348,9 @@ namespace Acre.Data.Migrations
                     b.Property<int>("Port")
                         .HasColumnType("integer");
 
+                    b.Property<bool>("ReadSignIns")
+                        .HasColumnType("boolean");
+
                     b.Property<long>("Revision")
                         .HasColumnType("bigint");
 
@@ -347,6 +359,9 @@ namespace Acre.Data.Migrations
 
                     b.Property<string>("Secret")
                         .HasColumnType("text");
+
+                    b.Property<DateTimeOffset?>("SignInsReadAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<bool>("StartTls")
                         .HasColumnType("boolean");
@@ -383,6 +398,10 @@ namespace Acre.Data.Migrations
 
                     b.Property<int?>("ChangePolicy")
                         .HasColumnType("integer");
+
+                    b.Property<string>("IgnoreReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -441,6 +460,9 @@ namespace Acre.Data.Migrations
                     b.Property<long?>("SourceId")
                         .HasColumnType("bigint");
 
+                    b.Property<int>("Target")
+                        .HasColumnType("integer");
+
                     b.Property<string>("Type")
                         .HasColumnType("text");
 
@@ -473,6 +495,9 @@ namespace Acre.Data.Migrations
 
                     b.Property<long?>("FolderRuleId")
                         .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset?>("IgnoredAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTimeOffset?>("LastReviewedAt")
                         .HasColumnType("timestamp with time zone");

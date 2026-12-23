@@ -27,7 +27,7 @@ public sealed class GroupsModel(AcreDb db, OrganizationService organization, Aud
     internal const string ViewPage = "groups";
     public static readonly string[] Types = ["group", Facets.Role, Facets.Class, Facets.Folder, Facets.Secret, Facets.Permission];
     public static readonly string[] Assignments = ["direct", "inherited", "none"];
-    public static readonly string[] ReviewFilters = ["open", "overdue", "never", "older"];
+    public static readonly string[] ReviewFilters = ["open", "overdue", "never", "older", "ignored"];
     public static readonly string[] Sorts = ["name", "-name", "members", "-members", "reviewed", "-reviewed"];
 
     [BindProperty(SupportsGet = true)] public string? Q { get; set; }
@@ -285,6 +285,10 @@ public sealed class GroupsModel(AcreDb db, OrganizationService organization, Aud
         }
 
         var inherited = all.WithInheritedOwner();
+        var ignored = all.Ignored();
+        // Ignored items are not waiting for an owner or a review, so the filters that look for gaps leave them out.
+        if ((Unowned ? "none" : Assignment) == "none" || Review is "never" or "older")
+            rows = rows.Where(r => r.Row.Setting == null || r.Row.Setting.FolderId == null || !ignored.Contains(r.Row.Setting.FolderId.Value));
         switch (Unowned ? "none" : Assignment)
         {
             case "direct":
@@ -312,6 +316,7 @@ public sealed class GroupsModel(AcreDb db, OrganizationService organization, Aud
         {
             "open" => rows.Where(r => r.Open),
             "overdue" => rows.Where(r => r.Overdue),
+            "ignored" => rows.Where(r => r.Row.Setting != null && r.Row.Setting.FolderId != null && ignored.Contains(r.Row.Setting.FolderId.Value)),
             "never" => rows.Where(r => r.LastReviewAt == null),
             "older" => rows.Where(r => r.LastReviewAt == null || r.LastReviewAt < since),
             _ => rows

@@ -29,6 +29,8 @@ public sealed class GroupModel(AcreDb db, OrganizationService organization, Revi
     public SchedulePreview Preview { get; private set; } = null!;
     /// <summary>When the next scheduled review starts, by the saved schedule.</summary>
     public Forecast Upcoming { get; private set; } = null!;
+    public ItemSchedule ScheduleCard => new(Schedule, Preview, Row.Setting, ScheduleFolder is { } folder ? Organization.Path(folder.Id, Ui) : null,
+        Url.Page("Group", "SchedulePreview", new { id = Row.Group.Id })!);
     public Acre.Data.Review? ActiveReview { get; private set; }
     public Acre.Administration.ChangeRow[] Changes { get; private set; } = [];
     /// <summary>The folder whose schedule the group follows without its own, or null for the installation's.</summary>
@@ -36,6 +38,8 @@ public sealed class GroupModel(AcreDb db, OrganizationService organization, Revi
     /// <summary>The change policy the group would inherit, and the folder it comes from (null: installation-wide).</summary>
     public ChangePolicy InheritedPolicy { get; private set; }
     public Folder? PolicyFolder { get; private set; }
+    /// <summary>The ignored folder that keeps the group from being reviewed, or null.</summary>
+    public Folder? Ignoring { get; private set; }
     /// <summary>For an Entra copy: the AD group it is synchronized from, reviewed in its place.</summary>
     public LinkedGroup? LinkedTo { get; private set; }
     /// <summary>For an AD group: its Entra copies.</summary>
@@ -138,6 +142,7 @@ public sealed class GroupModel(AcreDb db, OrganizationService organization, Revi
         var ownerId = row.Setting?.OwnerId;
         Organization = await Organization.LoadAsync(db, [ownerId], ct);
         Owner = Organization.Owner(ownerId, FolderId);
+        Ignoring = Organization.Ignoring(FolderId);
         Picker = new OwnerPicker(ownerId, ownerId is null ? null : Owner.User, await Organization.PickAsync(db, OwnerQuery, ct));
         var settings = await db.Settings.AsNoTracking().SingleAsync(ct);
         var folders = Organization.Folders.ToDictionary(f => f.Id);

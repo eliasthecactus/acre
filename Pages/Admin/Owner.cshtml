@@ -5,7 +5,8 @@
     var person = Model.Person;
     ViewData["Title"] = person?.Name ?? Ui.T("owner.user-missing", Model.Id);
     var pager = new Pager(Model.P, Model.HasNext, Url.Page("Owner", new { id = Model.Id })!, new Dictionary<string, string?>(), Model.Size);
-    var explicitCount = share.Direct + share.Folders.Count;
+    var direct = share.Direct + share.DirectAccounts;
+    var explicitCount = direct + share.Folders.Count;
     (string Icon, string Tone, int Value, string Label)[] stats =
     [
         ("users-group", "primary", share.Groups.Count, "owner.stat.groups"),
@@ -49,7 +50,12 @@
 <div class="row row-cards">
     <div class="col-lg-8">
         <div class="card">
-            <div class="card-header"><h2 class="card-title">@Ui.T("owner.groups")</h2></div>
+            <div class="card-header"><h2 class="card-title">@Ui.T("owner.groups")</h2>
+                @if (share.Accounts > 0)
+                {
+                    <div class="card-actions"><a asp-page="Accounts" asp-route-ownerId="@Model.Id"><icon name="user" class="icon-sm" /> @Ui.T("owner.accounts", share.Accounts)</a></div>
+                }
+            </div>
             @if (share.Groups.Count == 0)
             {
                 <div class="card-body">
@@ -113,6 +119,18 @@
         </div>
     </div>
     <div class="col-lg-4">
+        @if (Model.Account is { } account)
+        {
+            <div class="card mb-3">
+                <div class="card-header">
+                    <h2 class="card-title">@Ui.T("account.details")</h2>
+                    <div class="card-actions"><a asp-page="DirectoryAccount" asp-route-id="@Model.Id">@Ui.T("account.open") <icon name="chevron-right" /></a></div>
+                </div>
+                <div class="card-body">
+                    <partial name="_AccountFacts" model="account" />
+                </div>
+            </div>
+        }
         <div class="card mb-3">
             <div class="card-header">
                 <div>
@@ -141,11 +159,11 @@
         @if (explicitCount > 0)
         {
             <form method="post" asp-page-handler="Reassign" asp-route-id="@Model.Id" class="card"
-                  data-confirm="@Ui.T("owner.reassign-confirm", share.Direct, share.Folders.Count)">
+                  data-confirm="@Ui.T("owner.reassign-confirm", direct, share.Folders.Count)">
                 <div class="card-header">
                     <div>
                         <h2 class="card-title">@Ui.T("owner.reassign")</h2>
-                        <div class="card-subtitle">@Ui.T("owner.reassign-hint", share.Direct, share.Folders.Count)</div>
+                        <div class="card-subtitle">@Ui.T("owner.reassign-hint", direct, share.Folders.Count)</div>
                     </div>
                 </div>
                 <div class="card-body">

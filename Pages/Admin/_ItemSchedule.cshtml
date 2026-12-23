@@ -1,0 +1,51 @@
+@model Acre.Pages.Admin.ItemSchedule
+<form method="post" asp-page-handler="Schedule" class="card mb-3" data-schedule-preview="@Model.PreviewUrl">
+    <div class="card-header">
+        <div>
+            <h2 class="card-title">@Ui.T("group.schedule")</h2>
+            <div class="card-subtitle">
+                @(Model.Setting?.ScheduleJson is not null ? Ui.T("group.schedule.override") : Model.FolderPath is { } folder ? Ui.T("group.schedule.folder", folder) : Ui.T("group.schedule.global"))
+                @if (!Model.Account)
+                {
+                    <text>· @Ui.T("group.schedule.last", Ui.Time(Model.Setting?.LastScheduledAt))</text>
+                }
+            </div>
+        </div>
+        <div class="card-actions">
+            @if (Model.Setting?.PauseReason is { } reason)
+            {
+                <span class="badge bg-orange-lt" title="@reason"><icon name="player-pause" class="icon-sm" /> @Ui.T("groups.paused")</span>
+            }
+            else
+            {
+                <span class="badge bg-green-lt">@Ui.T("group.schedule.active-badge")</span>
+            }
+        </div>
+    </div>
+    <div class="card-body">
+        @if (Model.Setting?.PauseReason is { } pauseReason)
+        {
+            <div class="alert alert-warning">@Ui.T("group.schedule.paused", pauseReason)</div>
+        }
+        <label class="form-check form-switch mb-3">
+            <input asp-for="Schedule.Override" class="form-check-input" />
+            <span class="form-check-label">@Ui.T(Model.Account ? "account.schedule.use-override" : "group.schedule.use-override-inherited")</span>
+        </label>
+        <partial name="_ScheduleFields" for="Schedule" />
+        <hr class="my-4" />
+        <label class="form-check form-switch mb-3">
+            <input asp-for="Schedule.Paused" class="form-check-input" />
+            <span class="form-check-label">@Ui.T(Model.Account ? "account.schedule.pause" : "group.schedule.pause")</span>
+        </label>
+        <label class="form-label" asp-for="Schedule.PauseReason">@Ui.T("field.pause-reason")</label>
+        <input asp-for="Schedule.PauseReason" class="form-control" maxlength="1000" />
+        <div class="mt-4" data-schedule-result aria-live="polite"><partial name="_SchedulePreview" model="Model.Preview" /></div>
+    </div>
+    <div class="card-footer d-flex align-items-center">
+        @if (User.IsAdmin())
+        {
+            <a asp-page="Settings" asp-route-tab="schedule" class="text-secondary">@Ui.T("group.schedule.edit-global")</a>
+        }
+        <button type="submit" class="btn btn-primary ms-auto">@Ui.T("group.schedule.save")</button>
+    </div>
+</form>

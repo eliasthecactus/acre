@@ -4,7 +4,8 @@
     <ul>
         @foreach (var child in Model.Children[Model.ParentId])
         {
-            var path = Model.Organization.Path(child.Id, Ui);
+            var path = Model.Organization.Label(child.Id, Ui);
+            var ignored = Model.Organization.Ignoring(child.Id) is not null;
             var inherited = Model.Organization.Owner(null, child.Id);
             <li>
                 <div class="folder-node">
@@ -12,7 +13,11 @@
                        draggable="true" data-folder-id="@child.Id" data-folder-path="@path">
                         <icon name="folder" class="icon-sm" />
                         <span class="flex-fill text-truncate">@child.Name</span>
-                        @if (child.OwnerId is null)
+                        @if (ignored)
+                        {
+                            <span class="text-secondary" title="@Ui.T("folders.ignored-tree")"><icon name="filter-off" class="icon-sm" /></span>
+                        }
+                        else if (child.OwnerId is null)
                         {
                             <span class="text-warning" title="@Ui.T("folders.no-owner")"><icon name="alert-triangle" class="icon-sm" /></span>
                         }

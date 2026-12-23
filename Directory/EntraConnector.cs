@@ -1,5 +1,6 @@
 using System.Buffers.Text;
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
@@ -17,10 +18,13 @@ internal sealed class EntraConnector(IHttpClientFactory clients, SecretBox secre
 {
     internal const string HttpClientName = "Acre.Directory.Graph";
     private const string Groups = "groups?$select=id,displayName,visibility,onPremisesSyncEnabled,onPremisesSecurityIdentifier";
-    private const string Users = "users?$select=id,displayName,givenName,surname,accountEnabled,mail,preferredLanguage,userPrincipalName";
+    private const string Users = "users?$select=id,displayName,givenName,surname,accountEnabled,mail,preferredLanguage,userPrincipalName,createdDateTime,onPremisesSyncEnabled,onPremisesSecurityIdentifier";
+    private const string SignIns = "users?$select=id,signInActivity";
     private const string Principals = "servicePrincipals?$select=id,displayName,accountEnabled";
     // Graph returns 100 objects per page by default; 999 is the documented maximum for these collections.
     private const string FullPage = "&$top=999";
+    // With sign-in activity, Graph returns at most 500 users per page.
+    private const string SignInPage = "&$top=500";
     private readonly ConcurrentDictionary<(long Source, long Revision), CachedToken> tokens = new();
     private const string GraphHost = "graph.microsoft.com";
     private static readonly Uri GraphRoot = new($"https://{GraphHost}/v1.0/");
@@ -38,6 +42,11 @@ internal sealed class EntraConnector(IHttpClientFactory clients, SecretBox secre
             using var details = await session.ReadAsync($"users/{user}?$select=id,accountEnabled,mail", ct);
             if (details is null || Id(details.RootElement) != user || Enabled(details.RootElement) is null)
                 throw new DirectoryFailure("graph.status-missing");
+        }
+        if (source.ReadSignIns)
+        {
+            try { using var signIns = await session.ReadAsync(SignIns + "&$top=1", ct); }
+            catch (DirectoryFailure error) { throw new DirectoryFailure(SignInFailure(error)); }
         }
         using (var sample = await session.ReadAsync(Groups + "&$top=50", ct))
         {
@@ -65,10 +74,8 @@ internal sealed class EntraConnector(IHttpClientFactory clients, SecretBox secre
         await foreach (var value in session.ListAsync(Groups + FullPage, ct))
         {
             var id = Id(value);
-            // Only a group Entra Connect or Cloud Sync still writes is a copy of its AD group; a converted one is not.
-            var synced = value.TryGetProperty("onPremisesSyncEnabled", out var sync) && sync.ValueKind == JsonValueKind.True;
             inventory.Observe(new(id, ObjectKind.Group, StringProperty(value, "displayName"), HasMetadata: true,
-                Sid: synced ? StringProperty(value, "onPremisesSecurityIdentifier") : null));
+                Sid: SyncedSid(value)));
             if (groups.TryAdd(id, StringProperty(value, "visibility") == "HiddenMembership"))
                 inventory.Groups.Add(id, new());
         }
@@ -77,9 +84,12 @@ internal sealed class EntraConnector(IHttpClientFactory clients, SecretBox secre
             inventory.Observe(new(Id(value), ObjectKind.User, StringProperty(value, "displayName"),
                 DirectoryAddress.Parse(StringProperty(value, "mail")), Enabled(value), HasMetadata: true,
                 Language: StringProperty(value, "preferredLanguage"), Login: StringProperty(value, "userPrincipalName"),
-                GivenName: StringProperty(value, "givenName"), Surname: StringProperty(value, "surname")));
+                GivenName: StringProperty(value, "givenName"), Surname: StringProperty(value, "surname"),
+                Sid: SyncedSid(value), CreatedAt: TimeProperty(value, "createdDateTime")));
         }
         inventory.EnumeratedKinds.UnionWith([ObjectKind.Group, ObjectKind.User]);
+        if (source.ReadSignIns)
+            await ReadSignInsAsync(session, inventory, ct);
 
         var parallel = new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = ReadConcurrency };
         // Every direct read owns one group accumulator; only newly discovered objects are shared here.
@@ -150,6 +160,33 @@ internal sealed class EntraConnector(IHttpClientFactory clients, SecretBox secre
         if (supplementFailure is not null) MarkSupplementIncomplete(inventory, supplementFailure);
         return inventory;
     }
+
+    /// <summary>
+    /// When users last signed in. Read apart from the users, so that a missing permission or licence costs only these dates
+    /// and not the sync.
+    /// </summary>
+    private static async Task ReadSignInsAsync(GraphSession session, DirectoryInventory inventory, CancellationToken ct)
+    {
+        var dates = new Dictionary<string, DateTimeOffset?>(StringComparer.Ordinal);
+        try
+        {
+            await foreach (var value in session.ListAsync(SignIns + SignInPage, ct))
+                // The other dates of signInActivity also count failed attempts, such as someone guessing passwords.
+                dates[Id(value)] = value.TryGetProperty("signInActivity", out var activity) ? TimeProperty(activity, "lastSuccessfulSignInDateTime") : null;
+        }
+        catch (DirectoryFailure error)
+        {
+            inventory.SignInError = SignInFailure(error);
+            return;
+        }
+        foreach (var (id, at) in dates)
+            if (inventory.Objects.TryGetValue(id, out var user))
+                inventory.Objects[id] = user with { LastSignInAt = at };
+        inventory.SignInsRead = true;
+    }
+
+    private static Msg SignInFailure(DirectoryFailure error) =>
+        Decode(error) is { Key: not "graph.forbidden" } other ? new Msg("graph.signins-failed", other) : new Msg("graph.signins-forbidden");
 
     public async Task<OwnerLookup> LookupOwnerAsync(DirectorySource source, string externalId, CancellationToken ct)
     {
@@ -349,6 +386,15 @@ internal sealed class EntraConnector(IHttpClientFactory clients, SecretBox secre
 
     private static string? StringProperty(JsonElement value, string name) => value.ValueKind == JsonValueKind.Object &&
         value.TryGetProperty(name, out var entry) && entry.ValueKind == JsonValueKind.String ? entry.GetString() : null;
+
+    private static DateTimeOffset? TimeProperty(JsonElement value, string name) =>
+        DateTimeOffset.TryParse(StringProperty(value, name), CultureInfo.InvariantCulture,
+            DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var at) && at.Year > 1601 ? at : null;
+
+    /// <summary>The AD SID of an object Entra Connect or Cloud Sync still writes; a converted one is no longer a copy.</summary>
+    private static string? SyncedSid(JsonElement value) =>
+        value.TryGetProperty("onPremisesSyncEnabled", out var sync) && sync.ValueKind == JsonValueKind.True
+            ? StringProperty(value, "onPremisesSecurityIdentifier") : null;
 
     private static bool? Enabled(JsonElement value) => value.ValueKind == JsonValueKind.Object &&
         value.TryGetProperty("accountEnabled", out var entry) ? entry.ValueKind switch

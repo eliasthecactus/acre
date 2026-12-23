@@ -191,9 +191,14 @@ public sealed partial class ReviewService
         if (setting is null)
             db.GroupSettings.Add(setting = new GroupSetting { GroupId = review.GroupId });
         setting.LastReviewedAt = now;
-        await CloseAsync(review, issue ? ReviewState.IssueReported : ReviewState.Approved, new Msg(issue ? "close.issue" : "close.approved"), actor, now, ct);
+        // Both callers have loaded the batch of this review.
+        var account = batch?.Groups.GetValueOrDefault(review.GroupId) is { Account: true };
+        await CloseAsync(review, issue ? ReviewState.IssueReported : ReviewState.Approved,
+            new Msg((issue, account) switch { (true, true) => "close.account-unneeded", (true, false) => "close.issue", (false, true) => "close.account-needed", _ => "close.approved" }), actor, now, ct);
         if (issue)
-            await AlertAsync(review, "issue", new Msg("review.issue-alert"), ct);
+            await AlertAsync(review, "issue", account
+                ? new Msg("review.account-alert", await db.Objects.AsNoTracking().Where(o => o.Id == review.GroupId).Select(o => o.Name).SingleAsync(ct))
+                : new Msg("review.issue-alert"), ct);
     }
 
     /// <summary>
@@ -207,11 +212,12 @@ public sealed partial class ReviewService
             throw new UserError("err.bulk-none");
         if (items.Count > MaxDecisions)
             throw new UserError("err.bulk-many", MaxDecisions);
-        CheckDecision(choice, comment);
+        await CheckDecisionAsync(choice, comment, items, ct);
         await WarmReviewsAsync(items.Select(i => i.ReviewId).ToArray(), Freshness.Decision, ct);
         await using var tx = await db.WriteAsync(ct);
         var settings = await db.Settings.SingleAsync(ct);
         int recorded = 0, skipped = 0;
+        using var loaded = await BatchReviewsAsync(items.Select(i => i.ReviewId).ToArray(), ct);
         var packets = new HashSet<long>();
         foreach (var (reviewId, version) in items.Distinct())
         {
@@ -276,12 +282,17 @@ public sealed partial class ReviewService
         return (cancelled, skipped);
     }
 
-    private static void CheckDecision(ReviewDecision choice, string? comment)
+    private async Task CheckDecisionAsync(ReviewDecision choice, string? comment, IReadOnlyCollection<(long ReviewId, int Version)> items, CancellationToken ct)
     {
         if (choice is not (ReviewDecision.Approve or ReviewDecision.Issue))
             throw new UserError("review.err.choice");
+        // For an account the choice says it all: it is no longer needed. For a group someone has to know what is wrong.
         if (choice == ReviewDecision.Issue && string.IsNullOrWhiteSpace(comment))
-            throw new UserError("review.err.comment");
+        {
+            var ids = items.Select(i => i.ReviewId).ToArray();
+            if (await db.Reviews.AnyAsync(r => ids.Contains(r.Id) && db.Objects.Any(o => o.Id == r.GroupId && o.Kind != ObjectKind.User), ct))
+                throw new UserError("review.err.comment");
+        }
         if (comment is { Length: > 8000 })
             throw new UserError("review.err.comment-length", 8000);
     }

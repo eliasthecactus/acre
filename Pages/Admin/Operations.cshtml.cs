@@ -121,8 +121,7 @@ public sealed class OperationsModel(AcreDb db, Acre.Notifications.MailControl ma
             return BadRequest();
         await LoadChoicesAsync(ct);
         var ui = Ui;
-        var f = ui.Formatting;
-        string Time(DateTimeOffset? at) => at is { } value ? TimeZoneInfo.ConvertTime(value, f.Zone).ToString("yyyy-MM-dd'T'HH:mm:sszzz", CultureInfo.InvariantCulture) : "";
+        string Time(DateTimeOffset? at) => Csv.Time(ui, at);
         string[] header;
         IEnumerable<string?[]> rows;
         switch (Tab)
@@ -171,9 +170,7 @@ public sealed class OperationsModel(AcreDb db, Acre.Notifications.MailControl ma
                 break;
         }
 
-        var csv = Csv.Write(header.Select(k => ui.T(k)), rows, f.Culture.TextInfo.ListSeparator);
-        var name = $"acre-{Tab}-{TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, f.Zone):yyyy-MM-dd}.csv";
-        return File(Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(csv)).ToArray(), "text/csv; charset=utf-8", name);
+        return Csv.Download(ui, Tab, header, rows);
     }
 
     /// <summary>A link to this list with one filter changed. The page resets because the rows change.</summary>
@@ -455,6 +452,19 @@ public sealed class OperationsModel(AcreDb db, Acre.Notifications.MailControl ma
 /// <summary>CSV for spreadsheets. Cells that a spreadsheet would run as a formula are prefixed so they stay text.</summary>
 public static class Csv
 {
+    /// <summary>A file named after its content and today's date. The titles are text keys; the separator follows the language.</summary>
+    public static FileContentResult Download(Ui ui, string content, IEnumerable<string> header, IEnumerable<string?[]> rows)
+    {
+        var csv = Write(header.Select(k => ui.T(k)), rows, ui.Formatting.Culture.TextInfo.ListSeparator);
+        return new FileContentResult(Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(csv)).ToArray(), "text/csv; charset=utf-8")
+        {
+            FileDownloadName = $"acre-{content}-{TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, ui.Formatting.Zone):yyyy-MM-dd}.csv"
+        };
+    }
+
+    public static string Time(Ui ui, DateTimeOffset? at) => at is { } value
+        ? TimeZoneInfo.ConvertTime(value, ui.Formatting.Zone).ToString("yyyy-MM-dd'T'HH:mm:sszzz", CultureInfo.InvariantCulture) : "";
+
     public static string Write(IEnumerable<string> header, IEnumerable<string?[]> rows, string separator)
     {
         var sb = new StringBuilder();

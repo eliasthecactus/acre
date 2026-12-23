@@ -26,19 +26,25 @@
         ("folders", "secondary", Ui.Number(selected is null ? insights.AllFolders : insights.Subfolders), "folders.stat.folders",
             selected is null || insights.AllFolders == insights.Subfolders ? null : Ui.T("folders.stat.folders-all", insights.AllFolders)),
         ("users-group", "primary", Ui.Number(insights.SubtreeGroups), "folders.stat.groups",
-            selected is null ? Ui.T("folders.stat.unplaced", Model.Tree.Counts.GetValueOrDefault(0)) : Ui.T("folders.stat.groups-direct", insights.DirectGroups)),
+            (selected is null ? Ui.T("folders.stat.unplaced", insights.UnplacedGroups) : Ui.T("folders.stat.groups-direct", insights.DirectGroups)) +
+            (insights.Accounts > 0 ? " · " + Ui.T("folders.stat.accounts", insights.Accounts) : "")),
         ("users", "secondary", Ui.Number(insights.Members), "folders.stat.members", null),
         ("clipboard-check", "azure", Ui.Number(insights.OpenReviews), "folders.stat.open", null),
         ("hourglass", insights.OverdueReviews > 0 ? "red" : "secondary", Ui.Number(insights.OverdueReviews), "folders.stat.overdue", null),
         ("flag", insights.Issues > 0 ? "yellow" : "secondary", Ui.Number(insights.Issues), "folders.stat.issues", null),
     ];
-    var ownerProblem = selected is not null && owner.UserId is not null && (owner.User is null || owner.User.Problem is not null);
-    var problems = ownerProblem || (selected is not null && selected.OwnerId is null) || insights.Unowned > 0
+    var ownerProblem = selected is not null && Model.Organization.Ignoring(here) is null && owner.UserId is not null && (owner.User is null || owner.User.Problem is not null);
+    var ignoring = Model.Organization.Ignoring(here);
+    var problems = ownerProblem || (selected is not null && selected.OwnerId is null && ignoring is null) || insights.Unowned + insights.UnownedAccounts > 0
         || insights.FoldersWithoutOwner.Any(f => f.Id != here) || insights.Incomplete > 0;
 }
 @section Subtitle { @Ui.T("folders.intro") }
 @section Actions {
     <a class="btn" asp-page="Groups" asp-route-folderId="@(here ?? 0)"><icon name="users-group" class="me-1" /> @Ui.T("folders.show-groups")</a>
+    @if (insights.Accounts > 0)
+    {
+        <a class="btn" asp-page="Accounts" asp-route-folderId="@(here ?? 0)" asp-route-sub="@(here is null ? null : "true")"><icon name="user" class="me-1" /> @Ui.T("folders.show-accounts")</a>
+    }
     <a class="btn btn-primary" asp-page="Folders" asp-all-route-data="@Here(here ?? 0)"
        data-bs-toggle="modal" data-bs-target="#create-folder" data-parent-id="@here" data-parent-path="@title"
        data-owner-id="@hereOwner?.UserId" data-owner-label="@hereOwner?.User?.Label(Ui)">
@@ -151,6 +157,21 @@
                 </div>
             </div>
         </div>
+        @if (selected is not null && ignoring is not null)
+        {
+            <div class="alert alert-info" role="note">
+                <div class="alert-icon"><icon name="filter-off" /></div>
+                <div>
+                    <h4 class="alert-heading">@Ui.T("folders.ignored-title")</h4>
+                    <div class="alert-description">@Ui.T("folders.ignored-effect")</div>
+                    <div class="alert-description text-pre">@Ui.T("folders.ignored-reason", ignoring.IgnoreReason)</div>
+                    @if (ignoring.Id != selected.Id)
+                    {
+                        <div>@Ui.T("folders.ignored-from") <a class="alert-link" asp-page="Folders" asp-route-id="@ignoring.Id">@Model.Organization.Path(ignoring.Id, Ui)</a></div>
+                    }
+                </div>
+            </div>
+        }
         <div class="row row-cards mb-3">
             @foreach (var stat in stats)
             {
@@ -179,7 +200,7 @@
                         <div class="list-group-item d-flex gap-2"><span class="text-danger"><icon name="alert-circle" /></span>
                             <div>@Ui.T("folders.problem.owner", owner.Name(Ui), owner.User?.Problem is { } problem ? Ui.T(problem) : Ui.T("owner.problem.missing"))</div></div>
                     }
-                    @if (selected is not null && selected.OwnerId is null)
+                    @if (selected is not null && selected.OwnerId is null && ignoring is null)
                     {
                         <div class="list-group-item d-flex gap-2"><span class="text-warning"><icon name="alert-triangle" /></span>
                             <div>@Ui.T("folders.problem.no-owner")</div></div>
@@ -193,6 +214,11 @@
                     {
                         <div class="list-group-item d-flex gap-2"><span class="text-warning"><icon name="user-question" /></span>
                             <div>@Ui.T("folders.problem.unowned", insights.Unowned) <a asp-page="Groups" asp-route-unowned="true">@Ui.T("folders.problem.unowned-link")</a></div></div>
+                    }
+                    @if (insights.UnownedAccounts > 0)
+                    {
+                        <div class="list-group-item d-flex gap-2"><span class="text-warning"><icon name="user-question" /></span>
+                            <div>@Ui.T("folders.problem.unowned-accounts", insights.UnownedAccounts) <a asp-page="Accounts" asp-route-assignment="none">@Ui.T("folders.problem.unowned-accounts-link")</a></div></div>
                     }
                     @if (insights.Incomplete > 0)
                     {
@@ -232,10 +258,14 @@
                             </a>
                         }
                     </div>
-                    @if (Model.Tree.Counts.GetValueOrDefault(0) > insights.Unplaced.Length)
+                    @if (insights.UnplacedGroups > insights.Unplaced.Length)
                     {
-                        <div class="card-footer text-secondary small">@Ui.T("folders.unplaced-more", insights.Unplaced.Length, Model.Tree.Counts.GetValueOrDefault(0))</div>
+                        <div class="card-footer text-secondary small">@Ui.T("folders.unplaced-more", insights.Unplaced.Length, insights.UnplacedGroups)</div>
                     }
+                }
+                @if (insights.UnplacedAccounts > 0)
+                {
+                    <div class="card-footer"><a asp-page="Accounts" asp-route-folderId="0"><icon name="user" class="icon-sm" /> @Ui.T("folders.unplaced-accounts", insights.UnplacedAccounts)</a></div>
                 }
             </div>
         }
@@ -286,7 +316,7 @@
                                     <tr>
                                         <td><input type="checkbox" class="form-check-input m-0 align-middle" name="ids" value="@row.GroupId" aria-label="@Ui.T("groups.select", row.Group.Name)" /></td>
                                         <td>
-                                            <a class="fw-medium" asp-page="Group" asp-route-id="@row.GroupId">@row.Group.Name</a>
+                                            <a class="fw-medium" asp-page="@(row.Group.Account ? "DirectoryAccount" : "Group")" asp-route-id="@row.GroupId">@row.Group.Name</a>
                                             <div class="text-secondary small"><icon name="folder" class="icon-sm" /> @Model.Organization.Path(row.FolderId, Ui)</div>
                                         </td>
                                         <td>
@@ -352,6 +382,31 @@
                     <div class="col-12 form-hint">@Ui.T("changes.policy-explain")</div>
                 </div>
             </form>
+            <form method="post" asp-page-handler="Ignore" asp-route-id="@selected.Id" class="card mb-3" id="ignore">
+                <div class="card-header">
+                    <div>
+                        <h2 class="card-title">@Ui.T("folders.ignore")</h2>
+                        <div class="card-subtitle">@Ui.T("folders.ignore-hint")</div>
+                    </div>
+                </div>
+                <div class="card-body">
+                    <label class="form-label required" for="ignore-reason">@Ui.T("folders.ignore-reason")</label>
+                    <input id="ignore-reason" name="ignoreReason" value="@selected.IgnoreReason" class="form-control" maxlength="@Folder.IgnoreReasonLength" required autocomplete="off" />
+                    <div class="form-hint">@(selected.IgnoreReason is null ? Ui.T("folders.ignore-effect", insights.SubtreeGroups + insights.Accounts, insights.OpenReviews) : Ui.T("folders.unignore-hint"))</div>
+                </div>
+                <div class="card-footer d-flex flex-wrap justify-content-end gap-2">
+                    @if (selected.IgnoreReason is null)
+                    {
+                        <button type="submit" name="ignore" value="true" class="btn btn-primary"
+                                data-confirm="@Ui.T("folders.ignore-confirm", insights.SubtreeGroups + insights.Accounts, insights.OpenReviews)"><icon name="filter-off" class="me-1" /> @Ui.T("folders.ignore-submit")</button>
+                    }
+                    else
+                    {
+                        <button type="submit" name="ignore" value="false" class="btn" formnovalidate>@Ui.T("folders.unignore-submit")</button>
+                        <button type="submit" name="ignore" value="true" class="btn btn-primary">@Ui.T("folders.ignore-save")</button>
+                    }
+                </div>
+            </form>
             <form method="post" asp-page-handler="Schedule" asp-route-id="@selected.Id" class="card mb-3" data-schedule-preview="@Url.Page("Folders", "SchedulePreview", new { id = selected.Id })">
                 <div class="card-header">
                     <div>
@@ -388,7 +443,7 @@
                                 <option value="" selected="@(Model.Input.ParentId is null ? "selected" : null)">@rootName</option>
                                 @foreach (var folder in Model.ValidParents)
                                 {
-                                    <option value="@folder.Id" selected="@(folder.Id == Model.Input.ParentId ? "selected" : null)">@Model.Organization.Path(folder.Id, Ui)</option>
+                                    <option value="@folder.Id" selected="@(folder.Id == Model.Input.ParentId ? "selected" : null)">@Model.Organization.Label(folder.Id, Ui)</option>
                                 }
                             </select>
                         </div>
@@ -410,6 +465,13 @@
                             <div class="alert alert-warning mt-3 mb-0" role="note">
                                 <div class="alert-icon"><icon name="alert-triangle" /></div>
                                 <div>@Ui.T("folders.delete-rules", string.Join(", ", Model.Rules.Select(r => r.Name)))</div>
+                            </div>
+                        }
+                        @if (selected.IgnoreReason is not null && Model.Organization.Ignoring(selected.ParentId) is null)
+                        {
+                            <div class="alert alert-warning mt-3 mb-0" role="note">
+                                <div class="alert-icon"><icon name="alert-triangle" /></div>
+                                <div>@Ui.T("folders.delete-ignored")</div>
                             </div>
                         }
                         @if (Model.RulePlaced > 0 && selected.ParentId is null)

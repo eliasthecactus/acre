@@ -4,12 +4,13 @@
     var group = Model.Group!;
     var item = group.Item;
     var snapshot = group.Snapshot;
+    var account = snapshot.Account;
     ViewData["Title"] = snapshot.GroupName;
     ViewData["Width"] = "wide";
 }
-<div class="mb-3"><a href="/Review"><icon name="arrow-left" class="icon-sm" /> @Ui.T("portal.back")</a></div>
+<div class="mb-3"><a href="@ReviewSession.Overview(Model.P, Model.Size, accountPage: Model.A)"><icon name="arrow-left" class="icon-sm" /> @Ui.T("portal.back")</a></div>
 <div class="d-flex flex-wrap align-items-start gap-3 mb-4">
-    <span class="avatar avatar-lg bg-primary-lt"><icon name="users-group" /></span>
+    <span class="avatar avatar-lg bg-primary-lt"><icon name="@(account is null ? "users-group" : "user")" /></span>
     <div class="flex-fill">
         <div class="text-secondary text-uppercase small fw-semibold">@Ui.T("review.title")</div>
         <h1 class="h1 mb-1">@snapshot.GroupName</h1>
@@ -37,7 +38,7 @@
         {
             <div class="card mb-4">
                 <div class="card-body">
-                    <h2 class="card-title"><icon name="info-circle" class="me-1" /> @Ui.T("portal.description")</h2>
+                    <h2 class="card-title"><icon name="info-circle" class="me-1" /> @Ui.T(account is null ? "portal.description" : "portal.description-account")</h2>
                     <p class="text-pre mb-0">@description</p>
                 </div>
             </div>
@@ -54,6 +55,20 @@
                 <partial name="_ReviewChanges" model="group.Changes" />
             </div>
         }
+        @if (account is not null)
+        {
+            <div class="card mb-4">
+                <div class="card-header"><h2 class="card-title">@Ui.T("account.details")</h2></div>
+                <div class="card-body"><partial name="_AccountFacts" model="AccountFacts.Of(account)" /></div>
+                <div class="card-footer text-secondary small"><icon name="clock" class="me-1" /> @Ui.T("account.observed-at", Ui.Time(group.CapturedAt))</div>
+            </div>
+            <div class="card">
+                <div class="card-header"><h2 class="card-title">@Ui.T("account.groups") <span class="badge bg-secondary-lt ms-1">@Ui.Number(snapshot.Groups.Length)</span></h2></div>
+                <partial name="_AccountGroups" model="snapshot.Groups" />
+            </div>
+        }
+        else
+        {
         <div class="card">
             <div class="card-header">
                 <ul class="nav nav-tabs card-header-tabs" role="tablist">
@@ -81,6 +96,7 @@
                 <icon name="clock" class="me-1" /> @Ui.T("review.observed-at", Ui.Time(group.CapturedAt), Ui.Number(item.Version))
             </div>
         </div>
+        }
     </div>
     <div class="col-lg-4">
         @if (item.Decidable)
@@ -90,6 +106,9 @@
                     <h2 class="card-title">@Ui.T("review.decision")</h2>
                     <partial name="_Errors" />
                     <input type="hidden" asp-for="Version" />
+                    <input type="hidden" asp-for="P" />
+                    <input type="hidden" asp-for="A" />
+                    <input type="hidden" asp-for="Size" />
                     <fieldset class="form-selectgroup form-selectgroup-boxes d-flex flex-column decision-choice mb-3">
                         <legend class="visually-hidden">@Ui.T("review.decision")</legend>
                         <label class="form-selectgroup-item flex-fill">
@@ -97,8 +116,8 @@
                             <span class="form-selectgroup-label d-flex align-items-center gap-3">
                                 <span class="avatar bg-green-lt"><icon name="circle-check" /></span>
                                 <span>
-                                    <span class="d-block fw-semibold text-body">@Ui.T("review.approve")</span>
-                                    <span class="d-block text-secondary small">@Ui.T("review.approve-hint")</span>
+                                    <span class="d-block fw-semibold text-body">@Ui.T(account is null ? "review.approve" : "account.needed")</span>
+                                    <span class="d-block text-secondary small">@Ui.T(account is null ? "review.approve-hint" : "account.needed-hint")</span>
                                 </span>
                             </span>
                         </label>
@@ -107,15 +126,15 @@
                             <span class="form-selectgroup-label d-flex align-items-center gap-3">
                                 <span class="avatar bg-red-lt"><icon name="flag" /></span>
                                 <span>
-                                    <span class="d-block fw-semibold text-body">@Ui.T("review.issue")</span>
-                                    <span class="d-block text-secondary small">@Ui.T("review.issue-hint")</span>
+                                    <span class="d-block fw-semibold text-body">@Ui.T(account is null ? "review.issue" : "account.unneeded")</span>
+                                    <span class="d-block text-secondary small">@Ui.T(account is null ? "review.issue-hint" : "account.unneeded-hint")</span>
                                 </span>
                             </span>
                         </label>
                     </fieldset>
-                    <label class="form-label" asp-for="Comment">@Ui.T("review.comment")</label>
+                    <label class="form-label" asp-for="Comment">@Ui.T(account is null ? "review.comment" : "account.comment")</label>
                     <textarea asp-for="Comment" class="form-control" rows="4" maxlength="8000"></textarea>
-                    <div class="form-hint">@Ui.T("review.no-change")</div>
+                    <div class="form-hint">@Ui.T(account is null ? "review.no-change" : "account.no-change")</div>
                 </div>
                 <div class="card-footer">
                     <button type="submit" class="btn btn-primary w-100"><icon name="send" class="me-1" /> @Ui.T("review.submit")</button>
@@ -126,8 +145,8 @@
         {
             <div class="card">
                 <div class="card-body">
-                    <span class="@Tone.Badge(Tone.Of(item.State))">@Ui.Enum(item.State)</span>
-                    <p class="text-secondary mt-2 mb-0">@Ui.T(item.State == ReviewState.Blocked ? "portal.updating" : "portal.decided")</p>
+                    <span class="@Tone.Badge(Tone.Of(item.State))">@Ui.State(item.State, account is not null)</span>
+                    <p class="text-secondary mt-2 mb-0">@Ui.T((item.State == ReviewState.Blocked ? "portal.updating" : "portal.decided") + (account is null ? "" : "-account"))</p>
                 </div>
             </div>
         }

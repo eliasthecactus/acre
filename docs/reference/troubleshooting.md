@@ -30,6 +30,7 @@ in alerts, and in **Activity**. This page explains the common ones.
 | *The certificate must contain an RSA private key.* | Create the certificate with `-newkey rsa:3072` as in the guide. |
 | *The application lacks a required Microsoft Graph permission.* | A permission is missing or admin consent was not granted. Repeat [step 3](../guide/entra-id.md#step-3-grant-read-only-permissions). |
 | *This group hides its membership, and it could not be read.* | `Member.Read.Hidden` is missing. |
+| *Sign-in dates cannot be read.* | The optional permission `AuditLog.Read.All`, its admin consent or the Entra ID P1 or P2 licence is missing. See [sign-in dates](../guide/entra-id.md#optional-sign-in-dates), or turn the option off on the source. |
 | *Microsoft Graph throttled the requests.* | Temporary. Acre retries later. |
 
 ## Email

@@ -66,6 +66,11 @@ public static class SetupGuides
             done
             az ad app permission admin-consent --id "$APP_ID"
             """),
+        new("entra-signins", "Bash", """
+            role=$(az ad sp show --id "$GRAPH" --query "appRoles[?value=='AuditLog.Read.All'].id | [0]" -o tsv)
+            az ad app permission add --id "$APP_ID" --api "$GRAPH" --api-permissions "$role=Role"
+            az ad app permission admin-consent --id "$APP_ID"
+            """),
         new("entra-certificate", "Bash", """
             openssl req -x509 -newkey rsa:3072 -sha256 -days 730 -nodes \
               -subj "/CN=Acre Graph" -keyout graph.key -out graph.crt

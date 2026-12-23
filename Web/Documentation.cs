@@ -219,6 +219,8 @@ public static class DocsHelp
         ["/Admin/Index"] = "getting-started/first-setup#getting-started-list",
         ["/Admin/Groups"] = "guide/organization#review-items",
         ["/Admin/Group"] = "guide/organization#review-items",
+        ["/Admin/Accounts"] = "guide/organization#accounts",
+        ["/Admin/DirectoryAccount"] = "guide/organization#accounts",
         ["/Admin/Folders"] = "guide/organization#folders",
         ["/Admin/FolderRules"] = "guide/organization#dynamic-rules",
         ["/Admin/Owners"] = "guide/organization#owners",

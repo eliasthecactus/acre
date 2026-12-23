@@ -15,19 +15,27 @@ internal readonly record struct ReviewCredential(long PacketId, long CredentialI
 
 internal enum PortalStatus { Invalid, Fallback, Ready, Done }
 
-/// <summary>One group in the owner portal, with what changed since its last approved review.</summary>
+/// <summary>One group or account in the owner portal; a group with what changed since its last approved review.</summary>
 internal sealed record PortalItem(long ReviewId, int Version, string GroupName, string SourceName, ReviewState State,
     int Direct, int Effective, int? Added, int? Removed, SnapshotMember[] Preview, DateTimeOffset? Deadline,
-    string? Description = null, DateTimeOffset? ChangesFrom = null, string? Scope = null)
+    string? Description = null, DateTimeOffset? ChangesFrom = null, string? Scope = null,
+    SnapshotAccount? Account = null, int MemberOf = 0)
 {
     public const int PreviewSize = 15;
     public bool Decidable => State == ReviewState.Open;
 }
 
-internal sealed record PortalView(PortalStatus Status, PortalItem[] Items, DateTimeOffset? Deadline)
+/// <summary>
+/// One page each of the packet's open reviews of groups, its open reviews of accounts and its decided ones, by name; the counts and the deadline cover the
+/// whole packet. The page numbers are the ones shown: a page past the end becomes the last one.
+/// </summary>
+internal sealed record PortalView(PortalStatus Status, PortalItem[] Open, PortalItem[] Accounts, PortalItem[] Done, int OpenCount, int AccountCount, int DoneCount,
+    int OpenPage, int AccountPage, int DonePage, int Size, DateTimeOffset? Deadline)
 {
-    public int Open => Items.Count(i => i.State is ReviewState.Open or ReviewState.Blocked);
-    public int Decided => Items.Count(i => i.State is ReviewState.Approved or ReviewState.IssueReported);
+    public bool MoreOpen => (long)OpenPage * Size < OpenCount;
+    public bool MoreAccounts => (long)AccountPage * Size < AccountCount;
+    public bool MoreDone => (long)DonePage * Size < DoneCount;
+    public static PortalView Empty(PortalStatus status) => new(status, [], [], [], 0, 0, 0, 1, 1, 1, 1, null);
 }
 
 internal sealed record PortalGroup(PortalItem Item, SnapshotData Snapshot, DateTimeOffset CapturedAt, PortalChange[] Changes);
@@ -92,17 +100,35 @@ public sealed partial class ReviewService
             (i.ExpiresAt == null || i.ExpiresAt > now) && i.Email == packet.Email, ct) ? packet : null;
     }
 
-    internal async Task<PortalView> PortalAsync(ReviewCredential credential, CancellationToken ct)
+    internal async Task<PortalView> PortalAsync(ReviewCredential credential, int openPage, int accountPage, int donePage, int size, CancellationToken ct)
     {
         var packet = await PacketAsync(credential, ct);
         if (packet is null)
-            return new PortalView(PortalStatus.Invalid, [], null);
+            return PortalView.Empty(PortalStatus.Invalid);
         if (packet.OwnerId is null)
-            return new PortalView(PortalStatus.Fallback, [], null);
-        var items = await ItemsAsync(packet.Id, null, true, ct);
-        var open = items.Where(i => i.State is ReviewState.Open or ReviewState.Blocked).ToArray();
-        return new PortalView(open.Length == 0 ? PortalStatus.Done : PortalStatus.Ready, items,
-            open.Select(i => i.Deadline).Where(d => d is not null).Min());
+            return PortalView.Empty(PortalStatus.Fallback);
+        // Names and states of the whole packet are cheap; members are read for the reviews on the page only.
+        var rows = (await (from review in db.Reviews.AsNoTracking()
+                           join groupObject in db.Objects.AsNoTracking() on review.GroupId equals groupObject.Id
+                           where review.PacketId == packet.Id && review.Version > 0 && review.State != ReviewState.Expired && review.State != ReviewState.Cancelled
+                           select new { review.Id, review.State, review.Deadline, groupObject.Name, Account = groupObject.Kind == ObjectKind.User }).ToArrayAsync(ct))
+            .OrderBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(r => r.Id).ToArray();
+        var open = rows.Where(r => r.State is ReviewState.Open or ReviewState.Blocked).ToArray();
+        var done = rows.Where(r => r.State is ReviewState.Approved or ReviewState.IssueReported).Select(r => r.Id).ToArray();
+        var groups = open.Where(r => !r.Account).Select(r => r.Id).ToArray();
+        var accounts = open.Where(r => r.Account).Select(r => r.Id).ToArray();
+        (openPage, var openIds) = PageOf(groups, openPage, size);
+        (accountPage, var accountIds) = PageOf(accounts, accountPage, size);
+        (donePage, var doneIds) = PageOf(done, donePage, size);
+        return new PortalView(open.Length == 0 ? PortalStatus.Done : PortalStatus.Ready,
+            await ItemsAsync(packet.Id, openIds, true, ct), await ItemsAsync(packet.Id, accountIds, false, ct), await ItemsAsync(packet.Id, doneIds, false, ct),
+            groups.Length, accounts.Length, done.Length, openPage, accountPage, donePage, size, open.Select(r => r.Deadline).Where(d => d is not null).Min());
+    }
+
+    private static (int Page, long[] Ids) PageOf(long[] ids, int page, int size)
+    {
+        page = Math.Clamp(page, 1, Math.Max(1, (ids.Length + size - 1) / size));
+        return (page, ids.Skip((page - 1) * size).Take(size).ToArray());
     }
 
     internal async Task<PortalGroup?> PortalGroupAsync(ReviewCredential credential, long reviewId, CancellationToken ct)
@@ -110,7 +136,7 @@ public sealed partial class ReviewService
         var packet = await PacketAsync(credential, ct);
         if (packet is not { OwnerId: not null })
             return null;
-        var item = (await ItemsAsync(packet.Id, reviewId, false, ct)).SingleOrDefault();
+        var item = (await ItemsAsync(packet.Id, [reviewId], false, ct)).SingleOrDefault();
         if (item is null)
             return null;
         var snapshot = await db.Snapshots.AsNoTracking().Where(s => s.ReviewId == reviewId && s.Version == item.Version)
@@ -147,7 +173,7 @@ public sealed partial class ReviewService
             throw new UserError("review.err.none");
         if (items.Count > MaxDecisions)
             throw new UserError("err.bulk-many", MaxDecisions);
-        CheckDecision(choice, comment);
+        await CheckDecisionAsync(choice, comment, items, ct);
         // A decision is only accepted against a fresh owner check.
         await WarmReviewsAsync(items.Select(i => i.ReviewId).ToArray(), Freshness.Decision, ct);
         await using var tx = await db.WriteAsync(ct);
@@ -156,6 +182,7 @@ public sealed partial class ReviewService
             return null;
         var settings = await db.Settings.SingleAsync(ct);
         var actor = $"directory-user:{ownerId}";
+        using var loaded = await BatchReviewsAsync(items.Select(i => i.ReviewId).ToArray(), ct);
         int recorded = 0, skipped = 0;
         foreach (var (reviewId, version) in items.Distinct())
         {
@@ -179,30 +206,36 @@ public sealed partial class ReviewService
         return (recorded, skipped);
     }
 
-    /// <summary>The packet's groups: open ones first, then decided ones, each by name.</summary>
-    private async Task<PortalItem[]> ItemsAsync(long packetId, long? reviewId, bool preview, CancellationToken ct)
+    /// <summary>These reviews of the packet with their members and what changed, in the given order.</summary>
+    private async Task<PortalItem[]> ItemsAsync(long packetId, long[] reviewIds, bool preview, CancellationToken ct)
     {
+        if (reviewIds.Length == 0)
+            return [];
         var rows = await (from review in db.Reviews.AsNoTracking()
                           join snapshot in db.Snapshots.AsNoTracking() on new { ReviewId = review.Id, review.Version } equals new { snapshot.ReviewId, snapshot.Version }
                           join config in db.GroupSettings.AsNoTracking() on review.GroupId equals config.GroupId into configs
                           from config in configs.DefaultIfEmpty()
                           join groupObject in db.Objects.AsNoTracking() on review.GroupId equals groupObject.Id
-                          where review.PacketId == packetId && (reviewId == null || review.Id == reviewId) && review.State != ReviewState.Expired &&
+                          where review.PacketId == packetId && reviewIds.Contains(review.Id) && review.State != ReviewState.Expired &&
                               review.State != ReviewState.Cancelled
                           select new { review.Id, review.GroupId, review.Version, review.State, review.Deadline, snapshot.DataJson,
                               Description = config == null ? null : config.Description, review.ChangesFrom, Scope = groupObject.Detail })
             .ToArrayAsync(ct);
         var groups = rows.Select(r => r.GroupId).Distinct().ToArray();
-        // The members each group had when it was last approved, for the change counts.
-        var approved = await (from decision in db.Decisions.AsNoTracking()
-                              join review in db.Reviews.AsNoTracking() on decision.ReviewId equals review.Id
-                              join snapshot in db.Snapshots.AsNoTracking() on new { decision.ReviewId, decision.Version } equals new { snapshot.ReviewId, snapshot.Version }
-                              where groups.Contains(review.GroupId) && decision.Choice == ReviewDecision.Approve && review.PacketId != packetId
-                              orderby decision.At descending
-                              select new { review.GroupId, snapshot.DataJson }).ToArrayAsync(ct);
-        var previous = approved.GroupBy(a => a.GroupId).ToDictionary(g => g.Key,
-            g => SnapshotData.Read(g.First().DataJson).Direct.Select(m => m.Id).ToHashSet());
-        return rows.Select(r =>
+        // The members each group had when it was last approved, for the change counts. Which approval that is comes first:
+        // the members of all earlier ones would be a lot to read.
+        var approved = (await (from decision in db.Decisions.AsNoTracking()
+                               join review in db.Reviews.AsNoTracking() on decision.ReviewId equals review.Id
+                               where groups.Contains(review.GroupId) && decision.Choice == ReviewDecision.Approve && review.PacketId != packetId
+                               select new { review.GroupId, decision.ReviewId, decision.At }).ToArrayAsync(ct))
+            .GroupBy(a => a.GroupId).ToDictionary(g => g.MaxBy(a => a.At)!.ReviewId, g => g.Key);
+        var approvedIds = approved.Keys.ToArray();
+        var previous = (await (from decision in db.Decisions.AsNoTracking()
+                               join snapshot in db.Snapshots.AsNoTracking() on new { decision.ReviewId, decision.Version } equals new { snapshot.ReviewId, snapshot.Version }
+                               where approvedIds.Contains(decision.ReviewId)
+                               select new { decision.ReviewId, snapshot.DataJson }).ToArrayAsync(ct))
+            .ToDictionary(s => approved[s.ReviewId], s => SnapshotData.Read(s.DataJson).Direct.Select(m => m.Id).ToHashSet());
+        return rows.OrderBy(r => Array.IndexOf(reviewIds, r.Id)).Select(r =>
             {
                 var data = SnapshotData.Read(r.DataJson);
                 int? added = null, removed = null;
@@ -213,9 +246,8 @@ public sealed partial class ReviewService
                     removed = before.Count(id => !now.Contains(id));
                 }
                 return new PortalItem(r.Id, r.Version, data.GroupName, data.SourceName, r.State, data.Direct.Length, data.Effective.Length,
-                    added, removed, preview ? data.Direct.Take(PortalItem.PreviewSize).ToArray() : [], r.Deadline, r.Description, r.ChangesFrom, r.Scope);
-            })
-            .OrderBy(i => i.State is ReviewState.Open or ReviewState.Blocked ? 0 : 1)
-            .ThenBy(i => i.GroupName, StringComparer.CurrentCultureIgnoreCase).ThenBy(i => i.ReviewId).ToArray();
+                    added, removed, preview ? data.Direct.Take(PortalItem.PreviewSize).ToArray() : [], r.Deadline, r.Description, r.ChangesFrom, r.Scope,
+                    data.Account, data.Account is null ? 0 : data.Groups.Length);
+            }).ToArray();
     }
 }

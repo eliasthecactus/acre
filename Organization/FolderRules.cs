@@ -11,9 +11,14 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Acre.Organization;
 
-/// <summary>A group as the dynamic rules see it, with its current placement.</summary>
-public sealed record RuleGroup(long Id, string Name, long SourceId, string? Facet, long? OwnerId, long? FolderId, long? RuleId, bool RootPinned)
+/// <summary>A group or an account as the dynamic rules see it, with its current placement.</summary>
+public sealed record RuleGroup(long Id, string Name, long SourceId, string? Facet, long? OwnerId, long? FolderId, long? RuleId, bool RootPinned,
+    bool Account = false, string? Login = null)
 {
+    /// <summary>The names a pattern can fit: an account also has its sign-in name.</summary>
+    public IEnumerable<string> Names => Login is null ? [Name] : [Name, Login];
+    /// <summary>The object in the audit log.</summary>
+    public string Target => (Account ? "account:" : "group:") + Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
     /// <summary>Placed by hand: rules leave it alone.</summary>
     public bool Fixed => RootPinned || (FolderId is not null && RuleId is null);
 }
@@ -39,7 +44,7 @@ public sealed record RuleAnswer(string? Token, bool? Keep);
 public sealed record RuleOutcome(RulePreview? Preview, int Moved = 0, int Kept = 0);
 
 public sealed record RuleInput(string? Name, long? FolderId, string? Patterns, string? Exceptions, long? SourceId, string? Type, bool Enabled,
-    bool UseRegex = false);
+    bool UseRegex = false, RuleTarget Target = RuleTarget.Groups);
 
 /// <summary>What a rule does with an item whose name, source and type fit it.</summary>
 public enum RuleFit
@@ -79,9 +84,10 @@ public sealed class RuleMatcher
     }
 
     public bool Matches(RuleGroup group) =>
+        group.Account == (rule.Target == RuleTarget.Accounts) &&
         (rule.SourceId is not { } source || source == group.SourceId) &&
         (rule.Type is not { } type || type == (group.Facet ?? FolderRules.PlainGroup)) &&
-        Pattern(group.Name) is not null && Exception(group.Name) is null;
+        group.Names.Any(n => Pattern(n) is not null) && group.Names.All(n => Exception(n) is null);
 
     /// <summary>The first pattern that fits the name.</summary>
     public string? Pattern(string name) => First(patterns, name);
@@ -166,7 +172,7 @@ public static class FolderRules
             result = new NameResult(name, matcher.Pattern(name), matcher.Exception(name), null);
             // A typed name has no source or type, so only rules without such a limit surely take it first.
             if (result.Fits)
-                result = result with { TakenBy = before.FirstOrDefault(r => r.Rule is { SourceId: null, Type: null } && r.Matcher.Pattern(name) is not null && r.Matcher.Exception(name) is null).Rule };
+                result = result with { TakenBy = before.FirstOrDefault(r => r.Rule is { SourceId: null, Type: null } && r.Rule.Target == rule.Target && r.Matcher.Pattern(name) is not null && r.Matcher.Exception(name) is null).Rule };
         }
         return new RuleTestResult(hits, result);
     }
@@ -222,15 +228,19 @@ public static class FolderRules
     }
 
     /// <summary>Every present group, and every other one a rule has placed, so no placement outlives its rule.</summary>
-    internal static Task<RuleGroup[]> GroupsAsync(AcreDb db, CancellationToken ct) =>
-        (from item in db.Objects.AsNoTracking()
+    /// <param name="rules">Accounts are read only when one of these rules is for accounts: there can be a great many.</param>
+    internal static Task<RuleGroup[]> GroupsAsync(AcreDb db, IEnumerable<FolderRule> rules, CancellationToken ct)
+    {
+        var accounts = rules.Any(r => r.Target == RuleTarget.Accounts);
+        return (from item in db.Objects.AsNoTracking()
          join setting in db.GroupSettings.AsNoTracking() on item.Id equals setting.GroupId into settings
          from setting in settings.DefaultIfEmpty()
-         where (item.Kind == ObjectKind.Group && !item.Missing && !item.Foreign) || setting.FolderRuleId != null
+         where ((item.Kind == ObjectKind.Group || (accounts && item.Kind == ObjectKind.User)) && !item.Missing && !item.Foreign) || setting.FolderRuleId != null
          orderby item.Name, item.Id
          select new RuleGroup(item.Id, item.Name, item.SourceId, item.Facet, setting == null ? null : setting.OwnerId,
              setting == null ? null : setting.FolderId, setting == null ? null : setting.FolderRuleId,
-             setting != null && setting.RootPinned)).ToArrayAsync(ct);
+             setting != null && setting.RootPinned, item.Kind == ObjectKind.User, item.Kind == ObjectKind.User ? item.Login : null)).ToArrayAsync(ct);
+    }
 
     /// <summary>
     /// Brings every placement in line with the saved rules, after a synchronization or when groups become free. Call with
@@ -241,7 +251,7 @@ public static class FolderRules
         var rules = await db.FolderRules.AsNoTracking().ToArrayAsync(ct);
         if (rules.Length == 0)
             return 0;
-        var moves = Plan(rules, await GroupsAsync(db, ct));
+        var moves = Plan(rules, await GroupsAsync(db, rules, ct));
         await PlaceAsync(db, audit, moves, false, actor, ct);
         return moves.Count(m => m.ChangesFolder);
     }
@@ -260,13 +270,13 @@ public static class FolderRules
                 if (keep && move.Leaves)
                 {
                     setting.FolderRuleId = null;
-                    audit.Record(actor, "group.folder.fix", $"group:{move.Group.Id}");
+                    audit.Record(actor, move.Group.Account ? "account.folder.fix" : "group.folder.fix", move.Group.Target);
                     continue;
                 }
                 setting.FolderId = move.FolderId;
                 setting.FolderRuleId = move.RuleId;
                 if (move.ChangesFolder)
-                    audit.Record(actor, "group.move.rule", $"group:{move.Group.Id}");
+                    audit.Record(actor, move.Group.Account ? "account.move.rule" : "group.move.rule", move.Group.Target);
             }
         }
         await db.SaveChangesAsync(ct);
@@ -305,7 +315,10 @@ public sealed class FolderRuleService(AcreDb db, AuditLog audit, AlertService al
         var exceptions = Patterns(input.Exceptions, input.UseRegex);
         // Reports a line that is no usable expression before anything is touched.
         _ = new RuleMatcher(new FolderRule { Patterns = patterns, Exceptions = exceptions, UseRegex = input.UseRegex });
-        var type = string.IsNullOrEmpty(input.Type) ? null : input.Type;
+        if (!Enum.IsDefined(input.Target))
+            throw new UserError("err.rule-type");
+        // Accounts have no type.
+        var type = string.IsNullOrEmpty(input.Type) || input.Target == RuleTarget.Accounts ? null : input.Type;
         if (type is not null && !Facets.All.Contains(type))
             throw new UserError("err.rule-type");
         return ChangeAsync(answer, actor, async rules =>
@@ -335,6 +348,7 @@ public sealed class FolderRuleService(AcreDb db, AuditLog audit, AlertService al
             rule.Patterns = patterns;
             rule.Exceptions = exceptions;
             rule.UseRegex = input.UseRegex;
+            rule.Target = input.Target;
             rule.SourceId = input.SourceId;
             rule.Type = type;
             rule.Enabled = input.Enabled;
@@ -388,7 +402,7 @@ public sealed class FolderRuleService(AcreDb db, AuditLog audit, AlertService al
         await using var tx = await db.WriteAsync(ct);
         var rules = await db.FolderRules.OrderBy(r => r.Position).ThenBy(r => r.Id).ToListAsync(ct);
         var rule = await change(rules);
-        var groups = await FolderRules.GroupsAsync(db, ct);
+        var groups = await FolderRules.GroupsAsync(db, rules, ct);
         var moves = FolderRules.Plan(rules, groups);
         var visible = moves.Where(m => m.ChangesFolder).ToArray();
         if (visible.Length > 0)

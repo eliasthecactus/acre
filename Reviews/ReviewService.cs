@@ -51,7 +51,7 @@ public sealed partial class ReviewService
         var settings = await db.Settings.SingleOrDefaultAsync(ct) ?? throw new UserError("err.setup-first");
         var group = await GroupAsync(groupId, ct);
         if (group is null || !group.Available)
-            throw new UserError(group is { Linked: true } ? "err.group-linked" : "err.group-unavailable");
+            throw Unavailable(group);
         if (await ActiveAsync(groupId, ct) is not null)
             throw new UserError("err.review-active");
         var rule = await RuleAsync(group.Setting, settings, ct);
@@ -72,7 +72,7 @@ public sealed partial class ReviewService
         var settings = await db.Settings.SingleAsync(ct);
         var group = await GroupAsync(review.GroupId, ct);
         if (group is null || !group.Available)
-            throw new UserError(group is { Linked: true } ? "err.group-linked" : "err.group-unavailable");
+            throw Unavailable(group);
         review.ForceFallback = forceFallback;
         if (!forceFallback)
         {
@@ -111,7 +111,7 @@ public sealed partial class ReviewService
             var settings = await db.Settings.SingleAsync(ct);
             var group = await GroupAsync(review.GroupId, ct);
             if (group is null || !group.Available)
-                throw new UserError(group is { Linked: true } ? "err.group-linked" : "err.group-unavailable");
+                throw Unavailable(group);
             if (await ActiveAsync(review.GroupId, ct) is not null)
                 throw new UserError("err.review-active");
             var rule = await RuleAsync(group.Setting, settings, ct);
@@ -129,17 +129,19 @@ public sealed partial class ReviewService
         var settings = await db.Settings.AsNoTracking().SingleOrDefaultAsync(ct);
         if (settings is null)
             return;
+        await TrackAsync(ct);
         var due = await DueGroupsAsync(settings, ct);
         if (due.Count != 0)
         {
             await ownership.WarmAsync(due, Freshness.Background, ct, WarmBudget);
-            foreach (var groupId in due)
+            foreach (var groupIds in due.Chunk(BatchSize))
             {
                 await using var tx = await db.WriteAsync(ct);
-                var group = await GroupAsync(groupId, ct);
                 var current = await db.Settings.SingleAsync(ct);
-                if (group is not null)
-                    await AdvanceGroupAsync(group, current, Freshness.Background, ct);
+                using (await BatchAsync(groupIds, ct))
+                    foreach (var groupId in groupIds)
+                        if (await GroupAsync(groupId, ct) is { } group)
+                            await AdvanceGroupAsync(group, current, Freshness.Background, ct);
                 await CommitAsync(tx, ct);
                 db.ChangeTracker.Clear();
             }
@@ -158,6 +160,7 @@ public sealed partial class ReviewService
         db.ChangeTracker.Clear();
         await ReconcileActiveAsync(ct);
         db.ChangeTracker.Clear();
+        await ResolveUnneededAsync(ct);
         await DirectoryAlertsAsync(ct);
         await PlanMailAsync(ct);
         // Rethrown at the end so the worker still raises its alert.
@@ -204,12 +207,42 @@ public sealed partial class ReviewService
             return;
         // A review whose owner could not be checked within the budget stays as it is until the next pass.
         await ownership.WarmAsync(active.Select(r => r.GroupId).Distinct().ToArray(), Freshness.Background, ct, WarmBudget);
-        foreach (var candidate in active)
+        foreach (var candidates in active.Chunk(BatchSize))
         {
             await using var tx = await db.WriteAsync(ct);
-            var review = await db.Reviews.FindAsync([candidate.Id], ct);
-            if (review is not null && Active(review))
-                await ReconcileCurrentAsync(review, await db.Settings.SingleAsync(ct), Freshness.Background, ct);
+            var settings = await db.Settings.SingleAsync(ct);
+            using (await BatchAsync(candidates.Select(r => r.GroupId).ToArray(), ct))
+                foreach (var candidate in candidates)
+                    if (await db.Reviews.FindAsync([candidate.Id], ct) is { } review && Active(review))
+                        await ReconcileCurrentAsync(review, settings, Freshness.Background, ct);
+            await CommitAsync(tx, ct);
+            db.ChangeTracker.Clear();
+        }
+    }
+
+    /// <summary>
+    /// Settles reports that an account is no longer needed once a synchronization saw it disabled or gone. An account that
+    /// was only taken out of its folder, or whose source is turned off, may still be active, so its report stays open.
+    /// </summary>
+    private async Task ResolveUnneededAsync(CancellationToken ct)
+    {
+        var settled = from review in db.Reviews
+                      join account in db.Objects on review.GroupId equals account.Id
+                      where review.State == ReviewState.IssueReported && review.ResolutionNote == null &&
+                          account.Kind == ObjectKind.User && (account.Missing || account.Enabled == false)
+                      orderby review.Id
+                      select new { review, account.Missing };
+        var ids = await settled.Select(r => r.review.Id).ToArrayAsync(ct);
+        foreach (var chunk in ids.Chunk(BatchSize))
+        {
+            await using var tx = await db.WriteAsync(ct);
+            // Read again under the lock: an administrator may have recorded a resolution meanwhile.
+            foreach (var (review, missing) in (await settled.Where(r => chunk.Contains(r.review.Id)).ToArrayAsync(ct)).Select(r => (r.review, r.Missing)))
+            {
+                review.ResolutionNote = new Msg(missing ? "resolution.account-removed" : "resolution.account-disabled", time.GetUtcNow()).Encode();
+                audit.Record(Worker, "review.resolve", Target(review.Id));
+                await AlertAsync(review, "issue", null, ct);
+            }
             await CommitAsync(tx, ct);
             db.ChangeTracker.Clear();
         }
@@ -222,6 +255,47 @@ public sealed partial class ReviewService
         var groups = await db.Reviews.AsNoTracking().Where(r => ids.Contains(r.Id) && !r.ForceFallback)
             .Select(r => r.GroupId).Distinct().ToArrayAsync(ct);
         await ownership.WarmAsync(groups, freshness, ct, WarmBudget);
+    }
+
+    /// <summary>
+    /// Marks groups that are now in an ignored folder, and lets go of those that no longer are: their next review starts at
+    /// the next occurrence, so the ones that passed while they were ignored count as done. An account seen for the first
+    /// time counts from now as well: the first sync of a directory must not start thousands of reviews at once. Runs before
+    /// due reviews are looked for; until then such items count as held.
+    /// </summary>
+    private async Task TrackAsync(CancellationToken ct)
+    {
+        var unseen = db.Objects.Where(o => o.Kind == ObjectKind.User && !o.Foreign && !db.GroupSettings.Any(g => g.GroupId == o.Id && g.LastScheduledAt != null));
+        var folders = await db.Folders.AsNoTracking().ToDictionaryAsync(f => f.Id, ct);
+        var ignored = folders.Keys.Where(id => FolderInheritance.Ignoring(folders, id) is not null).ToArray();
+        if (ignored.Length == 0 && !await db.GroupSettings.AnyAsync(g => g.IgnoredAt != null, ct) &&
+            !await unseen.AnyAsync(ct))
+            return;
+        await using var tx = await db.WriteAsync(ct);
+        // Read again under the lock: a folder may have changed since.
+        folders = await db.Folders.AsNoTracking().ToDictionaryAsync(f => f.Id, ct);
+        ignored = folders.Keys.Where(id => FolderInheritance.Ignoring(folders, id) is not null).ToArray();
+        var now = time.GetUtcNow();
+        // In one statement: a directory can have tens of thousands of accounts.
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO "GroupSettings" ("GroupId", "RootPinned", "LastScheduledAt")
+            SELECT "Id", FALSE, {now} FROM "Objects" WHERE "Kind" = {(int)ObjectKind.User} AND NOT "Foreign"
+            ON CONFLICT ("GroupId") DO UPDATE SET "LastScheduledAt" = EXCLUDED."LastScheduledAt" WHERE "GroupSettings"."LastScheduledAt" IS NULL
+            """, ct);
+        await db.GroupSettings.Where(g => g.IgnoredAt == null && g.FolderId != null && ignored.Contains(g.FolderId.Value))
+            .ExecuteUpdateAsync(u => u.SetProperty(g => g.IgnoredAt, now), ct);
+        var settings = await db.Settings.AsNoTracking().SingleAsync(ct);
+        foreach (var group in await db.GroupSettings.Where(g => g.IgnoredAt != null &&
+            (g.FolderId == null || !ignored.Contains(g.FolderId.Value))).ToListAsync(ct))
+        {
+            group.IgnoredAt = null;
+            var rule = ScheduleRule.Read(FolderInheritance.ScheduleJson(folders, group, settings));
+            if (Schedule.Validate(rule, out var zone) is null && Schedule.Latest(rule, zone, now) is { } passed &&
+                !(group.LastScheduledAt >= passed))
+                group.LastScheduledAt = passed;
+        }
+        await CommitAsync(tx, ct);
+        db.ChangeTracker.Clear();
     }
 
     private async Task<IReadOnlyCollection<long>> DueGroupsAsync(Settings settings, CancellationToken ct)
@@ -239,9 +313,7 @@ public sealed partial class ReviewService
         var group = await GroupAsync(review.GroupId, ct);
         if (group is null || !group.Available)
         {
-            var reason = new Msg(group is { Linked: true } ? "close.group-linked"
-                : group is { SourceEnabled: false } ? "close.source-disabled" : "close.group-removed");
-            await CloseAsync(review, ReviewState.Cancelled, reason, Worker, time.GetUtcNow(), ct);
+            await CloseAsync(review, ReviewState.Cancelled, new Msg(CloseKey(group)), Worker, time.GetUtcNow(), ct);
             await monitor.SetGroupAlertAsync(review.GroupId, null, ct);
             return false;
         }
@@ -252,7 +324,9 @@ public sealed partial class ReviewService
 
     private async Task<bool> AdvanceGroupAsync(GroupContext group, Settings settings, Freshness freshness, CancellationToken ct)
     {
-        if (!group.Available || group.Setting?.PauseReason is not null)
+        // Occurrences that passed while the group was ignored, or before an account was first seen, are skipped by TrackAsync, not started here.
+        if (!group.Available || group.Setting?.PauseReason is not null || group.Setting?.IgnoredAt is not null ||
+            (group.Account && group.Setting?.LastScheduledAt is null))
             return false;
         var rule = await RuleAsync(group.Setting, settings, ct);
         if (Schedule.Validate(rule, out var zone) is not null)
@@ -310,21 +384,25 @@ public sealed partial class ReviewService
     {
         var now = time.GetUtcNow();
         await MarkOverdueAsync(review, now, ct);
-        if (await db.Invitations.AnyAsync(i => i.ReviewId == review.Id && i.RevokedAt == null && i.ExpiresAt <= now, ct))
+        if (batch?.Uninvited(review.Id) != true && await db.Invitations.AnyAsync(i => i.ReviewId == review.Id && i.RevokedAt == null && i.ExpiresAt <= now, ct))
         {
             await RevokeAsync(review.Id, now, ct);
             audit.Record(Worker, "review.link-expire", Target(review.Id));
         }
-        var (graph, blocker) = await SnapshotCapture.ReadAsync(db, group.Id, now, settings.SnapshotHours, ct);
+        var covered = batch is not null && batch.Covers(group.Id) ? batch : null;
+        var (graph, blocker) = group.Account
+            ? (covered?.Accounts ?? await AccountData.LoadAsync(db, [group.Id], ct)).Read(group.Id, now, settings.SnapshotHours)
+            : covered is not null ? covered.Memberships.Read(group.Id, now, settings.SnapshotHours)
+            : await SnapshotCapture.ReadAsync(db, group.Id, now, settings.SnapshotHours, ct);
         // Data that is too old means a source stopped synchronizing: one alert covers every review, see DirectoryAlertsAsync.
         var stale = blocker is not null && blocker.Key.EndsWith("-stale", StringComparison.Ordinal);
         staleSeen |= stale;
         await AlertAsync(review, "coverage", stale ? null : blocker, ct);
         if (graph is not null)
         {
-            var previous = review.Version == 0 ? null : await db.Snapshots.AsNoTracking()
-                .SingleAsync(s => s.ReviewId == review.Id && s.Version == review.Version, ct);
-            if (previous?.Fingerprint != graph.Fingerprint)
+            var previous = review.Version == 0 ? null : batch?.Fingerprint(review) ?? await db.Snapshots.AsNoTracking()
+                .Where(s => s.ReviewId == review.Id && s.Version == review.Version).Select(s => s.Fingerprint).SingleAsync(ct);
+            if (previous != graph.Fingerprint)
             {
                 ++review.Version;
                 db.Snapshots.Add(new Snapshot
@@ -338,7 +416,7 @@ public sealed partial class ReviewService
             }
         }
 
-        var route = await ownership.ReadAsync(review, group.Setting, settings, freshness, ct);
+        var route = await ownership.ReadAsync(review, group.Setting, settings, freshness, ct, covered?.Owners, group.Self);
         if (route.Pending)
         {
             // No recent live check: conclude nothing. Only a different configured owner withdraws the current link.
@@ -355,7 +433,9 @@ public sealed partial class ReviewService
             return false;
         }
 
-        await monitor.SetGroupAlertAsync(group.Id, route.Reason, ct);
+        // For accounts, the monitor raises one alert for each owner instead.
+        if (!group.Account)
+            await monitor.SetGroupAlertAsync(group.Id, route.Reason, ct);
         review.RouteReason = route.Reason;
         if (!route.Verified)
         {
@@ -424,8 +504,12 @@ public sealed partial class ReviewService
         }
     }
 
+    private static readonly string[] AlertConditions = ["coverage", "delivery", "overdue", "issue"];
+
+    private static string AlertKey(long reviewId, string condition) => $"review:{reviewId}:{condition}";
+
     internal Task AlertAsync(Review review, string condition, Msg? message, CancellationToken ct) =>
-        alerts.SetAsync($"review:{review.Id}:{condition}", message is null ? null : new Msg("alert.review", review.Id, message),
+        alerts.SetAsync(AlertKey(review.Id, condition), message is null ? null : new Msg("alert.review", review.Id, message),
             $"/Admin/Review/{review.Id}", ct);
 
     /// <summary>The owner's mailbox definitively rejected a packet mail: every review in the packet goes to the fallback.</summary>
@@ -453,21 +537,28 @@ public sealed partial class ReviewService
 
     private async Task<GroupContext?> GroupAsync(long groupId, CancellationToken ct)
     {
+        if (batch is not null && batch.Covers(groupId))
+            return batch.Groups.TryGetValue(groupId, out var known)
+                ? known with { Setting = db.GroupSettings.Local.FindEntry(groupId)?.Entity } : null;
         var group = await (from obj in db.Objects.AsNoTracking()
                            join source in db.Sources.AsNoTracking() on obj.SourceId equals source.Id
-                           where obj.Id == groupId && obj.Kind == ObjectKind.Group
-                           select new { obj.Id, Missing = obj.Missing || obj.Foreign, SourceEnabled = source.Enabled }).SingleOrDefaultAsync(ct);
+                           where obj.Id == groupId && (obj.Kind == ObjectKind.Group || obj.Kind == ObjectKind.User)
+                           select new { obj.Id, obj.Kind, obj.Enabled, Missing = obj.Missing || obj.Foreign, SourceEnabled = source.Enabled }).SingleOrDefaultAsync(ct);
         if (group is null)
             return null;
-        var linked = await GroupLinks.Query(db).AnyAsync(l => l.CopyId == groupId, ct);
-        return new GroupContext(group.Id, group.Missing, group.SourceEnabled, linked, await db.GroupSettings.FindAsync([groupId], ct));
+        var linked = await GroupLinks.Query(db).Concat(AccountLinks.Query(db)).AnyAsync(l => l.CopyId == groupId, ct);
+        var self = group.Kind == ObjectKind.User ? (await AccountLinks.SelfAsync(db, [groupId], ct)).GetValueOrDefault(groupId) : null;
+        var setting = await db.GroupSettings.FindAsync([groupId], ct);
+        var ignored = setting?.FolderId is { } folder &&
+            FolderInheritance.Ignoring(await db.Folders.AsNoTracking().ToDictionaryAsync(f => f.Id, ct), folder) is not null;
+        return new GroupContext(group.Id, group.Kind, group.Missing, group.SourceEnabled, linked, ignored, group.Enabled == false, setting, self);
     }
 
     private async Task<ScheduleRule> RuleAsync(GroupSetting? setting, Settings settings, CancellationToken ct)
     {
         if (setting?.ScheduleJson is { } own)
             return ScheduleRule.Read(own);
-        var folders = await db.Folders.AsNoTracking().ToDictionaryAsync(f => f.Id, ct);
+        var folders = batch?.Owners.Folders ?? await db.Folders.AsNoTracking().ToDictionaryAsync(f => f.Id, ct);
         return ScheduleRule.Read(FolderInheritance.ScheduleJson(folders, setting, settings));
     }
 
@@ -477,9 +568,33 @@ public sealed partial class ReviewService
         await tx.CommitAsync(ct);
     }
 
-    /// <param name="Linked">An Entra copy of an AD group: reviewed through that group only.</param>
-    private sealed record GroupContext(long Id, bool Missing, bool SourceEnabled, bool Linked, GroupSetting? Setting)
+    /// <summary>A review item: a group, or an account.</summary>
+    /// <param name="Linked">An Entra copy of an AD group or account: reviewed through that one only.</param>
+    /// <param name="Ignored">In an ignored folder, or below one: not reviewed at all.</param>
+    /// <param name="Disabled">Only matters for accounts: whether a disabled account is still needed is no question.</param>
+    /// <param name="Self">For an account: the accounts of the same person, who does not review it.</param>
+    private sealed record GroupContext(long Id, ObjectKind Kind, bool Missing, bool SourceEnabled, bool Linked, bool Ignored, bool Disabled,
+        GroupSetting? Setting, IReadOnlySet<long>? Self)
     {
-        public bool Available => !Missing && SourceEnabled && !Linked;
+        public bool Account => Kind == ObjectKind.User;
+        public bool Available => !Missing && SourceEnabled && !Linked && !Ignored && !(Account && Disabled);
     }
+
+    private static string CloseKey(GroupContext? group) => group switch
+    {
+        null => "close.group-removed",
+        { Linked: true } => group.Account ? "close.account-linked" : "close.group-linked",
+        { SourceEnabled: false } => "close.source-disabled",
+        { Missing: true } => "close.group-removed",
+        { Ignored: true } => "close.group-ignored",
+        _ => "close.account-disabled"
+    };
+
+    private static UserError Unavailable(GroupContext? group) => new(group switch
+    {
+        { Linked: true } => group.Account ? "err.account-linked" : "err.group-linked",
+        null or { Missing: true } or { SourceEnabled: false } => "err.group-unavailable",
+        { Ignored: true } => "err.group-ignored",
+        _ => "err.account-disabled"
+    });
 }

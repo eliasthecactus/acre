@@ -11,7 +11,7 @@ namespace Acre.Directory;
 public sealed record SourceInput(
     DirectoryKind Kind, string? Name, bool Enabled, int SyncMinutes, string? Host, int Port, bool StartTls, bool UseGlobalCatalog,
     string? SearchBase, string? BindName, string? TenantId, string? ClientId, string? CertificatePath, string? Secret, bool ClearSecret,
-    string? BaseUrl = null);
+    string? BaseUrl = null, bool ReadSignIns = false);
 
 /// <summary>
 /// Directory sources: their configuration, connection tests, and staged synchronization into normalized
@@ -108,7 +108,9 @@ public sealed class DirectoryService
                 _ => source.BaseUrl != baseUrl
             };
             var toggled = !created && source.Enabled != input.Enabled;
-            var changed = created || connectionChanged || toggled || source.Name != name || source.SyncMinutes != input.SyncMinutes;
+            // Not a changed connection: the inventory stays valid, only the sign-in dates come or go with the next sync.
+            var signInsChanged = entra && source.ReadSignIns != input.ReadSignIns;
+            var changed = created || connectionChanged || toggled || signInsChanged || source.Name != name || source.SyncMinutes != input.SyncMinutes;
             source.Name = name;
             source.Enabled = input.Enabled;
             source.SyncMinutes = input.SyncMinutes;
@@ -127,6 +129,7 @@ public sealed class DirectoryService
                 source.TenantId = tenantId;
                 source.ClientId = clientId;
                 source.CertificatePath = certificate;
+                source.ReadSignIns = input.ReadSignIns;
             }
             else
             {
@@ -160,7 +163,7 @@ public sealed class DirectoryService
                 if (toggled)
                     await alerts.SetAsync(TestAlert(source.Id), null, null, ct);
             }
-            else if (toggled && source.ConnectionTestedAt is not null)
+            else if ((toggled || signInsChanged) && source.ConnectionTestedAt is not null)
                 source.SyncRequestedAt = clock.GetUtcNow();
 
             if (created)
@@ -394,12 +397,17 @@ public sealed class DirectoryService
                 var known = source.LastSuccessAt is not null || await db.Objects.AnyAsync(o => o.SourceId == source.Id &&
                     o.Kind == ObjectKind.Group && o.MembershipAt != null, ct);
                 var incomplete = await PublishAsync(source.Id, inventory, now, known, ct);
+                if (inventory.SignInError is null)
+                    source.SignInsReadAt = inventory.SignInsRead ? now : null;
                 source.LastSuccessAt = now;
                 run.InventoryComplete = true;
                 var coverage = incomplete == 0 ? null : new Msg("dir.coverage-incomplete", incomplete);
-                run.Error = source.LastError = coverage?.Encode();
+                run.Error = source.LastError = (coverage ?? inventory.SignInError)?.Encode();
                 await alerts.SetAsync(key + ":sync", null, null, ct);
                 await alerts.SetAsync(key + ":coverage", coverage is null ? null : new Msg("alert.source-coverage", source.Name, coverage), link, ct);
+                // A missing permission stays until someone acts; any other failure is shown on the source and usually passes.
+                if (inventory.SignInError is not { Key: not "graph.signins-forbidden" })
+                    await alerts.SetAsync(key + ":signins", inventory.SignInError is { } signIns ? new Msg("alert.source-coverage", source.Name, signIns) : null, link, ct);
                 published = true;
             }
         }
@@ -414,6 +422,13 @@ public sealed class DirectoryService
         if (published)
             signal.RequestReconcile();
     }
+
+    private static string? Sid(ObservedObject observed) =>
+        observed.Sid?.Trim().ToUpperInvariant() is { Length: > 0 and <= 184 } sid ? sid : null;
+
+    /// <summary>Whole seconds: PostgreSQL drops the last digit of a file time, and every sync would write every account again.</summary>
+    private static DateTimeOffset? Seconds(DateTimeOffset? value) =>
+        value is { } at ? new DateTimeOffset(at.UtcTicks - at.UtcTicks % TimeSpan.TicksPerSecond, TimeSpan.Zero) : null;
 
     private async Task<int> PublishAsync(long sourceId, DirectoryInventory inventory, DateTimeOffset now, bool record, CancellationToken ct)
     {
@@ -481,7 +496,7 @@ public sealed class DirectoryService
             if (!string.IsNullOrWhiteSpace(observed.Name)) current.Name = observed.Name;
             if (observed.HasMetadata && observed.Kind == ObjectKind.Group)
             {
-                current.Sid = observed.Sid?.Trim().ToUpperInvariant() is { Length: > 0 and <= 184 } sid ? sid : null;
+                current.Sid = Sid(observed);
                 current.CopyOf = Guid.TryParse(observed.CopyOf, out var origin) && origin != Guid.Empty ? origin.ToString("D") : null;
                 current.Facet = Facets.All.Contains(observed.Facet) ? observed.Facet : null;
                 current.Detail = observed.Detail is { Length: > 0 and <= 2000 } detail ? detail : null;
@@ -495,6 +510,11 @@ public sealed class DirectoryService
                 current.Surname = observed.Surname?.Trim() is { Length: > 0 and <= 128 } surname ? surname : null;
                 current.Address = observed.Foreign ? null : observed.Address;
                 current.Enabled = observed.Enabled;
+                current.Sid = Sid(observed);
+                current.AccountCreatedAt = Seconds(observed.CreatedAt);
+                current.AccountExpiresAt = Seconds(observed.ExpiresAt);
+                if (inventory.SignInError is null)
+                    current.LastSignInAt = inventory.SignInsRead ? Seconds(observed.LastSignInAt) : null;
                 current.Language = Cultures.Normalize(observed.Language) ?? (string.IsNullOrWhiteSpace(observed.Language) ? null : observed.Language.Trim()[..Math.Min(observed.Language.Trim().Length, 16)]);
             }
             if (current.Kind != ObjectKind.Group) continue;

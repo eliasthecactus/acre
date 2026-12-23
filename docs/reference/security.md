@@ -3,7 +3,8 @@
 ## Principles
 
 - **Read-only toward directories.** Acre never writes to AD DS or Entra ID. It needs only a plain domain user or four
-  read-only Graph application permissions. Sending through Exchange Online uses a separate application, which can be
+  read-only Graph application permissions, and a fifth only if you want
+  [sign-in dates from Entra ID](../guide/entra-id.md#optional-sign-in-dates). Sending through Exchange Online uses a separate application, which can be
   limited to one mailbox.
 - **Fail closed.** Membership that cannot be read is incomplete, not empty. An owner that cannot be verified blocks the
   review instead of rerouting it. Unencrypted LDAP is not supported, and certificate validation cannot be disabled.

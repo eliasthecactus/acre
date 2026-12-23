@@ -41,6 +41,7 @@
     </div>
     <a class="btn" asp-page="Folders"><icon name="folders" class="me-1" /> @Ui.T("groups.browse-folders")</a>
 }
+<partial name="_ItemsNav" model="false" />
 <div class="card">
     <div class="card-body border-bottom">
         <form method="get" class="row g-2 align-items-end">
@@ -99,7 +100,7 @@
                     <option value="0">@Ui.T("folders.root-unplaced")</option>
                     @foreach (var folder in Model.Organization.Folders)
                     {
-                        <option value="@folder.Id">@Model.Organization.Path(folder.Id, Ui)</option>
+                        <option value="@folder.Id">@Model.Organization.Label(folder.Id, Ui)</option>
                     }
                 </select>
             </div>
@@ -196,6 +197,7 @@
                 {
                     var row = item.Row;
                     var owner = Model.Organization.Owner(row.Setting?.OwnerId, row.Setting?.FolderId);
+                    var ignoring = Model.Organization.Ignoring(row.Setting?.FolderId);
                     var status = row.Group.Missing ? ("group.status.removed", "secondary") : row.Group.Foreign ? ("group.status.foreign", "purple")
                         : !row.Source.Enabled ? ("group.status.source-disabled", "secondary") : !row.Group.CoverageComplete ? ("group.status.incomplete", "yellow")
                         : ("group.status.present", "green");
@@ -222,6 +224,10 @@
                             @if (row.LinkedToId is not null)
                             {
                                 <span class="text-secondary">@Ui.T("groups.linked-owner")</span>
+                            }
+                            else if (owner.UserId is null && ignoring is not null)
+                            {
+                                <span class="text-secondary">@Ui.T("common.none")</span>
                             }
                             else if (owner.UserId is null)
                             {
@@ -267,6 +273,10 @@
                             {
                                 <a class="badge bg-azure-lt ms-1" asp-page="Group" asp-route-id="@original" title="@Ui.T("groups.linked-title")"><icon name="link" class="icon-sm" /> @Ui.T("groups.linked")</a>
                             }
+                            @if (ignoring is not null)
+                            {
+                                <a class="badge bg-secondary-lt ms-1" asp-page="Folders" asp-route-id="@ignoring.Id" title="@ignoring.IgnoreReason"><icon name="filter-off" class="icon-sm" /> @Ui.T("groups.ignored")</a>
+                            }
                             @if (row.Setting?.PauseReason is not null)
                             {
                                 <span class="badge bg-secondary-lt ms-1"><icon name="player-pause" class="icon-sm" /> @Ui.T("groups.paused")</span>
@@ -310,7 +320,7 @@
                         <option value="0">@Ui.T("folders.root")</option>
                         @foreach (var folder in Model.Organization.Folders)
                         {
-                            <option value="@folder.Id">@Model.Organization.Path(folder.Id, Ui)</option>
+                            <option value="@folder.Id">@Model.Organization.Label(folder.Id, Ui)</option>
                         }
                     </select>
                 </div>

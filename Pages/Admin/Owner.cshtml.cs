@@ -2,6 +2,7 @@ using Acre.Administration;
 using Acre.Data;
 using Acre.Infrastructure;
 using Acre.Organization;
+using Acre.Web;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -15,6 +16,8 @@ public sealed class OwnerModel(AcreDb db, OrganizationService organization) : Ad
 
     public long Id { get; private set; }
     public OwnerChoice? Person { get; private set; }
+    /// <summary>What the last sync read about the person's account.</summary>
+    public AccountFacts? Account { get; private set; }
     public OwnerShare Share { get; private set; } = null!;
     public Organization Organization { get; private set; } = null!;
     public OwnedGroup[] Rows { get; private set; } = [];
@@ -53,6 +56,11 @@ public sealed class OwnerModel(AcreDb db, OrganizationService organization) : Ad
         Id = id;
         var index = await OwnerIndex.LoadAsync(db, ct);
         Person = await Organization.People(db).SingleOrDefaultAsync(p => p.Id == id, ct);
+        Account = await (from user in db.Objects.AsNoTracking()
+                         join source in db.Sources on user.SourceId equals source.Id
+                         where user.Id == id && user.Kind == ObjectKind.User
+                         select new AccountFacts(source.Kind, user.Login, user.Enabled, user.Missing, user.LastSignInAt,
+                             source.SignInsReadAt != null, user.AccountCreatedAt, user.AccountExpiresAt, null, false, null)).SingleOrDefaultAsync(ct);
         if (index.Find(id) is { } share)
             Share = share;
         else if (Person is not null && Person.Kind == ObjectKind.User)
@@ -66,7 +74,7 @@ public sealed class OwnerModel(AcreDb db, OrganizationService organization) : Ad
         var rows = Share.Groups.Skip((P - 1) * Size).Take(Size + 1).ToArray();
         HasNext = rows.Length > Size;
         Rows = HasNext ? rows[..Size] : rows;
-        if (Share.Direct + Share.Folders.Count > 0)
+        if (Share.Direct + Share.DirectAccounts + Share.Folders.Count > 0)
             Choices = (await Organization.PickAsync(db, null, ct)).Where(p => p.Id != id).ToArray();
         return Page();
     }

@@ -22,11 +22,32 @@ public sealed class AlertService(AcreDb db, TimeProvider time)
     internal const int DigestDaily = 12;
     internal static readonly TimeSpan DigestBackoff = TimeSpan.FromHours(1);
 
+    // Conditions looked up in advance, null for one that never existed. Only set while a batch runs.
+    private Dictionary<string, Alert?>? known;
+
+    /// <summary>
+    /// Looks these conditions up at once, so <see cref="SetAsync"/> needs no query for each. Call with the write lock held
+    /// and dispose the result before the transaction ends.
+    /// </summary>
+    public async Task<IDisposable> PreloadAsync(IReadOnlyCollection<string> keys, CancellationToken ct)
+    {
+        var wanted = keys.ToArray();
+        var found = await db.Alerts.Where(a => wanted.Contains(a.Key)).ToDictionaryAsync(a => a.Key, StringComparer.Ordinal, ct);
+        known = wanted.Distinct(StringComparer.Ordinal).ToDictionary(k => k, k => found.GetValueOrDefault(k), StringComparer.Ordinal);
+        return new Preloaded(this);
+    }
+
+    private sealed class Preloaded(AlertService alerts) : IDisposable
+    {
+        public void Dispose() => alerts.known = null;
+    }
+
     /// <summary>Opens, updates or (with a null message) clears the condition. Call with the write lock held.</summary>
     public async Task SetAsync(string key, Msg? message, string? link, CancellationToken ct)
     {
-        var alert = db.Alerts.Local.FirstOrDefault(x => x.Key == key)
-            ?? await db.Alerts.SingleOrDefaultAsync(x => x.Key == key, ct);
+        Alert? alert = null;
+        if (known?.TryGetValue(key, out alert) != true)
+            alert = db.Alerts.Local.FirstOrDefault(x => x.Key == key) ?? await db.Alerts.SingleOrDefaultAsync(x => x.Key == key, ct);
         var now = time.GetUtcNow();
         if (message is null)
         {
@@ -43,6 +64,8 @@ public sealed class AlertService(AcreDb db, TimeProvider time)
         {
             alert = new Alert { Key = key, OpenedAt = now, Revision = 1 };
             db.Alerts.Add(alert);
+            if (known is not null)
+                known[key] = alert;
         }
         else
         {

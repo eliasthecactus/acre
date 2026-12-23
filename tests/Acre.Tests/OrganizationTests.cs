@@ -365,6 +365,51 @@ public sealed class OrganizationTests : IAsyncLifetime
     }
 
     [DatabaseFact]
+    public async Task A_sync_keeps_account_details_and_does_not_lose_sign_in_dates_to_a_failed_read()
+    {
+        var source = await SeedSourceAsync();
+        var signIn = Start.AddDays(-20).AddTicks(1234567);
+        async Task<DirectoryObject> SyncUserAsync(DateTimeOffset? at, bool read, Msg? error = null)
+        {
+            var inventory = Inventory(("g1", ["u1"]));
+            inventory.Observe(new ObservedObject("u1", ObjectKind.User, "U1", Enabled: true, HasMetadata: true, Sid: "s-1-5-21-1-2-3-1200",
+                LastSignInAt: at, CreatedAt: Start.AddYears(-3), ExpiresAt: Start.AddDays(30)));
+            (inventory.SignInsRead, inventory.SignInError) = (read, error);
+            directory.Next = inventory;
+            clock.Advance(TimeSpan.FromHours(1));
+            await SyncAsync(source);
+            return await CountAsync(db => db.Objects.AsNoTracking().SingleAsync(o => o.ExternalId == "u1"));
+        }
+        Task<DateTimeOffset?> ReadAtAsync() => CountAsync(db => db.Sources.Select(s => s.SignInsReadAt).SingleAsync());
+        Task<bool> AlertAsync() => CountAsync(db => db.Alerts.AnyAsync(a => a.Key == $"directory:{source}:signins" && a.ClearedAt == null));
+
+        var user = await SyncUserAsync(signIn, true);
+        Assert.Equal(("S-1-5-21-1-2-3-1200", Start.AddDays(-20), Start.AddYears(-3), Start.AddDays(30)),
+            (user.Sid, user.LastSignInAt, user.AccountCreatedAt, user.AccountExpiresAt));
+        var readAt = await ReadAtAsync();
+        Assert.Equal(clock.GetUtcNow(), readAt);
+
+        // The permission is gone: the sync still counts, the known date stays, and someone hears about it.
+        user = await SyncUserAsync(null, false, new Msg("graph.signins-forbidden"));
+        Assert.Equal(Start.AddDays(-20), user.LastSignInAt);
+        Assert.Equal(readAt, await ReadAtAsync());
+        Assert.True(await AlertAsync());
+        Assert.Equal(clock.GetUtcNow(), await CountAsync(db => db.Sources.Select(s => s.LastSuccessAt).SingleAsync()));
+        // A passing failure neither raises nor clears it; the next good read does.
+        await SyncUserAsync(null, false, new Msg("graph.signins-failed", new Msg("graph.timeout")));
+        Assert.True(await AlertAsync());
+        user = await SyncUserAsync(null, true);
+        Assert.Null(user.LastSignInAt);
+        Assert.False(await AlertAsync());
+
+        // Not read at all any more: old dates must not look current.
+        await SyncUserAsync(signIn, true);
+        user = await SyncUserAsync(null, false);
+        Assert.Null(user.LastSignInAt);
+        Assert.Null(await ReadAtAsync());
+    }
+
+    [DatabaseFact]
     public async Task A_sync_keeps_first_and_last_name_of_users_for_the_mail_greeting()
     {
         var source = await SeedSourceAsync();
@@ -666,6 +711,17 @@ public sealed class OrganizationTests : IAsyncLifetime
         Assert.Equal("Delta,Gamma,Perm", await ListAsync(m => m.Review = "never"));
         Assert.Equal("Alpha,Delta,Gamma,Perm", await ListAsync(m => m.Review = "older"));
         Assert.Equal("Delta,Gamma,Perm", await ListAsync(m => { m.Review = "older"; m.Days = 500; }));
+        // Ignored items, also below the ignored folder, are listed and marked, but are no gaps to fill.
+        Assert.True(await organization.MoveGroupAsync(ids["Delta"], apps, Actor, default));
+        Assert.True(await organization.SetFolderIgnoredAsync(it, "Built in", Actor, default));
+        Assert.Equal("Alpha,Beta,Delta,Gamma,Perm", await ListAsync(_ => { }));
+        Assert.Equal("Beta,Delta,Gamma", await ListAsync(m => m.Review = "ignored"));
+        Assert.Equal("Perm", await ListAsync(m => m.Review = "never"));
+        Assert.Equal("Alpha,Perm", await ListAsync(m => m.Review = "older"));
+        Assert.Equal("Perm", await ListAsync(m => m.Assignment = "none"));
+        Assert.True(await organization.SetFolderIgnoredAsync(it, null, Actor, default));
+        Assert.Equal("", await ListAsync(m => m.Review = "ignored"));
+        Assert.True(await organization.MoveGroupAsync(ids["Delta"], null, Actor, default));
         // Sorting; never reviewed counts as the oldest review.
         Assert.StartsWith("Delta,", await ListAsync(m => m.Sort = "-members"));
         Assert.Equal("Perm,Gamma,Delta,Beta,Alpha", await ListAsync(m => m.Sort = "-name"));
@@ -693,6 +749,45 @@ public sealed class OrganizationTests : IAsyncLifetime
             id = source.Id;
         });
         return id;
+    }
+
+    [DatabaseFact]
+    public async Task A_folder_is_ignored_for_a_reason_and_its_items_raise_no_owner_alert()
+    {
+        var (alice, _) = await SeedPeopleAsync();
+        long item = 0;
+        await WithDbAsync(async db =>
+        {
+            db.Settings.Add(new Settings { FallbackEmail = "f@example.test", BaseUrl = "https://acre.test" });
+            var group = new DirectoryObject { SourceId = (await db.Sources.FirstAsync()).Id, ExternalId = "g", Kind = ObjectKind.Group, Name = "Built-in" };
+            db.Objects.Add(group);
+            // As created before folders needed an owner.
+            db.Folders.Add(new Folder { Name = "Old" });
+            await db.SaveChangesAsync();
+            item = group.Id;
+        });
+        await using var scope = services.CreateAsyncScope();
+        var organization = scope.ServiceProvider.GetRequiredService<OrganizationService>();
+        var db = scope.ServiceProvider.GetRequiredService<AcreDb>();
+        var folder = await db.Folders.Select(f => f.Id).SingleAsync();
+        var below = await organization.CreateFolderAsync("Below", folder, alice, Actor, default);
+        Task<bool> UnownedAsync() => CountAsync(d => d.Alerts.AnyAsync(a => a.Key == "owner:unowned" && a.ClearedAt == null));
+
+        Assert.True(await organization.MoveGroupAsync(item, folder, Actor, default));
+        Assert.True(await UnownedAsync());
+        Assert.True(await organization.SetFolderIgnoredAsync(folder, "  Built in  ", Actor, default));
+        Assert.False(await organization.SetFolderIgnoredAsync(folder, "Built in", Actor, default));
+        Assert.False(await UnownedAsync());
+        Assert.Equal("Built in", await CountAsync(d => d.Audit.Where(a => a.Action == "folder.ignore").Select(a => a.Outcome).SingleAsync()));
+        var folders = await db.Folders.AsNoTracking().ToDictionaryAsync(f => f.Id);
+        Assert.Equal(folder, FolderInheritance.Ignoring(folders, below)?.Id);
+        Assert.Null(FolderInheritance.Ignoring(folders, null));
+        var error = await Assert.ThrowsAsync<UserError>(() => organization.SetFolderIgnoredAsync(folder, new string('x', Folder.IgnoreReasonLength + 1), Actor, default));
+        Assert.Equal("err.ignore-reason-length", error.Text.Key);
+
+        Assert.True(await organization.SetFolderIgnoredAsync(folder, null, Actor, default));
+        Assert.True(await UnownedAsync());
+        Assert.Equal(1, await CountAsync(d => d.Audit.CountAsync(a => a.Action == "folder.unignore")));
     }
 
     [DatabaseFact]
@@ -742,6 +837,14 @@ public sealed class OrganizationTests : IAsyncLifetime
             Assert.Equal("1 2026-12-20", await After(ids["Paused"], null, past));
             Assert.Equal("0 2026-12-20", await After(ids["Done"], null, past));
             Assert.False((await forecasts.AfterAsync(new Acre.Reviews.ScheduleChange(ids["Removed"], null, past), default)).Scheduled);
+            // An ignored folder starts nothing and has no next review; an item that just left one starts nothing at once.
+            await db.Folders.ExecuteUpdateAsync(u => u.SetProperty(f => f.IgnoreReason, "Built in"));
+            Assert.Equal("1 2026-12-20", await After(null, null, past));
+            Assert.Equal("0 none", await After(null, folder, past));
+            Assert.True((await forecasts.AfterAsync(new Acre.Reviews.ScheduleChange(ids["Placed"], null, past), default)).Ignored);
+            await db.Folders.ExecuteUpdateAsync(u => u.SetProperty(f => f.IgnoreReason, (string?)null));
+            await db.GroupSettings.Where(g => g.GroupId == ids["Placed"]).ExecuteUpdateAsync(u => u.SetProperty(g => g.IgnoredAt, Start));
+            Assert.Equal("0 2026-12-20", await After(null, folder, past));
             // Nothing was changed by asking.
             Assert.Null((await db.Folders.AsNoTracking().SingleAsync()).ScheduleJson);
         });

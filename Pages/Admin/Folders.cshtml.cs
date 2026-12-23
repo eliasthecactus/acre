@@ -125,7 +125,7 @@ public sealed class FoldersModel(AcreDb db, OrganizationService organization, Ac
         }
     }
 
-    /// <summary>Removes explicit group owners in this folder's subtree so the groups inherit from their folder again.</summary>
+    /// <summary>Removes explicit owners in this folder's subtree so the items inherit from their folder again.</summary>
     public async Task<IActionResult> OnPostInheritAsync(long id, long[] ids, bool redundant, CancellationToken ct)
     {
         try
@@ -176,6 +176,25 @@ public sealed class FoldersModel(AcreDb db, OrganizationService organization, Ac
         catch (UserError userError)
         {
             Error(userError);
+            return await ShowAsync(id, ct);
+        }
+    }
+
+    /// <summary>Ignores the folder for a reason, or reviews its items again.</summary>
+    public async Task<IActionResult> OnPostIgnoreAsync(long id, bool ignore, string? ignoreReason, CancellationToken ct)
+    {
+        try
+        {
+            var reason = AdminInput.Optional(ignoreReason);
+            if (ignore && reason is null)
+                throw new UserError("err.ignore-reason");
+            Tell(!await organization.SetFolderIgnoredAsync(id, ignore ? reason : null, Actor, ct) ? "notice.no-changes"
+                : ignore ? "notice.folder-ignored" : "notice.folder-unignored");
+            return RedirectToPage(new { id });
+        }
+        catch (UserError error)
+        {
+            Error(error);
             return await ShowAsync(id, ct);
         }
     }
@@ -264,9 +283,11 @@ public sealed class FoldersModel(AcreDb db, OrganizationService organization, Ac
 
         var groups = await AdminQueries.Groups(db).Where(g => !g.Group.Missing && !g.Group.Foreign)
             .Select(g => new { g.Group.Id, FolderId = g.Setting == null ? null : g.Setting.FolderId }).ToArrayAsync(ct);
-        var counts = groups.GroupBy(g => g.FolderId ?? 0).ToDictionary(g => g.Key, g => g.Count());
+        var accounts = await AdminQueries.Accounts(db).Where(a => !a.Group.Missing && !a.Group.Foreign)
+            .Select(a => new { a.Group.Id, FolderId = a.Setting == null ? null : a.Setting.FolderId }).ToArrayAsync(ct);
+        var counts = groups.Concat(accounts).GroupBy(g => g.FolderId ?? 0).ToDictionary(g => g.Key, g => g.Count());
         Tree = new FolderTree(Organization.Folders.ToLookup(f => f.ParentId ?? 0), counts, 0, id, Organization);
-        Insights = await InsightsAsync(groups.Select(g => (g.Id, g.FolderId)).ToArray(), ct);
+        Insights = await InsightsAsync(groups.Select(g => (g.Id, g.FolderId)).ToArray(), accounts.Select(a => (a.Id, a.FolderId)).ToArray(), ct);
         var changes = Acre.Administration.ChangeHistory.Query(db);
         if (Selected is { } current)
             changes = Acre.Administration.ChangeHistory.InFolders(changes,
@@ -275,7 +296,7 @@ public sealed class FoldersModel(AcreDb db, OrganizationService organization, Ac
         return Page();
     }
 
-    private async Task<FolderInsights> InsightsAsync((long Id, long? FolderId)[] groups, CancellationToken ct)
+    private async Task<FolderInsights> InsightsAsync((long Id, long? FolderId)[] groups, (long Id, long? FolderId)[] accounts, CancellationToken ct)
     {
         var subtree = Selected is { } folder
             ? Organization.Folders.Where(f => Organization.IsDescendantOrSelf(f.Id, folder.Id)).Select(f => f.Id).ToHashSet()
@@ -285,7 +306,13 @@ public sealed class FoldersModel(AcreDb db, OrganizationService organization, Ac
         var direct = inSubtree.Count(g => g.FolderId == Selected?.Id);
         var members = await db.Edges.AsNoTracking().Where(e => ids.Contains(e.GroupId)).Select(e => e.MemberId).Distinct().CountAsync(ct);
 
-        var reviews = db.Reviews.AsNoTracking().Where(r => ids.Contains(r.GroupId));
+        var accountIds = accounts.Where(a => Selected is null || (a.FolderId is { } f && subtree.Contains(f))).Select(a => a.Id).ToArray();
+        var ignored = Organization.Ignored();
+        var unownedAccounts = AdminQueries.Unowned(AdminQueries.ReviewedAccounts(db, ignored), Organization.WithInheritedOwner(), ignored);
+        if (Selected is not null)
+            unownedAccounts = unownedAccounts.Where(a => a.Setting != null && a.Setting.FolderId != null && subtree.Contains(a.Setting.FolderId.Value));
+        long[] reviewed = [.. ids, .. accountIds];
+        var reviews = db.Reviews.AsNoTracking().Where(r => reviewed.Contains(r.GroupId));
         var open = await reviews.CountAsync(r => r.State == ReviewState.Open || r.State == ReviewState.Blocked, ct);
         var overdue = await reviews.CountAsync(r => (r.State == ReviewState.Open || r.State == ReviewState.Blocked) && r.Overdue, ct);
         var issues = await reviews.CountAsync(r => r.State == ReviewState.IssueReported && r.ResolutionNote == null, ct);
@@ -295,8 +322,8 @@ public sealed class FoldersModel(AcreDb db, OrganizationService organization, Ac
         var settings = await db.GroupSettings.AsNoTracking().Where(s => ids.Contains(s.GroupId))
             .Select(s => new { s.GroupId, s.OwnerId, s.FolderId }).ToDictionaryAsync(s => s.GroupId, ct);
         var unowned = ids.Count(g => settings.GetValueOrDefault(g) is not { } s
-            || Organization.Owner(s.OwnerId, s.FolderId).UserId is null);
-        var foldersWithoutOwner = Organization.Folders.Where(f => subtree.Contains(f.Id) && f.OwnerId is null).ToArray();
+            || (Organization.Owner(s.OwnerId, s.FolderId).UserId is null && Organization.Ignoring(s.FolderId) is null));
+        var foldersWithoutOwner = Organization.Folders.Where(f => subtree.Contains(f.Id) && f.OwnerId is null && Organization.Ignoring(f.Id) is null).ToArray();
         var incomplete = await db.Objects.AsNoTracking().CountAsync(o => ids.Contains(o.Id) && !o.CoverageComplete, ct);
 
         FolderInsights insights = new()
@@ -305,12 +332,16 @@ public sealed class FoldersModel(AcreDb db, OrganizationService organization, Ac
             AllFolders = subtree.Count - (Selected is null ? 0 : 1),
             DirectGroups = direct,
             SubtreeGroups = ids.Length,
+            Accounts = accountIds.Length,
             Members = members,
             OpenReviews = open,
             OverdueReviews = overdue,
             Issues = issues,
             LastClosed = lastClosed,
             Unowned = unowned,
+            UnplacedGroups = groups.Count(g => g.FolderId is null),
+            UnplacedAccounts = accounts.Count(a => a.FolderId is null),
+            UnownedAccounts = await unownedAccounts.CountAsync(ct),
             Incomplete = incomplete,
             FoldersWithoutOwner = foldersWithoutOwner
         };
@@ -332,21 +363,21 @@ public sealed class FoldersModel(AcreDb db, OrganizationService organization, Ac
     }
 
     /// <summary>
-    /// Explicit group owners in the folder's subtree, compared with the owner the group would inherit from its folder.
+    /// Explicit owners of groups and accounts in the folder's subtree, compared with the owner the item would inherit from its folder.
     /// The same person in both places is redundant, not an exception.
     /// </summary>
     private async Task<OwnerException[]> Assignments(Organization tree, long folderId, CancellationToken ct)
     {
         var subtree = tree.Folders.Where(f => tree.IsDescendantOrSelf(f.Id, folderId)).Select(f => f.Id).ToArray();
-        var rows = await AdminQueries.Groups(db)
+        var rows = await AdminQueries.Groups(db).Concat(AdminQueries.Accounts(db))
             .Where(g => !g.Group.Missing && !g.Group.Foreign && g.Setting != null && g.Setting.OwnerId != null
                 && g.Setting.FolderId != null && subtree.Contains(g.Setting.FolderId.Value))
-            .Select(g => new { g.Group.Id, g.Group.Name, Source = g.Source.Name, g.Source.Kind, g.Setting!.OwnerId, g.Setting.FolderId })
+            .Select(g => new { g.Group.Id, g.Group.Name, Source = g.Source.Name, g.Source.Kind, Account = g.Group.Kind == ObjectKind.User, g.Setting!.OwnerId, g.Setting.FolderId })
             .ToArrayAsync(ct);
         return rows.Select(r =>
             {
                 var inherited = tree.Owner(null, r.FolderId);
-                return new OwnerException(new GroupLine(r.Id, r.Name, r.Source, r.Kind), r.FolderId!.Value,
+                return new OwnerException(new GroupLine(r.Id, r.Name, r.Source, r.Kind, r.Account), r.FolderId!.Value,
                     tree.Owner(r.OwnerId, null), inherited, inherited.UserId == r.OwnerId);
             })
             .OrderBy(r => r.Group.Name, StringComparer.OrdinalIgnoreCase).ThenBy(r => r.GroupId).ToArray();
@@ -365,7 +396,7 @@ public sealed class FoldersModel(AcreDb db, OrganizationService organization, Ac
     }
 }
 
-public sealed record GroupLine(long Id, string Name, string Source, DirectoryKind Kind);
+public sealed record GroupLine(long Id, string Name, string Source, DirectoryKind Kind, bool Account = false);
 
 public sealed record OwnerException(GroupLine Group, long FolderId, Ownership Explicit, Ownership Inherited, bool Redundant)
 {
@@ -378,12 +409,17 @@ public sealed class FolderInsights
     public int AllFolders { get; init; }
     public int DirectGroups { get; init; }
     public int SubtreeGroups { get; init; }
+    /// <summary>Accounts in the folder and below it.</summary>
+    public int Accounts { get; init; }
     public int Members { get; init; }
     public int OpenReviews { get; init; }
     public int OverdueReviews { get; init; }
     public int Issues { get; init; }
     public DateTimeOffset? LastClosed { get; init; }
     public int Unowned { get; init; }
+    public int UnownedAccounts { get; init; }
+    public int UnplacedGroups { get; init; }
+    public int UnplacedAccounts { get; init; }
     public int Incomplete { get; init; }
     public Folder[] FoldersWithoutOwner { get; init; } = [];
     public OwnerException[] Exceptions { get; set; } = [];

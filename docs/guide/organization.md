@@ -2,7 +2,8 @@
 
 ## Review items
 
-**Review items** lists everything Acre imported from your sources for review: AD and Entra groups, Abacus roles and
+**Review items** has two tabs: **Groups, roles and permissions**, described here, and [**Accounts**](#accounts).
+The first tab lists everything Acre imported from your sources for review: AD and Entra groups, Abacus roles and
 user classes, Secret Server folder and secret permissions, d.velop repository permissions and so on. A badge shows the
 kind of each item (*Group*, *Role*, *Folder permission* …); all kinds are reviewed the same way.
 
@@ -19,8 +20,8 @@ The filters combine; every one you set narrows the list further:
 | Source type and source | All sources of one type (for example every Active Directory), or one source. |
 | Folder | Items placed directly in the folder; with **Include subfolders** also those in folders below it. *Root (unplaced)* shows items without a folder. |
 | Owner | Items this person is responsible for: assigned directly, or inherited from a folder whose closest owner is this person. |
-| Assignment | *Assigned directly*, *Inherited from a folder* or *Without an owner*. |
-| Review | *Review open*, *Review overdue*, *Never reviewed*, or *Not reviewed for* a number of days (365 by default). Items never reviewed count as not reviewed. |
+| Assignment | *Assigned directly*, *Inherited from a folder* or *Without an owner* (without [ignored](#ignored-folders) items, which need none). |
+| Review | *Review open*, *Review overdue*, *Never reviewed*, or *Not reviewed for* a number of days (365 by default). Items never reviewed count as not reviewed; both leave out ignored items. *Ignored* shows only items in [ignored folders](#ignored-folders). |
 | Include removed | Also items that were removed from their source. |
 
 The list shows the number of direct members and when an owner last decided a review of the item, with a badge for an
@@ -61,6 +62,51 @@ Up to 500 review items can be changed at once: choose how many rows a page shows
 *Per page* in the list's footer. Filters, page and page size stay as they were. Every change is recorded in
 **Activity** per review item, and open reviews are rerouted.
 
+## Accounts
+
+The tab **Accounts** under **Review items** lists the user accounts of all sources. For an account, the review asks one question: **is it still needed?**
+That is useful for service accounts, administrator accounts and accounts of external people, for example.
+
+Accounts work **like groups**. An account can have its own owner, folder and schedule, and scheduled reviews can be paused.
+Without its own owner or schedule it inherits them from its folder. **Without any owner, the review goes to the fallback
+mailbox.** Assign owners and folders on the page of an account, for several accounts below the list, or with a
+[dynamic rule](#dynamic-rules) for accounts.
+
+The first review of an account starts on the **next date** of its schedule. The first synchronization of a directory, or an
+upgrade from a version without account reviews, therefore starts no reviews at once.
+
+> [!TIP]
+> You do not want to review all accounts? Before that date, create an [ignored folder](#ignored-folders) and a dynamic rule
+> for accounts with the pattern `*` that places them there. Rules above it can pick the accounts to review, for example `svc-*`.
+
+These accounts are not reviewed:
+
+- accounts in an [ignored folder](#ignored-folders);
+- disabled and removed accounts, and accounts of a source that is turned off. A running review is cancelled;
+- the Entra copy of an AD account. The review of the AD account covers it; if that one is ignored, so is the copy.
+  Acre links the two by the AD security identifier (SID).
+
+**Nobody reviews their own account.** If the owner is the person the account belongs to, the next owner
+further up reviews it. If there is none, the review goes to the fallback mailbox. Acre recognizes a person's accounts by the
+SID and, for applications, by [account matching](directories.md#account-matching-for-applications).
+
+The filters show, for example, accounts without an owner, disabled accounts or those with an overdue review. Two help to
+clean up:
+
+- **No sign-in for (days)** finds unused accounts. An account without a recorded sign-in counts from its creation. Sources that give
+  no sign-in dates are left out, and dates from AD can be [up to 14 days behind](active-directory.md#what-acre-reads).
+- *No longer needed, still active* under **Review** shows accounts that were reported but not disabled yet.
+
+**Export CSV** downloads all accounts that match the filters, up to 100'000, with their details, folder, reviewer and last review
+result. The format is the same as for the [activity export](activity.md#export). Each export is recorded in **Activity**.
+
+Sorting by
+*Last sign-in* puts accounts without a recorded sign-in first. The page of an account shows its
+[account details](directories.md#account-details), its direct groups, its folder, who reviews it and its next review. You
+can add a **note for the reviewer** and start a review there.
+
+Membership changes do not start reviews of accounts, so accounts have no setting for them.
+
 ## Folders
 
 **Folders** is a tree that exists only in Acre. Use it to organize review items across sources, for example by
@@ -83,6 +129,32 @@ assigned yet*, and their reviews go to the fallback mailbox until they move into
   deletion is recorded in **Activity**. If [dynamic rules](#dynamic-rules) use the folder, Acre also asks what happens to
   the review items they placed.
 
+### Ignored folders
+
+Some items never need a review, for example built-in groups or distribution lists. Put them in a folder, by hand or with
+[dynamic rules](#dynamic-rules), and choose **Ignore this folder** on the folder's page. A reason is required. You can
+ignore as many folders as you like; subfolders of an ignored folder are ignored too and cannot opt out.
+
+While a folder is ignored, its review items
+
+- get no scheduled reviews, no manual reviews and no reviews or mails because of membership changes. The changes are
+  still recorded in the change history;
+- need no owner: they raise no alerts and do not count as unowned;
+- have their open reviews cancelled. Acre shows how many before you confirm; the owners are not notified.
+
+Ignoring never hides access: an ignored group that is a member of another review item still appears in that item's review,
+with its members.
+
+Ignored folders are marked in the tree and wherever you choose a folder, and ignored items carry a badge in the list. The
+dashboard shows how many there are. Ignoring a folder and reviewing it again are recorded in **Activity**, with the reason.
+
+To review the items again, choose **Review again** on the folder or move them elsewhere. Their next review starts on the
+next date of their schedule: dates that passed while they were ignored are not made up for.
+
+> [!TIP]
+> The first dynamic rule that matches wins, so put rules for ignored folders at the top of the list. Items placed by
+> hand are not moved by rules.
+
 ### Dynamic rules
 
 The **Dynamic** tab under **Folders** holds rules that place review items in folders by their name, for example
@@ -93,10 +165,11 @@ everything named `APP-SAP-*` in the folder *SAP*. Administrators and maintainers
 | Field | Meaning |
 |---|---|
 | Place in folder | Where matching review items go. |
+| This rule places | *Groups, roles and permissions* or [*Accounts*](#accounts). For accounts, the patterns apply to the display name and the sign-in name: one match is enough, and one matching exception leaves the account out. |
 | How patterns are written | *Simple, with \* and ?* or [*Regular expression*](#regular-expressions). |
 | Name patterns | One per line; one match is enough, and upper and lower case do not matter. Simple patterns must fit the whole name: `*` stands for any characters, `?` for exactly one. |
 | Except | Patterns of review items the rule leaves out, written the same way. |
-| Source and type | Optional: only review items of one source or one type. |
+| Source and type | Optional: only review items of one source or one type. The type has no effect on rules for accounts. |
 
 #### Regular expressions
 
@@ -161,6 +234,7 @@ Clicking a folder or the root opens its overview:
 - the effective owner and where it comes from (the folder itself, an ancestor, or the fallback mailbox),
 - subfolders, review items (directly in the folder and in the whole subtree) and distinct members,
 - running and overdue reviews, open issues and the last completed review,
+- whether the folder is [ignored](#ignored-folders), and why,
 - what needs attention: an owner who cannot receive reviews, folders without an owner, unowned review items and review
   items that were read incompletely.
 

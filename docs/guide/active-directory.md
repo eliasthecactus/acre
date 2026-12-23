@@ -9,10 +9,15 @@ Replace `corp.example.com`, `DC=corp,DC=example,DC=com` and `dc01` with your own
 
 | Object | Attributes |
 | --- | --- |
-| Users, computers, other principals | `objectGUID`, `objectClass`, `objectSid`, `displayName`, `name`, `givenName`, `sn`, `mail`, `userAccountControl`, `primaryGroupID`, `preferredLanguage` |
+| Users, computers, other principals | `objectGUID`, `objectClass`, `objectSid`, `displayName`, `name`, `givenName`, `sn`, `mail`, `userAccountControl`, `primaryGroupID`, `preferredLanguage`, `sAMAccountName`, `lastLogonTimestamp`, `whenCreated`, `accountExpires` |
 | Groups | `objectGUID`, `objectSid`, `displayName`, `name`, `uSNChanged`, `member` (ranged), `nTSecurityDescriptor` (DACL only) |
 
 The DACL is read only to decide whether an empty `member` list really means "no members" or "not allowed to read".
+
+The last sign-in comes from `lastLogonTimestamp`, the only sign-in date that AD replicates between domain controllers. AD
+updates it only when it is 9 to 14 days old, so it can be up to 14 days behind: good enough to find unused accounts, not to
+see who signed in yesterday. If the domain does not let the account read this attribute, Acre shows *Not read* instead of
+guessing.
 
 ## Step 1: Create a service account
 

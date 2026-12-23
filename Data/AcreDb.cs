@@ -124,6 +124,7 @@ public sealed class AcreDb(DbContextOptions<AcreDb> options) : IdentityDbContext
 
         var folders = model.Entity<Folder>();
         folders.Property(x => x.ScheduleJson).HasColumnType("jsonb");
+        folders.Property(x => x.IgnoreReason).HasMaxLength(Folder.IgnoreReasonLength);
         folders.HasOne<Folder>().WithMany().HasForeignKey(x => x.ParentId).OnDelete(DeleteBehavior.Restrict);
         folders.HasOne<DirectoryObject>().WithMany().HasForeignKey(x => x.OwnerId).OnDelete(DeleteBehavior.Restrict);
         var rules = model.Entity<FolderRule>();

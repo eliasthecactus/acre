@@ -5,14 +5,14 @@
     var filters = Acre.Pages.Admin.ReviewsModel.Filters;
     var pager = new Pager(Model.P, Model.HasNext, Url.Page("Reviews")!, new Dictionary<string, string?>
     {
-        ["groupId"] = Model.GroupId?.ToString(), ["packetId"] = Model.PacketId?.ToString(), ["status"] = Model.Status
+        ["groupId"] = Model.GroupId?.ToString(), ["packetId"] = Model.PacketId?.ToString(), ["status"] = Model.Status, ["kind"] = Model.Kind
     }, Model.Size);
     var bulk = Acre.Pages.Admin.ReviewsModel.Cancellable.Contains(Model.Status) && Model.Rows.Any(r => r.State is ReviewState.Open or ReviewState.Blocked);
 }
 @section Subtitle {
     @if (Model.Group is { } group)
     {
-        @Ui.T("reviews.group") <a asp-page="Group" asp-route-id="@group.Id">@group.Name</a>
+        @Ui.T(group.Account ? "reviews.account" : "reviews.group") <a asp-page="@(group.Account ? "DirectoryAccount" : "Group")" asp-route-id="@group.Id">@group.Name</a>
         <span> · </span><a asp-page="Reviews" asp-route-status="@Model.Status">@Ui.T("reviews.all-groups")</a>
     }
     else if (Model.Packet is { } packet)
@@ -45,11 +45,23 @@
             {
                 <li class="nav-item">
                     <a class="nav-link @(Model.Status == filter ? "active" : null)" aria-current="@(Model.Status == filter ? "page" : null)"
-                       asp-page="Reviews" asp-route-status="@filter" asp-route-groupId="@Model.GroupId" asp-route-packetId="@Model.PacketId" asp-route-size="@Model.SizeRoute">@Ui.T($"reviews.filter.{filter}")</a>
+                       asp-page="Reviews" asp-route-status="@filter" asp-route-groupId="@Model.GroupId" asp-route-packetId="@Model.PacketId" asp-route-kind="@Model.Kind" asp-route-size="@Model.SizeRoute">@Ui.T($"reviews.filter.{filter}")</a>
                 </li>
             }
         </ul>
     </div>
+    @if (Model.GroupId is null)
+    {
+        <div class="card-body border-bottom py-2">
+            <nav class="btn-group" aria-label="@Ui.T("reviews.kind")">
+                @foreach (var kind in new[] { null, "groups", "accounts" })
+                {
+                    <a class="btn btn-sm @(Model.Kind == kind ? "active" : null)" aria-current="@(Model.Kind == kind ? "true" : null)" asp-page="Reviews"
+                       asp-route-status="@Model.Status" asp-route-packetId="@Model.PacketId" asp-route-kind="@kind" asp-route-size="@Model.SizeRoute">@Ui.T($"reviews.kind.{kind ?? "all"}")</a>
+                }
+            </nav>
+        </div>
+    }
     @if (Model.Rows.Length == 0)
     {
         <div class="card-body">
@@ -61,7 +73,7 @@
         @if (bulk)
         {
             <form method="post" asp-page-handler="Bulk" id="bulk" asp-route-status="@Model.Status" asp-route-groupId="@Model.GroupId"
-                  asp-route-packetId="@Model.PacketId" asp-route-size="@Model.SizeRoute"></form>
+                  asp-route-packetId="@Model.PacketId" asp-route-kind="@Model.Kind" asp-route-size="@Model.SizeRoute"></form>
         }
         <div class="table-responsive">
             <table class="table table-vcenter card-table table-hover">
@@ -91,6 +103,10 @@
                         }
                         <td>
                             <a class="fw-medium" asp-page="Review" asp-route-id="@row.Id">@row.GroupName</a>
+                            @if (row.Account)
+                            {
+                                <span class="badge bg-purple-lt ms-1">@Ui.T("account.details")</span>
+                            }
                             <div class="text-secondary small">@Ui.T("review.number", row.Id) · @row.SourceName</div>
                             @if (Model.Status == "fallback" && row.RouteReason is not null)
                             {
@@ -98,7 +114,7 @@
                             }
                         </td>
                         <td>
-                            <span class="@Tone.Badge(Tone.Of(row.State))">@Ui.Enum(row.State)</span>
+                            <span class="@Tone.Badge(Tone.Of(row.State))">@Ui.State(row.State, row.Account)</span>
                             @if (row.Overdue && row.State is ReviewState.Open or ReviewState.Blocked)
                             {
                                 <span class="badge bg-red-lt ms-1">@Ui.T("review.overdue")</span>
@@ -120,10 +136,10 @@
                     <input type="text" name="comment" form="bulk" class="form-control w-auto flex-fill" maxlength="8000"
                            placeholder="@Ui.T("reviews.bulk-comment")" aria-label="@Ui.T("reviews.bulk-comment")" />
                     <button type="submit" form="bulk" name="choice" value="approve" class="btn btn-primary" data-confirm="@Ui.T("reviews.approve-confirm")">
-                        <icon name="circle-check" class="me-1" /> @Ui.T("review.approve")
+                        <icon name="circle-check" class="me-1" /> @Ui.T(Model.Kind == "accounts" ? "account.needed" : "review.approve")
                     </button>
                     <button type="submit" form="bulk" name="choice" value="issue" class="btn" data-confirm="@Ui.T("reviews.issue-confirm")">
-                        <icon name="flag" class="me-1 text-red" /> @Ui.T("review.issue")
+                        <icon name="flag" class="me-1 text-red" /> @Ui.T(Model.Kind == "accounts" ? "account.unneeded" : "review.issue")
                     </button>
                     <button type="submit" form="bulk" name="choice" value="cancel" class="btn btn-outline-danger" data-confirm="@Ui.T("reviews.cancel-confirm")">
                         <icon name="circle-x" class="me-1" /> @Ui.T("reviews.cancel")
@@ -135,7 +151,7 @@
         @if (Model.ActiveTotal > 0)
         {
             <form method="post" asp-page-handler="CancelAll" asp-route-status="@Model.Status" asp-route-groupId="@Model.GroupId"
-                  asp-route-packetId="@Model.PacketId" asp-route-size="@Model.SizeRoute" data-confirm="@Ui.T("reviews.cancel-all-confirm", Model.ActiveTotal)"
+                  asp-route-packetId="@Model.PacketId" asp-route-kind="@Model.Kind" asp-route-size="@Model.SizeRoute" data-confirm="@Ui.T("reviews.cancel-all-confirm", Model.ActiveTotal)"
                   class="card-footer d-flex flex-wrap align-items-center gap-2">
                 <div class="text-secondary small flex-fill">@Ui.T("reviews.cancel-all-hint")</div>
                 <button type="submit" class="btn btn-sm btn-ghost-danger"><icon name="circle-x" class="me-1" /> @Ui.T("reviews.cancel-all", Model.ActiveTotal)</button>

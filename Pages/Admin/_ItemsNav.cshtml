@@ -1,0 +1,9 @@
+@model bool
+<ul class="nav nav-tabs mb-3" aria-label="@Ui.T("groups.title")">
+    <li class="nav-item">
+        <a class="nav-link @(Model ? null : "active")" asp-page="Groups" aria-current="@(Model ? null : "page")"><icon name="users-group" class="me-2" /> @Ui.T("reviews.kind.groups")</a>
+    </li>
+    <li class="nav-item">
+        <a class="nav-link @(Model ? "active" : null)" asp-page="Accounts" aria-current="@(Model ? "page" : null)"><icon name="user" class="me-2" /> @Ui.T("accounts.title")</a>
+    </li>
+</ul>

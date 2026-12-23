@@ -60,7 +60,11 @@ else
                     {
                         <tr>
                             <td>
-                                <a class="fw-medium" asp-page="Group" asp-route-id="@hit.Group.Id" target="_blank">@hit.Group.Name</a>
+                                <a class="fw-medium" asp-page="@(hit.Group.Account ? "DirectoryAccount" : "Group")" asp-route-id="@hit.Group.Id" target="_blank">@hit.Group.Name</a>
+                                @if (hit.Group.Login is { } login)
+                                {
+                                    <div class="text-secondary small text-break">@login</div>
+                                }
                                 <div class="text-secondary small">@Model.Sources.GetValueOrDefault(hit.Group.SourceId)</div>
                             </td>
                             <td class="text-secondary">@tree.Path(hit.Group.FolderId, Ui)</td>

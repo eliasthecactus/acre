@@ -46,6 +46,26 @@ public class MailTests
         Assert.Contains("3 review items are now open in total", mail.Body);
     }
 
+    [Theory]
+    [InlineData(PacketMailKind.Invitation)]
+    [InlineData(PacketMailKind.Update)]
+    [InlineData(PacketMailKind.Reminder)]
+    public void Accounts_have_their_own_wording_and_section(PacketMailKind kind)
+    {
+        var german = Cultures.Formatting("de", Zurich);
+        var both = Owner(kind) with { Accounts = 1, Groups = [new("Finance", "corp.example"), new("svc-backup", "corp.example", true)] };
+        var mail = Templates.Packet(both, german);
+        Assert.Contains("Prüfobjekte", mail.Subject);
+        Assert.Matches("Gruppen, Rollen und Berechtigungen:\\s+- Finance[^-]+Konten:\\s+- svc-backup", mail.Body);
+        Assert.DoesNotContain("weitere\n", mail.Body);
+
+        var one = Templates.Packet(both with { Count = 1, Groups = [both.Groups[1]] }, german);
+        Assert.Contains("Konto", one.Subject);
+        Assert.DoesNotContain("Prüfobjekt", one.Subject + one.Body);
+        Assert.DoesNotContain("Berechtigungen:", one.Body);
+        Assert.DoesNotContain("mail.packet", mail.Body + one.Body + Templates.Packet(both with { Accounts = 2 }, german).Body);
+    }
+
     [Fact]
     public void Reminder_never_contains_a_link()
     {

@@ -4,6 +4,7 @@ using Acre.Infrastructure;
 using Acre.Data;
 using Acre.Directory;
 using Acre.Localization;
+using Acre.Organization;
 using Acre.Reviews;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
@@ -239,13 +240,14 @@ public sealed class Organization
         return names.Count == 0 ? ui.T("folders.root") : string.Join(" / ", names);
     }
 
-    public Ownership Owner(long? explicitOwner, long? parentId)
+    /// <param name="self">For an account: the accounts of the same person, who does not review it.</param>
+    public Ownership Owner(long? explicitOwner, long? parentId, IReadOnlySet<long>? self = null)
     {
-        if (explicitOwner is { } id)
+        if (explicitOwner is { } id && self?.Contains(id) != true)
             return new Ownership(id, owners.GetValueOrDefault(id), null);
         while (Folder(parentId) is { } parent)
         {
-            if (parent.OwnerId is { } inherited)
+            if (parent.OwnerId is { } inherited && self?.Contains(inherited) != true)
                 return new Ownership(inherited, owners.GetValueOrDefault(inherited), parent);
             parentId = parent.ParentId;
         }
@@ -264,12 +266,27 @@ public sealed class Organization
         return false;
     }
 
+    /// <summary>The folder that makes this one ignored: itself or the nearest above; null when its groups are reviewed.</summary>
+    public Folder? Ignoring(long? id) => FolderInheritance.Ignoring(folders, id);
+
+    internal long[] Ignored() => Folders.Where(f => Ignoring(f.Id) is not null).Select(f => f.Id).ToArray();
+
+    /// <summary>The path for choosing a folder, which says when the groups in it are not reviewed.</summary>
+    public string Label(long? id, Ui ui) => Ignoring(id) is null ? Path(id, ui) : ui.T("folders.ignored-label", Path(id, ui));
+
     internal long[] WithInheritedOwner() => Folders.Where(f => Owner(null, f.Id).UserId is not null).Select(f => f.Id).ToArray();
 }
 
 /// <summary>A searchable owner select. Without <paramref name="AllowNone"/> an owner can be replaced but not removed.</summary>
 public sealed record OwnerPicker(long? SelectedId, OwnerChoice? Selected, IReadOnlyList<OwnerChoice> Choices, bool AllowNone = true,
     string Id = "ownerId", string Label = "owner.explicit");
+
+/// <summary>The card with the own owner of a group or an account.</summary>
+public sealed record ItemOwner(OwnerPicker Picker, string? Query, bool Account = false);
+
+/// <summary>The card with the own schedule of a group or an account, and its pause.</summary>
+/// <param name="FolderPath">The folder whose schedule applies without an own one; null for the installation's.</param>
+public sealed record ItemSchedule(ScheduleInput Schedule, SchedulePreview Preview, GroupSetting? Setting, string? FolderPath, string PreviewUrl, bool Account = false);
 
 /// <summary>The latest changes as a short list, with a link to the full history under Activity.</summary>
 public sealed record ChangeList(Acre.Administration.ChangeRow[] Rows, bool ShowGroup, string MoreLink, string Css = "");
@@ -281,22 +298,27 @@ public sealed record SourceInfo
     public required DirectoryKind Kind { get; init; }
     public required bool Enabled { get; init; }
     public DateTimeOffset? LastSuccessAt { get; init; }
+    public bool SignInsRead { get; init; }
 }
 
+/// <summary>A review item with its source and settings: a group, or an account.</summary>
 public sealed class GroupRow
 {
     public required DirectoryObject Group { get; init; }
     public required SourceInfo Source { get; init; }
     public GroupSetting? Setting { get; init; }
-    /// <summary>For an Entra copy of an AD group: that AD group, which is reviewed in its place.</summary>
+    /// <summary>For an Entra copy of an AD group or account: that one, which is reviewed in its place.</summary>
     public long? LinkedToId { get; init; }
 }
 
 internal static class AdminQueries
 {
-    internal static IQueryable<GroupRow> Groups(AcreDb db) =>
+    internal static IQueryable<GroupRow> Groups(AcreDb db) => Items(db, ObjectKind.Group, GroupLinks.Query(db));
+    internal static IQueryable<GroupRow> Accounts(AcreDb db) => Items(db, ObjectKind.User, AccountLinks.Query(db));
+
+    private static IQueryable<GroupRow> Items(AcreDb db, ObjectKind kind, IQueryable<GroupLink> links) =>
         from item in db.Objects.AsNoTracking()
-        where item.Kind == ObjectKind.Group
+        where item.Kind == kind
         join source in db.Sources.AsNoTracking() on item.SourceId equals source.Id
         join config in db.GroupSettings.AsNoTracking() on item.Id equals config.GroupId into settings
         from config in settings.DefaultIfEmpty()
@@ -306,13 +328,20 @@ internal static class AdminQueries
             Source = new SourceInfo
             {
                 Id = source.Id, Name = source.Name, Kind = source.Kind,
-                Enabled = source.Enabled, LastSuccessAt = source.LastSuccessAt
+                Enabled = source.Enabled, LastSuccessAt = source.LastSuccessAt, SignInsRead = source.SignInsReadAt != null
             },
             Setting = config,
-            LinkedToId = GroupLinks.Query(db).Where(l => l.CopyId == item.Id).Min(l => (long?)l.OriginalId)
+            LinkedToId = links.Where(l => l.CopyId == item.Id).Min(l => (long?)l.OriginalId)
         };
 
-    internal static IQueryable<GroupRow> Unowned(IQueryable<GroupRow> groups, long[] inherited) =>
-        groups.Where(g => g.LinkedToId == null && (g.Setting == null || (g.Setting.OwnerId == null &&
+    /// <summary>The accounts that are reviewed themselves.</summary>
+    internal static IQueryable<GroupRow> ReviewedAccounts(AcreDb db, long[] ignored) => Accounts(db).Where(a => !a.Group.Missing && !a.Group.Foreign &&
+        a.Group.Enabled != false && a.Source.Enabled && a.LinkedToId == null &&
+        (a.Setting == null || a.Setting.FolderId == null || !ignored.Contains(a.Setting.FolderId.Value)));
+
+    /// <summary>Groups or accounts whose reviews go to the fallback mailbox for lack of an owner; ignored ones have no reviews.</summary>
+    internal static IQueryable<GroupRow> Unowned(IQueryable<GroupRow> groups, long[] inherited, long[] ignored) =>
+        groups.Where(g => (g.Setting == null || g.Setting.FolderId == null || !ignored.Contains(g.Setting.FolderId.Value)) &&
+            g.LinkedToId == null && (g.Setting == null || (g.Setting.OwnerId == null &&
             (g.Setting.FolderId == null || !inherited.Contains(g.Setting.FolderId.Value)))));
 }

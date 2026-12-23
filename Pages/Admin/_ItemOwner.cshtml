@@ -1,0 +1,16 @@
+@model Acre.Pages.Admin.ItemOwner
+<div class="card mb-3">
+    <div class="card-header">
+        <div>
+            <h2 class="card-title">@Ui.T("group.owner-assignment")</h2>
+            <div class="card-subtitle">@Ui.T(Model.Account ? "account.owner-assignment-hint" : "group.owner-assignment-hint")</div>
+        </div>
+    </div>
+    <div class="card-body">
+        <partial name="_OwnerSearch" model="Model.Query" />
+        <form method="post" asp-page-handler="Owner">
+            <partial name="_OwnerPicker" model="Model.Picker" />
+            <div class="mt-3"><button type="submit" class="btn btn-primary">@Ui.T("owner.save")</button></div>
+        </form>
+    </div>
+</div>

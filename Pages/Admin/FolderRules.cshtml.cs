@@ -47,7 +47,7 @@ public sealed class FolderRulesModel(AcreDb db, FolderRuleService service) : Adm
             Form = new RuleForm
             {
                 Name = rule.Name, FolderId = rule.FolderId, Patterns = rule.Patterns, Exceptions = rule.Exceptions,
-                SourceId = rule.SourceId, Type = rule.Type, Enabled = rule.Enabled, UseRegex = rule.UseRegex
+                SourceId = rule.SourceId, Type = rule.Type, Enabled = rule.Enabled, UseRegex = rule.UseRegex, Target = rule.Target
             };
         }
         else if (Edit is not null)
@@ -86,9 +86,10 @@ public sealed class FolderRulesModel(AcreDb db, FolderRuleService service) : Adm
             {
                 Id = Edit ?? 0, Position = rules.FirstOrDefault(r => r.Id == Edit)?.Position ?? int.MaxValue, Patterns = patterns,
                 Exceptions = FolderRuleService.Patterns(Form.Exceptions, Form.UseRegex), UseRegex = Form.UseRegex,
-                SourceId = Form.SourceId, Type = string.IsNullOrEmpty(Form.Type) ? null : Form.Type
+                SourceId = Form.SourceId, Target = Form.Target,
+                Type = string.IsNullOrEmpty(Form.Type) || Form.Target == RuleTarget.Accounts ? null : Form.Type
             };
-            Test.Result = Acre.Organization.FolderRules.Test(rule, rules, await Acre.Organization.FolderRules.GroupsAsync(db, ct), sample);
+            Test.Result = Acre.Organization.FolderRules.Test(rule, rules, await Acre.Organization.FolderRules.GroupsAsync(db, [rule], ct), sample);
             Test.Sources = await db.Sources.AsNoTracking().ToDictionaryAsync(s => s.Id, s => s.Name, ct);
         }
         catch (UserError error)
@@ -157,7 +158,7 @@ public sealed class FolderRulesModel(AcreDb db, FolderRuleService service) : Adm
             LostFolder = rules.FirstOrDefault(r => r.Id == Edit && r.FolderId is null)?.LostFolder;
         if (Edit is null && Pending is null && rules.Length > 0)
         {
-            var groups = await Acre.Organization.FolderRules.GroupsAsync(db, ct);
+            var groups = await Acre.Organization.FolderRules.GroupsAsync(db, rules, ct);
             var placed = groups.Where(g => g.RuleId is not null).CountBy(g => g.RuleId!.Value).ToDictionary();
             Rules = rules.Select(r =>
             {
@@ -172,7 +173,8 @@ public sealed class FolderRulesModel(AcreDb db, FolderRuleService service) : Adm
             var target = pending.Id ?? (Edit is > 0 ? Edit : null);
             pending.RuleName = Form.Name ?? rules.FirstOrDefault(r => r.Id == target)?.Name ?? "";
             pending.Rows = pending.Preview.Moves.Select(m => new MoveRow(m,
-                Organization.Owner(m.Group.OwnerId, m.Group.FolderId), Organization.Owner(m.Group.OwnerId, m.FolderId))).ToArray();
+                Organization.Owner(m.Group.OwnerId, m.Group.FolderId), Organization.Owner(m.Group.OwnerId, m.FolderId),
+                Organization.Ignoring(m.Group.FolderId) is not null, Organization.Ignoring(m.FolderId) is not null)).ToArray();
         }
         return Page();
     }
@@ -187,17 +189,19 @@ public sealed class FolderRulesModel(AcreDb db, FolderRuleService service) : Adm
         public string? Type { get; set; }
         public bool Enabled { get; set; }
         public bool UseRegex { get; set; }
+        public RuleTarget Target { get; set; }
 
         public RuleForm() => Enabled = true;
 
-        internal RuleInput Input() => new(Name, FolderId, Patterns, Exceptions, SourceId, Type, Enabled, UseRegex);
+        internal RuleInput Input() => new(Name, FolderId, Patterns, Exceptions, SourceId, Type, Enabled, UseRegex, Target);
 
         /// <summary>The fields as hidden inputs, so the preview can send the same rule again.</summary>
         public IEnumerable<(string Name, string? Value)> Fields() =>
         [
             ("Form.Name", Name), ("Form.FolderId", FolderId?.ToString(CultureInfo.InvariantCulture)), ("Form.Patterns", Patterns),
             ("Form.Exceptions", Exceptions), ("Form.SourceId", SourceId?.ToString(CultureInfo.InvariantCulture)), ("Form.Type", Type),
-            ("Form.Enabled", Enabled ? "true" : "false"), ("Form.UseRegex", UseRegex ? "true" : "false")
+            ("Form.Enabled", Enabled ? "true" : "false"), ("Form.UseRegex", UseRegex ? "true" : "false"),
+            ("Form.Target", Target.ToString())
         ];
     }
 
@@ -214,7 +218,7 @@ public sealed class FolderRulesModel(AcreDb db, FolderRuleService service) : Adm
 
     public sealed record RuleRow(FolderRule Rule, int Placed, int FixedElsewhere);
 
-    public sealed record MoveRow(RuleMove Move, Ownership Before, Ownership After)
+    public sealed record MoveRow(RuleMove Move, Ownership Before, Ownership After, bool WasIgnored, bool Ignored)
     {
         public bool OwnerChanges => Before.UserId != After.UserId;
     }
@@ -225,6 +229,8 @@ public sealed class FolderRulesModel(AcreDb db, FolderRuleService service) : Adm
         public string RuleName { get; set; } = "";
         public MoveRow[] Rows { get; set; } = [];
         public int OwnerChanges => Rows.Count(r => r.OwnerChanges);
-        public int WithoutOwner => Rows.Count(r => r.After.UserId is null && r.Before.UserId is not null);
+        public int WithoutOwner => Rows.Count(r => r.After.UserId is null && r.Before.UserId is not null && !r.Ignored);
+        public int Ignored => Rows.Count(r => r.Ignored && !r.WasIgnored);
+        public int Reviewed => Rows.Count(r => r.WasIgnored && !r.Ignored);
     }
 }

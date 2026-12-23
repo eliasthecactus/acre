@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 using Acre.Reviews;
+using Acre.Web;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.WebUtilities;
 
@@ -49,6 +50,19 @@ public sealed class ReviewSession(IDataProtectionProvider protection, TimeProvid
     }
 
     internal void Clear(HttpResponse response) => response.Cookies.Delete(CookieName, Cookie());
+
+    /// <summary>The overview at the pages of open reviews the owner was on.</summary>
+    internal static string Overview(int page, int size, int? saved = null, int? skipped = null, int accountPage = 1)
+    {
+        var query = new Dictionary<string, string?>();
+        void Add(string key, int? value) { if (value is { } number) query[key] = number.ToString(System.Globalization.CultureInfo.InvariantCulture); }
+        Add("saved", saved);
+        Add("skipped", skipped);
+        Add("p", page > 1 ? page : null);
+        Add("a", accountPage > 1 ? accountPage : null);
+        Add("size", Pager.Normalize(size) != Pager.DefaultSize ? size : null);
+        return QueryHelpers.AddQueryString(CleanPath, query);
+    }
 
     private static CookieOptions Cookie() => new()
     {

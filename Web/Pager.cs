@@ -3,7 +3,8 @@ using Microsoft.AspNetCore.WebUtilities;
 namespace Acre.Web;
 
 /// <summary>Previous and next links, and the choice of rows per page, that keep the current filters.</summary>
-public sealed record Pager(int Page, bool HasNext, string Path, IReadOnlyDictionary<string, string?> Query, int Size = Pager.DefaultSize)
+/// <param name="Key">The query parameter of the page number, for a page with a second list.</param>
+public sealed record Pager(int Page, bool HasNext, string Path, IReadOnlyDictionary<string, string?> Query, int Size = Pager.DefaultSize, string Key = "p")
 {
     public const int DefaultSize = 50;
     public static readonly int[] Sizes = [25, 50, 100, 250, 500];
@@ -21,8 +22,8 @@ public sealed record Pager(int Page, bool HasNext, string Path, IReadOnlyDiction
 
     private string Build(int page, int size)
     {
-        var query = Query.Where(x => !string.IsNullOrEmpty(x.Value) && x.Value != "False" && x.Key is not ("p" or "size"))
-            .Append(new KeyValuePair<string, string?>("p", page.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        var query = Query.Where(x => !string.IsNullOrEmpty(x.Value) && x.Value != "False" && x.Key != Key && x.Key != "size")
+            .Append(new KeyValuePair<string, string?>(Key, page.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         if (size != DefaultSize)
             query = query.Append(new KeyValuePair<string, string?>("size", size.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         return QueryHelpers.AddQueryString(Path, query);

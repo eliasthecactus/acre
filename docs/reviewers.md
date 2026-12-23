@@ -14,17 +14,30 @@ Acre asks you to look at the members and confirm them or report a problem.
 1. Open the link in the email. You do not need an account or a password.
 2. The page lists every review item of the email. For each review item you see the number of members and what changed since the
    last approved review (*First review*, *Unchanged*, *n added*, *n removed*). **Show members** expands the list.
-3. Tick the review items whose members are correct and choose **Confirm selected**. The checkbox in the header selects all.
+3. Tick the review items whose members are correct and choose **Confirm selected**. The checkbox in the header selects all
+   on the page. A long list has several pages: after you confirm, the next open review items move up. You can show more
+   rows with *Per page*.
 4. If something is wrong with a review item, choose **Open**. Its page shows the **direct members** and the
    **effective members** (including nested groups). Choose **Report an issue**, describe what is wrong and choose
    **Submit decision**. Your administrator takes care of it.
 
-Decided review items move to the *Done* list. You can come back to the link until the deadline and finish the rest later.
+### Accounts
+
+The email may also ask about **accounts**, for example service accounts or accounts of external people. They have their own list
+on the page. The question is only whether the account is still needed.
+
+1. Look at the last sign-in and the number of groups. **Open** shows all details.
+2. Tick accounts and choose **Still needed** or **No longer needed**. You can add a comment on the page of a single account.
+
+*None recorded* means that the directory knows of no sign-in; *Not read* means that Acre does not know. You are never asked about your
+own account.
+
+Decided review items and accounts move to the *Done* list. You can come back to the link until the deadline and finish the rest later.
 
 > [!NOTE]
 > **Your decision does not change access**
 >
-> Acre records your decision. It does not add or remove anyone. If you report a problem, an administrator makes the
+> Acre records your decision. It does not add or remove anyone and does not disable accounts. If you report a problem, an administrator makes the
 > change in the directory and records the resolution.
 
 ## Good to know

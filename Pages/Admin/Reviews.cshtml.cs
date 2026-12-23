@@ -14,9 +14,12 @@ public sealed class ReviewsModel(AcreDb db, ReviewService reviewService) : Admin
     [BindProperty(SupportsGet = true)] public long? GroupId { get; set; }
     [BindProperty(SupportsGet = true)] public string? Status { get; set; }
     [BindProperty(SupportsGet = true)] public long? PacketId { get; set; }
+    /// <summary>Only reviews of groups, or only those of accounts.</summary>
+    [BindProperty(SupportsGet = true)] public string? Kind { get; set; }
     [BindProperty(SupportsGet = true)] public int P { get; set; } = 1;
 
     public static readonly string[] Filters = ["active", "fallback", "blocked", "overdue", "issues", "all"];
+    public static readonly string[] Kinds = ["groups", "accounts"];
 
     public GroupName? Group { get; private set; }
     public Row[] Rows { get; private set; } = [];
@@ -91,7 +94,7 @@ public sealed class ReviewsModel(AcreDb db, ReviewService reviewService) : Admin
             Tell("notice.reviews-cancelled", cancelled);
     }
 
-    private RedirectToPageResult Back() => RedirectToPage(new { status = Status, groupId = GroupId, packetId = PacketId, size = SizeRoute });
+    private RedirectToPageResult Back() => RedirectToPage(new { status = Status, groupId = GroupId, packetId = PacketId, kind = Kind, size = SizeRoute });
 
     /// <summary>The filters that show only active reviews, so their rows can be selected and cancelled.</summary>
     public static readonly string[] Cancellable = ["active", "fallback", "blocked", "overdue"];
@@ -101,7 +104,7 @@ public sealed class ReviewsModel(AcreDb db, ReviewService reviewService) : Admin
 
     private IQueryable<Acre.Data.Review>? Filtered()
     {
-        if (Status is not null && !Filters.Contains(Status))
+        if ((Status is not null && !Filters.Contains(Status)) || (Kind is not null && !Kinds.Contains(Kind)))
             return null;
         Status ??= GroupId is null ? "active" : "all";
         var reviews = db.Reviews.AsNoTracking();
@@ -109,6 +112,11 @@ public sealed class ReviewsModel(AcreDb db, ReviewService reviewService) : Admin
             reviews = reviews.Where(r => r.GroupId == groupId);
         if (PacketId is { } packetId)
             reviews = reviews.Where(r => r.PacketId == packetId);
+        if (Kind is not null)
+        {
+            var kind = Kind == "accounts" ? ObjectKind.User : ObjectKind.Group;
+            reviews = reviews.Where(r => db.Objects.Any(o => o.Id == r.GroupId && o.Kind == kind));
+        }
         return Status switch
         {
             "active" => reviews.Where(r => r.State == ReviewState.Blocked || r.State == ReviewState.Open),
@@ -128,8 +136,8 @@ public sealed class ReviewsModel(AcreDb db, ReviewService reviewService) : Admin
         P = AdminInput.Page(P);
         if (GroupId is { } groupId)
         {
-            Group = await db.Objects.AsNoTracking().Where(g => g.Id == groupId && g.Kind == ObjectKind.Group)
-                .Select(g => new GroupName(g.Id, g.Name)).SingleOrDefaultAsync(ct);
+            Group = await db.Objects.AsNoTracking().Where(g => g.Id == groupId && (g.Kind == ObjectKind.Group || g.Kind == ObjectKind.User))
+                .Select(g => new GroupName(g.Id, g.Name, g.Kind == ObjectKind.User)).SingleOrDefaultAsync(ct);
             if (Group is null)
                 return NotFound();
         }
@@ -146,14 +154,14 @@ public sealed class ReviewsModel(AcreDb db, ReviewService reviewService) : Admin
                           join source in db.Sources.AsNoTracking() on directoryGroup.SourceId equals source.Id
                           orderby review.OpenedAt descending, review.Id descending
                           select new Row(review.Id, directoryGroup.Name, source.Name, review.State, review.Overdue,
-                              review.OpenedAt, review.Deadline, review.Version, review.RouteReason))
+                              review.OpenedAt, review.Deadline, review.Version, review.RouteReason, directoryGroup.Kind == ObjectKind.User))
             .Skip((P - 1) * Size).Take(Size + 1).ToArrayAsync(ct);
         HasNext = rows.Length > Size;
         Rows = HasNext ? rows[..Size] : rows;
         return Page();
     }
 
-    public sealed record GroupName(long Id, string Name);
+    public sealed record GroupName(long Id, string Name, bool Account);
     public sealed record Row(long Id, string GroupName, string SourceName, ReviewState State, bool Overdue,
-        DateTimeOffset OpenedAt, DateTimeOffset? Deadline, int Version, string? RouteReason);
+        DateTimeOffset OpenedAt, DateTimeOffset? Deadline, int Version, string? RouteReason, bool Account);
 }

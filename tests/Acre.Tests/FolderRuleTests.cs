@@ -56,6 +56,15 @@ public sealed class FolderRuleTests
         Assert.Equal("1>/ 2>/", Plan(rules, Group(1, "Other", folder: 10, rule: 1), Group(2, "Other", folder: 30, rule: 3)));
     }
 
+    [Fact]
+    public void Rules_for_accounts_match_either_name_and_leave_groups_alone()
+    {
+        static RuleGroup Account(long id, string name, string? login, long? folder = null) => new(id, name, 1, null, null, folder, null, false, true, login);
+        FolderRule[] rules = [Rule(1, "svc-*", 10, 0, r => { r.Target = RuleTarget.Accounts; r.Exceptions = "x-*"; }), Rule(2, "*", 20, 1)];
+        Assert.Equal("1>10/1 2>10/1 6>20/2", Plan(rules, Account(1, "svc-backup", null), Account(2, "Backup", "SVC-backup@corp.test"),
+            Account(3, "Kim", "kim@corp.test"), Account(4, "svc-x", "x-test@corp.test"), Account(5, "svc-y", null, folder: 99), Group(6, "svc-group")));
+    }
+
     [Theory]
     [InlineData("\U0001F6CF\uFE0F12345_A-Projekt", true)]
     [InlineData("X \U0001F6CF12345_-projekt alt", true)]

@@ -15,6 +15,8 @@ public enum ReviewDecision { Approve, Issue }
 public enum JobKind { Invitation, Reminder, Alert, Update, Changes }
 /// <summary>What happens when a synchronization sees a group's direct membership change.</summary>
 public enum ChangePolicy { Record, Mail, Review }
+/// <summary>What a dynamic rule places: groups, roles and permissions, or user accounts.</summary>
+public enum RuleTarget { Groups, Accounts }
 public enum JobState { Pending, Accepted, Failed, Cancelled }
 public enum CertificateRole { Root, Server, Request }
 /// <summary>How Acre talks to the SMTP relay. <see cref="None"/> is only allowed without relay credentials.</summary>
@@ -195,6 +197,13 @@ public sealed class DirectorySource
     public DateTimeOffset? SyncRequestedAt { get; set; }
     public string? LastError { get; set; }
     public long Revision { get; set; }
+    /// <summary>Entra only: also read when accounts last signed in, which needs AuditLog.Read.All and a Premium licence.</summary>
+    public bool ReadSignIns { get; set; }
+    /// <summary>
+    /// The sync that last read sign-in dates. Null when they are not read: then an account without a date says nothing
+    /// about whether it is used.
+    /// </summary>
+    public DateTimeOffset? SignInsReadAt { get; set; }
 }
 
 public sealed class SyncRun
@@ -226,12 +235,22 @@ public sealed class DirectoryObject
     /// <summary>
     /// A group's AD security identifier: read from AD, and from Entra for groups that Entra Connect or Cloud Sync
     /// synchronizes from AD. An Entra group with the SID of a known AD group is that group's copy (<see cref="Acre.Directory.GroupLinks"/>).
+    /// Users carry theirs under the same terms.
     /// </summary>
     public string? Sid { get; set; }
     /// <summary>The object GUID of the AD group an application group is synchronized from, such as a Secret Server AD group.</summary>
     public string? CopyOf { get; set; }
     /// <summary>A user's sign-in name: sAMAccountName in AD, the UPN in Entra, the user name in an application.</summary>
     public string? Login { get; set; }
+    /// <summary>
+    /// A user's last sign-in as of <see cref="DirectorySource.SignInsReadAt"/>. AD replicates it only every 9 to 14 days;
+    /// Entra gives the last successful one.
+    /// </summary>
+    public DateTimeOffset? LastSignInAt { get; set; }
+    /// <summary>When the directory created a user's account.</summary>
+    public DateTimeOffset? AccountCreatedAt { get; set; }
+    /// <summary>When a user's account expires; null when it never does. AD only: Entra accounts have no such date.</summary>
+    public DateTimeOffset? AccountExpiresAt { get; set; }
     /// <summary>What an application "group" stands for: role, group, class, folder or secret; null for directory groups.</summary>
     public string? Facet { get; set; }
     /// <summary>What the source says about a group's scope, as an encoded message, such as the mandants of an Abacus role.</summary>
@@ -268,6 +287,7 @@ public sealed class MembershipEdge
 
 public sealed class Folder
 {
+    public const int IgnoreReasonLength = 1000;
     public long Id { get; set; }
     public string Name { get; set; } = "";
     public long? ParentId { get; set; }
@@ -275,10 +295,12 @@ public sealed class Folder
     /// <summary>A schedule for the groups below, unless a closer folder or the group has its own.</summary>
     public string? ScheduleJson { get; set; }
     public ChangePolicy? ChangePolicy { get; set; }
+    /// <summary>Set when the folder is ignored: the groups in it and in its subfolders are not reviewed.</summary>
+    public string? IgnoreReason { get; set; }
 }
 
 /// <summary>
-/// A dynamic rule: groups whose name fits one of the patterns go into the folder, unless they were placed by hand. When its
+/// A dynamic rule: groups or accounts whose name fits one of the patterns go into the folder, unless they were placed by hand. When its
 /// folder is deleted the rule stays without one and does nothing until it gets a new folder.
 /// </summary>
 public sealed class FolderRule
@@ -289,6 +311,7 @@ public sealed class FolderRule
     public long? FolderId { get; set; }
     /// <summary>The path of the deleted folder, for the warning.</summary>
     public string? LostFolder { get; set; }
+    public RuleTarget Target { get; set; }
     /// <summary>One pattern per line: with * for any characters and ? for one, or regular expressions (<see cref="UseRegex"/>).</summary>
     public string Patterns { get; set; } = "";
     public string? Exceptions { get; set; }
@@ -301,6 +324,7 @@ public sealed class FolderRule
     public bool Enabled { get; set; } = true;
 }
 
+/// <summary>What Acre stores about a review item: a group, or a user account. The change policy is for groups only.</summary>
 public sealed class GroupSetting
 {
     public long GroupId { get; set; }
@@ -312,6 +336,12 @@ public sealed class GroupSetting
     public long? OwnerId { get; set; }
     public string? ScheduleJson { get; set; }
     public string? PauseReason { get; set; }
+    /// <summary>
+    /// When the worker first saw the group in an ignored folder. Still set after that, until the worker has skipped
+    ///  the occurrences that passed meanwhile, so that no review starts at once.
+    /// </summary>
+    public DateTimeOffset? IgnoredAt { get; set; }
+    /// <summary>The latest occurrence that is settled. For an account that had no review yet: when the worker first saw it.</summary>
     public DateTimeOffset? LastScheduledAt { get; set; }
     public ChangePolicy? ChangePolicy { get; set; }
     /// <summary>What the group is for, shown to its owner when reviewing.</summary>
@@ -342,6 +372,7 @@ public sealed class Review
     public int ReminderDays { get; set; }
     public DateTimeOffset? ClosedAt { get; set; }
     public string? CloseReason { get; set; }
+    /// <summary>What an administrator did about a reported issue, or an encoded message when Acre saw that it is settled.</summary>
     public string? ResolutionNote { get; set; }
     /// <summary>The packet whose mail announces this review to its current recipient.</summary>
     public long? PacketId { get; set; }

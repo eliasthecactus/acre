@@ -28,7 +28,8 @@ internal interface IDirectoryConnector
 /// <param name="Detail">An encoded message describing the group's scope.</param>
 internal sealed record ObservedObject(string Id, ObjectKind Kind, string? Name, string? Address = null,
     bool? Enabled = null, bool HasMetadata = false, string? Language = null, bool Foreign = false, string? Sid = null,
-    string? CopyOf = null, string? Login = null, string? Facet = null, string? Detail = null, string? GivenName = null, string? Surname = null);
+    string? CopyOf = null, string? Login = null, string? Facet = null, string? Detail = null, string? GivenName = null, string? Surname = null,
+    DateTimeOffset? LastSignInAt = null, DateTimeOffset? CreatedAt = null, DateTimeOffset? ExpiresAt = null);
 
 /// <summary>The kinds of reviewable access an application source publishes as groups.</summary>
 public static class Facets
@@ -56,6 +57,12 @@ internal sealed class DirectoryInventory
     public Dictionary<string, ObservedObject> Objects { get; } = new(StringComparer.Ordinal);
     public Dictionary<string, GroupMembership> Groups { get; } = new(StringComparer.Ordinal);
     public HashSet<ObjectKind> EnumeratedKinds { get; } = [];
+
+    /// <summary>Whether users without <see cref="ObservedObject.LastSignInAt"/> are known to have no recorded sign-in.</summary>
+    public bool SignInsRead { get; set; }
+
+    /// <summary>Why sign-in dates that should be read were not; the dates of the last read stay.</summary>
+    public Msg? SignInError { get; set; }
 
     /// <summary>
     /// Scopes, as external id prefixes, whose groups could not be read this time (one folder's permissions, one

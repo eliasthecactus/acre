@@ -1,0 +1,195 @@
+@page "{id:long}"
+@model Acre.Pages.Admin.DirectoryAccountModel
+@{
+    var account = Model.Row.Group;
+    var source = Model.Row.Source;
+    ViewData["Title"] = account.Name;
+    var linked = Model.LinkedTo;
+}
+@section Pretitle { <a asp-page="Accounts"><icon name="arrow-left" class="icon-sm" /> @Ui.T("groups.title"): @Ui.T("accounts.title")</a> }
+@section Subtitle {
+    <icon name="@SourceIcons.For(source.Kind)" class="icon-sm" />
+    @if (User.IsAdmin())
+    {
+        <a asp-page="Source" asp-route-id="@source.Id">@source.Name</a>
+    }
+    else
+    {
+        @source.Name
+    }
+    <span>· @Ui.Enum(source.Kind)</span>
+}
+@section Actions {
+    @if (Model.ActiveReview is { } active)
+    {
+        <a class="btn btn-primary" asp-page="Review" asp-route-id="@active.Id"><icon name="clipboard-check" class="me-1" /> @Ui.T("group.open-review", active.Id)</a>
+    }
+    else if (Model.Reviewable)
+    {
+        <form method="post" asp-page-handler="Start" class="d-inline" data-confirm="@Ui.T("account.start-confirm")">
+            <button type="submit" class="btn btn-primary"><icon name="player-play" class="me-1" /> @Ui.T("group.start")</button>
+        </form>
+    }
+}
+<div class="row row-cards">
+    <div class="col-lg-4">
+        <div class="card mb-3">
+            <div class="card-header"><h2 class="card-title">@Ui.T("account.details")</h2></div>
+            <div class="card-body">
+                <partial name="_AccountFacts" model="AccountFacts.Of(Model.Data.Account!, account.Missing)" />
+                @if (Model.Copies.Length > 0)
+                {
+                    <div class="mt-3">
+                        <div class="datagrid-title">@Ui.T("group.linked-copies")</div>
+                        @foreach (var copy in Model.Copies)
+                        {
+                            <div><a asp-page="DirectoryAccount" asp-route-id="@copy.Id">@copy.Name</a> <span class="text-secondary small"><icon name="cloud" class="icon-sm" /> @copy.Source</span></div>
+                        }
+                    </div>
+                }
+                <div class="mt-3">
+                    <div class="datagrid-title">@Ui.T("group.object-id")</div>
+                    <code class="text-break">@account.ExternalId</code>
+                </div>
+            </div>
+        </div>
+        <div class="card">
+            <div class="card-header">
+                <h2 class="card-title">@Ui.T("nav.reviews")</h2>
+                <div class="card-actions"><a asp-page="Reviews" asp-route-groupId="@account.Id">@Ui.T("account.all-reviews") <icon name="chevron-right" /></a></div>
+            </div>
+            <div class="card-body">
+                <div class="datagrid datagrid-1">
+                    @if (Model.Reviewable)
+                    {
+                        <div class="datagrid-item">
+                            <div class="datagrid-title">@Ui.T("accounts.col.reviewer")</div>
+                            <div class="datagrid-content">
+                                @if (Model.Owner.UserId is { } ownerId)
+                                {
+                                    <a asp-page="Owner" asp-route-id="@ownerId">@Model.Owner.Name(Ui)</a>
+                                }
+                                else
+                                {
+                                    @Ui.T("folders.inherits-nobody")
+                                }
+                                @if (Model.Owner.FromFolder is { } from)
+                                {
+                                    <div class="small">@Ui.T("owner.inherited-from") <a asp-page="Folders" asp-route-id="@from.Id">@Model.Organization.Path(from.Id, Ui)</a></div>
+                                }
+                                @if (Model.OwnAccount)
+                                {
+                                    <div class="text-secondary small">@Ui.T("account.own")</div>
+                                }
+                            </div>
+                        </div>
+                        @if (Model.Upcoming is { } upcoming)
+                        {
+                            <div class="datagrid-item">
+                                <div class="datagrid-title">@Ui.T("sched.next")</div>
+                                <div class="datagrid-content"><partial name="_NextReview" model="upcoming" /></div>
+                            </div>
+                        }
+                    }
+                    <div class="datagrid-item">
+                        <div class="datagrid-title">@Ui.T("groups.col.reviewed")</div>
+                        <div class="datagrid-content">@Ui.Time(Model.Row.Setting?.LastReviewedAt, "groups.never-reviewed")</div>
+                    </div>
+                </div>
+                @if (Model.ActiveReview is { } review)
+                {
+                    <a class="d-flex align-items-center gap-2 mt-3" asp-page="Review" asp-route-id="@review.Id">
+                        <span class="@Tone.Badge(Tone.Of(review.State))">@Ui.Enum(review.State)</span> @Ui.T("review.number", review.Id)
+                    </a>
+                }
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-8">
+        @if (linked is not null)
+        {
+            <div class="alert alert-info">
+                <div class="alert-icon"><icon name="link" /></div>
+                <div>
+                    <h4 class="alert-heading">@Ui.T("account.linked-title")</h4>
+                    <div class="alert-description">@Ui.T("account.linked-hint")</div>
+                    <a class="alert-link" asp-page="DirectoryAccount" asp-route-id="@linked.Id">@linked.Name (@linked.Source)</a>
+                </div>
+            </div>
+        }
+        else if (account.Enabled == false && !account.Missing)
+        {
+            <div class="alert alert-info"><div class="alert-icon"><icon name="info-circle" /></div><div>@Ui.T("account.disabled-hint")</div></div>
+        }
+        else if (Model.Ignoring is { } ignoring)
+        {
+            <div class="alert alert-info">
+                <div class="alert-icon"><icon name="filter-off" /></div>
+                <div>
+                    <h4 class="alert-heading">@Ui.T("group.ignored-title")</h4>
+                    <div class="alert-description">@Ui.T("account.ignored-hint", Model.Organization.Path(ignoring.Id, Ui))</div>
+                    <div class="alert-description text-pre">@Ui.T("folders.ignored-reason", ignoring.IgnoreReason)</div>
+                    <a class="alert-link" asp-page="Folders" asp-route-id="@ignoring.Id">@Ui.T("group.ignored-open")</a>
+                </div>
+            </div>
+        }
+        @if (linked is null)
+        {
+            <partial name="_ItemOwner" model="new ItemOwner(Model.Picker, Model.OwnerQuery, Account: true)" />
+        }
+        <form method="post" asp-page-handler="Placement" class="card mb-3">
+            <div class="card-header">
+                <div>
+                    <h2 class="card-title">@Ui.T("group.placement")</h2>
+                    <div class="card-subtitle">@Ui.T("account.placement-hint")</div>
+                </div>
+            </div>
+            <div class="card-body row g-2 align-items-end">
+                <div class="col">
+                    <label class="form-label" for="FolderId">@Ui.T("group.folder")</label>
+                    <select id="FolderId" name="folderId" class="form-select" data-searchable data-empty="@Ui.T("common.no-results")">
+                        <option value="@GroupModel.Automatic" selected="@(Model.Placement == GroupModel.Automatic)">@Ui.T("group.automatic")</option>
+                        <option value="0" selected="@(Model.Placement == 0)">@Ui.T("folders.root")</option>
+                        @foreach (var folder in Model.Organization.Folders)
+                        {
+                            <option value="@folder.Id" selected="@(Model.Placement == folder.Id)">@Model.Organization.Label(folder.Id, Ui)</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-auto"><button type="submit" class="btn btn-primary">@Ui.T("group.save-placement")</button></div>
+                <div class="col-12 form-hint">
+                    @if (Model.Rule is { } rule)
+                    {
+                        @Ui.T("group.placed-by-rule", Model.Organization.Path(Model.FolderId, Ui))
+                        <a asp-page="FolderRules" asp-route-edit="@rule.Id">@rule.Name</a>
+                    }
+                    else
+                    {
+                        @Ui.T(Model.Placement == GroupModel.Automatic ? "account.placed-by-none" : "account.placed-by-hand")
+                    }
+                </div>
+            </div>
+        </form>
+        <form method="post" asp-page-handler="Description" class="card mb-3">
+            <div class="card-header">
+                <div>
+                    <h2 class="card-title">@Ui.T("account.description")</h2>
+                    <div class="card-subtitle">@Ui.T("account.description-hint")</div>
+                </div>
+            </div>
+            <div class="card-body">
+                <label class="form-label visually-hidden" for="description">@Ui.T("account.description")</label>
+                <textarea id="description" name="description" class="form-control" rows="3" maxlength="@GroupDescription.MaxLength">@Model.Row.Setting?.Description</textarea>
+            </div>
+            <div class="card-footer d-flex"><button type="submit" class="btn btn-primary ms-auto">@Ui.T("account.description-save")</button></div>
+        </form>
+        @if (linked is null)
+        {
+            <partial name="_ItemSchedule" model="Model.ScheduleCard" />
+        }
+        <div class="card">
+            <div class="card-header"><h2 class="card-title">@Ui.T("account.groups") <span class="badge bg-secondary-lt ms-1">@Ui.Number(Model.Data.Groups.Length)</span></h2></div>
+            <partial name="_AccountGroups" model="Model.Data.Groups" />
+        </div>
+    </div>
+</div>
