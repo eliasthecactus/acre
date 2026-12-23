@@ -19,10 +19,11 @@ public sealed record PacketMailReason(string Reason, int Count);
 /// <summary>
 /// What a packet mail says: one mail per recipient and schedule occurrence instead of one per group. <see cref="Count"/> is
 /// how many groups this mail announces (or still waits for, in a reminder); <see cref="Open"/> is everything still open in
-/// the packet, and <see cref="Accounts"/> how many of the announced ones are accounts. A fallback mail summarizes by <see cref="Reasons"/> and links to the administration instead of a token.
+/// the packet, and <see cref="Accounts"/> how many of the announced ones are accounts. A fallback mail summarizes by <see cref="Reasons"/> and links to the administration instead of a token,
+/// or to nothing without a <see cref="BaseUrl"/>.
 /// </summary>
 public sealed record PacketMailContent(PacketMailKind Kind, bool Fallback, int Count, int Open, IReadOnlyList<PacketMailGroup> Groups,
-    DateTimeOffset? Deadline, int ResponseDays, string? Link, IReadOnlyList<PacketMailReason> Reasons, string BaseUrl,
+    DateTimeOffset? Deadline, int ResponseDays, string? Link, IReadOnlyList<PacketMailReason> Reasons, string? BaseUrl,
     MailRecipient? Recipient = null, int Accounts = 0)
 {
     public const int ListLimit = 25;
@@ -163,6 +164,8 @@ public sealed class MailTemplates(Text text)
         var next = text.Format(f, "mail.fallback.next");
         lines.Add(next);
         html.Paragraph(next);
+        if (mail.BaseUrl is not { } baseUrl)
+            return Finish(subject, lines, html, null, f, brand);
         (string Key, string Path)[] targets =
         [
             ("mail.fallback.link-unowned", "/Admin/Groups?unowned=true"),
@@ -173,12 +176,12 @@ public sealed class MailTemplates(Text text)
         foreach (var (key, path) in targets)
         {
             var label = text.Format(f, key);
-            lines.Add("- " + label + ": " + mail.BaseUrl + path);
-            items.Add((label, mail.BaseUrl + path));
+            lines.Add("- " + label + ": " + baseUrl + path);
+            items.Add((label, baseUrl + path));
         }
         lines.Add("");
         html.Links(items);
-        html.Button(text.Format(f, "mail.fallback.button"), mail.BaseUrl + "/Admin/Reviews?status=fallback");
+        html.Button(text.Format(f, "mail.fallback.button"), baseUrl + "/Admin/Reviews?status=fallback");
         var signIn = text.Format(f, "mail.fallback.sign-in");
         lines.Add(signIn);
         html.Small(signIn);
@@ -194,7 +197,8 @@ public sealed class MailTemplates(Text text)
         return text.Render(f, reason);
     }
 
-    public MailMessageText Digest(IReadOnlyList<Alert> alerts, string baseUrl, Formatting f, MailBrand? brand = null)
+    /// <summary>The alerts for the fallback mailbox, without links when there is no base URL.</summary>
+    public MailMessageText Digest(IReadOnlyList<Alert> alerts, string? baseUrl, Formatting f, MailBrand? brand = null)
     {
         brand ??= MailBrand.Default;
         var intro = text.Count(f, "mail.digest.intro", alerts.Count, alerts.Count, brand.Name);
@@ -208,10 +212,14 @@ public sealed class MailTemplates(Text text)
             var message = text.Render(f, alert.Message);
             var path = alert.Link is { } link && link.StartsWith("/Admin/", StringComparison.Ordinal) ? link : "/Admin";
             lines.Add("- " + message);
-            lines.Add("  " + baseUrl + path);
+            if (baseUrl is not null)
+                lines.Add("  " + baseUrl + path);
             items.Add((message, baseUrl + path));
         }
-        html.Links(items);
+        if (baseUrl is null)
+            html.Facts(items.Select(i => i.Text));
+        else
+            html.Links(items);
         if (alerts.Count > AlertService.DigestLimit)
         {
             var more = text.Format(f, "mail.digest.more", alerts.Count - AlertService.DigestLimit);
@@ -219,9 +227,12 @@ public sealed class MailTemplates(Text text)
             html.Small(more);
         }
         lines.Add("");
-        lines.Add(text.Format(f, "mail.digest.dashboard"));
-        lines.Add(baseUrl + "/Admin/Operations");
-        html.Button(text.Format(f, "mail.digest.button"), baseUrl + "/Admin/Operations");
+        if (baseUrl is not null)
+        {
+            lines.Add(text.Format(f, "mail.digest.dashboard"));
+            lines.Add(baseUrl + "/Admin/Operations");
+            html.Button(text.Format(f, "mail.digest.button"), baseUrl + "/Admin/Operations");
+        }
         var subject = alerts.Count == 1
             ? text.Format(f, "mail.digest.subject-one", text.Render(f, alerts[0].Message), brand.Name)
             : text.Format(f, "mail.digest.subject", alerts.Count, brand.Name);
@@ -230,7 +241,7 @@ public sealed class MailTemplates(Text text)
     }
 
     /// <summary>The summary of membership changes for one owner, or for the fallback mailbox when groups have no usable owner.</summary>
-    public MailMessageText Changes(IReadOnlyList<ChangeMailGroup> groups, bool fallback, int total, string baseUrl, Formatting f, MailBrand? brand = null,
+    public MailMessageText Changes(IReadOnlyList<ChangeMailGroup> groups, bool fallback, int total, string? baseUrl, Formatting f, MailBrand? brand = null,
         MailRecipient? recipient = null)
     {
         brand ??= MailBrand.Default;
@@ -266,14 +277,14 @@ public sealed class MailTemplates(Text text)
             lines.Add("");
             html.Small(more);
         }
-        if (fallback)
+        if (fallback && baseUrl is not null)
         {
             var url = baseUrl + "/Admin/Operations?tab=changes";
             lines.Add(text.Format(f, "mail.changes.history"));
             lines.Add(url);
             html.Button(text.Format(f, "mail.changes.button"), url);
         }
-        else
+        else if (!fallback)
         {
             var hint = text.Format(f, "mail.changes.hint");
             lines.Add(hint);

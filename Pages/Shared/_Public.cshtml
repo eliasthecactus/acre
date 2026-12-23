@@ -35,7 +35,7 @@
             {
                 <div class="mb-1">@Ui.T("footer.support") <a href="mailto:@support">@support</a></div>
             }
-            @(brand.Name == Brand.DefaultName ? Ui.T("footer.acre") : Ui.T("footer.powered"))
+            @Ui.T("footer.version", Acre.Infrastructure.AppInfo.Version)
         </div>
     </footer>
 </div>

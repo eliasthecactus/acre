@@ -72,6 +72,8 @@ html:not([data-bs-theme=dark]) .brand-logo-dark, html[data-bs-theme=dark] .brand
 /* Data */
 .datagrid-content code, td code { font-size: .8125rem; }
 .table-responsive { overflow-x: auto; }
+/* Long text beside an avatar must not squeeze its circle. */
+.avatar { flex-shrink: 0; }
 .stat-icon { inline-size: 2.5rem; block-size: 2.5rem; }
 .card-link-cover { color: inherit; }
 .card-link-cover:hover { text-decoration: none; }

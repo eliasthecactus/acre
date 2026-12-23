@@ -730,8 +730,6 @@
   "pref.theme.light": "Light",
   "pref.theme.dark": "Dark",
   "pref.theme.auto": "Match system",
-  "footer.acre": "Acre access reviews",
-  "footer.powered": "Powered by Acre",
   "footer.support": "Questions? Contact",
   "tz.region.UTC": "Coordinated Universal Time",
   "tz.region.Africa": "Africa",
@@ -2205,7 +2203,7 @@
   "rules.target": "This rule places",
   "rules.target-hint": "For accounts, the patterns apply to the display name and the sign-in name.",
   "rules.type-hint": "Has no effect on rules for accounts.",
-  "folders.stat.accounts": "{0:N0} account(s)",
+  "folders.stat.accounts": "of these, {0:N0} account(s)",
   "folders.show-accounts": "Show accounts",
   "owner.accounts": "{0:N0} account(s) to review",
   "reviews.account": "Account:",
@@ -2280,5 +2278,11 @@
   "audit.action.account.owner.clear": "Account owner cleared",
   "audit.action.account.schedule.change": "Account schedule changed",
   "audit.action.account.schedule.pause": "Account schedule paused",
-  "audit.action.account.schedule.resume": "Account schedule resumed"
+  "audit.action.account.schedule.resume": "Account schedule resumed",
+  "accounts.filter.copies": "Show Entra copies separately",
+  "accounts.copy-title": "The same account, synchronized from AD to Entra. The review of the AD account covers it.",
+  "sched.next-via-account": "Via the AD account:",
+  "sched.next-via-group": "Via the AD group:",
+  "settings.fallback-links": "Link to the administration in mails to this mailbox",
+  "settings.fallback-links-hint": "Applies to review summaries, membership changes and alerts. The links work only for people who can sign in to the administration."
 }

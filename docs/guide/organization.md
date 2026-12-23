@@ -84,7 +84,9 @@ These accounts are not reviewed:
 - accounts in an [ignored folder](#ignored-folders);
 - disabled and removed accounts, and accounts of a source that is turned off. A running review is cancelled;
 - the Entra copy of an AD account. The review of the AD account covers it; if that one is ignored, so is the copy.
-  Acre links the two by the AD security identifier (SID).
+  Acre links the two by the AD security identifier (SID) and lists them as one row that names both sources. To see the copies
+  as rows of their own, filter by the Entra source or turn on **Show Entra copies separately**. After an upgrade from a version
+  before 1.13, the two are linked once **both** sources have been synchronized again.
 
 **Nobody reviews their own account.** If the owner is the person the account belongs to, the next owner
 further up reviews it. If there is none, the review goes to the fallback mailbox. Acre recognizes a person's accounts by the
@@ -232,7 +234,8 @@ Review items of a folder directly below the root are always let go.
 Clicking a folder or the root opens its overview:
 
 - the effective owner and where it comes from (the folder itself, an ancestor, or the fallback mailbox),
-- subfolders, review items (directly in the folder and in the whole subtree) and distinct members,
+- subfolders, review items (groups and accounts, directly in the folder and in the whole subtree) and the distinct members of
+  its groups,
 - running and overdue reviews, open issues and the last completed review,
 - whether the folder is [ignored](#ignored-folders), and why,
 - what needs attention: an owner who cannot receive reviews, folders without an owner, unowned review items and review

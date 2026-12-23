@@ -33,8 +33,9 @@ The **owner mail** is an overview: the number of review items, a few names, the 
 [review page](../reviewers.md). The owner confirms the correct review items together and opens a single review item to
 report a problem. A long list is shown in pages of 50, up to 500 with *Per page*, and is confirmed page by page.
 
-The **fallback mail** contains no link. It summarizes why review items have no reachable owner (no owner assigned, owner
-disabled, no usable address and so on) and links to the console. Administrators then either assign owners, so the
+The **fallback mail** contains no link to a review page. It summarizes why review items have no reachable owner (no owner assigned, owner
+disabled, no usable address and so on) and links to the console, unless the
+[links are turned off](email.md#who-gets-which-email). Administrators then either assign owners, so the
 reviews go to them, or decide themselves (see below).
 
 A packet ends when none of its reviews is open anymore. The next occurrence starts a new one.

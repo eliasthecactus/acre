@@ -69,6 +69,10 @@ An accepted mail has not necessarily reached the inbox. Check spam filters, SPF,
 | Alert digest | The fallback mailbox | Organization language |
 | Test emails | The chosen recipient | The chosen language |
 
+Mails to the fallback mailbox link to the administration: the review summary, membership changes and alerts. If the people
+who read the mailbox cannot sign in there, turn off **Link to the administration in mails to this mailbox** under
+*Settings → General*. The mails then say the same without links.
+
 See [Review mails](reviews.md#review-mails) for when they are sent. Emails are sent as HTML with a plain-text alternative.
 
 ## Mail design

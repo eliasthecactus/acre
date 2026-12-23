@@ -44,12 +44,16 @@ public sealed class AccountsModel(AcreDb db, OrganizationService organization, A
     /// <summary>Only accounts without a sign-in for this many days.</summary>
     [BindProperty(SupportsGet = true)] public int? Unused { get; set; }
     [BindProperty(SupportsGet = true)] public bool IncludeRemoved { get; set; }
+    /// <summary>Also shows Entra copies of AD accounts as rows of their own; a source filter shows them anyway.</summary>
+    [BindProperty(SupportsGet = true)] public bool Copies { get; set; }
     [BindProperty(SupportsGet = true)] public string? Sort { get; set; }
     [BindProperty(SupportsGet = true)] public int P { get; set; } = 1;
 
-    public Organization Organization { get; private set; } = null!;
+    public Organization Organization { get; internal set; } = null!;
     public AccountListRow[] Rows { get; private set; } = [];
     public IReadOnlyDictionary<long, IReadOnlySet<long>> Self { get; private set; } = new Dictionary<long, IReadOnlySet<long>>();
+    /// <summary>For the AD accounts on the page: their Entra copies, which are not reviewed themselves.</summary>
+    public ILookup<long, LinkedGroup> CopiesOf { get; private set; } = Array.Empty<LinkedGroup>().ToLookup(c => c.Id);
     public SourceInfo[] Sources { get; private set; } = [];
     /// <summary>The first eligible owners for the bulk picker without script; with script it searches.</summary>
     public OwnerChoice[] OwnerChoices { get; private set; } = [];
@@ -60,7 +64,7 @@ public sealed class AccountsModel(AcreDb db, OrganizationService organization, A
     public string SortKey => SortOrDefault.TrimStart('-');
     public bool Descending => SortOrDefault.StartsWith('-');
     public bool Filtered => Q is not null || SourceId is not null || FolderId is not null || OwnerId is not null || Assignment is not null || State is not null || Review is not null ||
-        Unused is not null || IncludeRemoved;
+        Unused is not null || IncludeRemoved || Copies;
 
     public async Task<IActionResult> OnGetAsync(CancellationToken ct) => Valid() ? await ShowAsync(ct) : BadRequest();
 
@@ -124,7 +128,7 @@ public sealed class AccountsModel(AcreDb db, OrganizationService organization, A
         return new Dictionary<string, string?>
         {
             ["q"] = Q, ["sourceId"] = Number(SourceId), ["folderId"] = Number(FolderId), ["sub"] = FolderId is > 0 ? On(Sub) : null,
-            ["ownerId"] = Number(OwnerId), ["assignment"] = Assignment, ["state"] = State, ["review"] = Review, ["unused"] = Number(Unused), ["includeRemoved"] = On(IncludeRemoved),
+            ["ownerId"] = Number(OwnerId), ["assignment"] = Assignment, ["state"] = State, ["review"] = Review, ["unused"] = Number(Unused), ["includeRemoved"] = On(IncludeRemoved), ["copies"] = On(Copies),
             ["sort"] = SortOrDefault == "name" ? null : SortOrDefault, ["p"] = withPage && P > 1 ? Number(P) : null, ["size"] = Number(SizeRoute)
         };
     }
@@ -203,6 +207,15 @@ public sealed class AccountsModel(AcreDb db, OrganizationService organization, A
         Rows = HasNext ? page[..Size] : page;
         Organization = await Organization.LoadAsync(db, Rows.Select(r => r.Row.Setting?.OwnerId), ct);
         Self = await AccountLinks.SelfAsync(db, Rows.Select(r => r.Row.Group.Id).ToArray(), ct);
+        var shown = Rows.Select(r => r.Row.Group.Id).ToArray();
+        CopiesOf = (await (from link in AccountLinks.Query(db)
+                           where shown.Contains(link.OriginalId)
+                           join copy in db.Objects on link.CopyId equals copy.Id
+                           join source in db.Sources on copy.SourceId equals source.Id
+                           where !copy.Missing
+                           orderby source.Name, copy.Id
+                           select new { link.OriginalId, copy.Id, copy.Name, Source = source.Name }).ToArrayAsync(ct))
+            .ToLookup(c => c.OriginalId, c => new LinkedGroup(c.Id, c.Name, c.Source));
         if (Rows.Length > 0)
             OwnerChoices = await Organization.PickAsync(db, null, ct);
         Sources = await db.Sources.AsNoTracking().OrderBy(s => s.Name).ThenBy(s => s.Id)
@@ -213,7 +226,7 @@ public sealed class AccountsModel(AcreDb db, OrganizationService organization, A
     }
 
     // Needs the organization for the folder filters.
-    private IQueryable<AccountListRow> Query() => Sorted(Filter((Unused is { } days
+    internal IQueryable<AccountListRow> Query() => Sorted(Filter((Unused is { } days
         ? UnusedSince(AdminQueries.Accounts(db), clock.GetUtcNow().AddDays(-days)) : AdminQueries.Accounts(db)).Select(row => new AccountListRow
     {
         Row = row,
@@ -251,8 +264,13 @@ public sealed class AccountsModel(AcreDb db, OrganizationService organization, A
             var pattern = AdminInput.SearchPattern(search);
             rows = rows.Where(r => EF.Functions.ILike(r.Row.Group.Name, pattern) || EF.Functions.ILike(r.Row.Group.ExternalId, pattern) ||
                 (r.Row.Group.Login != null && EF.Functions.ILike(r.Row.Group.Login, pattern)) ||
-                (r.Row.Group.Address != null && EF.Functions.ILike(r.Row.Group.Address, pattern)));
+                (r.Row.Group.Address != null && EF.Functions.ILike(r.Row.Group.Address, pattern)) ||
+                // The copy has no row of its own, so its sign-in name leads to the AD account.
+                AccountLinks.Query(db).Any(l => l.OriginalId == r.Row.Group.Id && db.Objects.Any(c => c.Id == l.CopyId && !c.Missing &&
+                    c.Login != null && EF.Functions.ILike(c.Login, pattern))));
         }
+        if (!Copies && SourceId is null)
+            rows = rows.Where(r => r.Row.LinkedToId == null);
         if (SourceId is { } source)
             rows = rows.Where(r => r.Row.Source.Id == source);
         if (FolderId == 0)

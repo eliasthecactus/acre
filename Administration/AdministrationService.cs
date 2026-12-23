@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Acre.Administration;
 
-public sealed record DefaultsInput(string? FallbackEmail, string? BaseUrl, int SnapshotHours, int RetentionDays, string? Language);
+public sealed record DefaultsInput(string? FallbackEmail, string? BaseUrl, int SnapshotHours, int RetentionDays, string? Language, bool FallbackLinks = true);
 
 /// <summary>Organization-wide defaults: fallback and alert mailbox, canonical URL, freshness, retention and language.</summary>
 public sealed class AdministrationService(AcreDb db, AuditLog audit, SmtpSettings smtp, SiteDefaults defaults, WorkerSignal signal)
@@ -32,12 +32,14 @@ public sealed class AdministrationService(AcreDb db, AuditLog audit, SmtpSetting
             var settings = await db.Settings.SingleAsync(ct);
             var fallbackChanged = settings.FallbackEmail != fallback;
             reroute = fallbackChanged || settings.BaseUrl != baseUrl || settings.SnapshotHours != input.SnapshotHours;
-            changed = reroute || settings.RetentionDays != input.RetentionDays || settings.Language != language;
+            changed = reroute || settings.RetentionDays != input.RetentionDays || settings.Language != language ||
+                settings.FallbackLinks != input.FallbackLinks;
             settings.FallbackEmail = fallback!;
             settings.BaseUrl = baseUrl;
             settings.SnapshotHours = input.SnapshotHours;
             settings.RetentionDays = input.RetentionDays;
             settings.Language = language;
+            settings.FallbackLinks = input.FallbackLinks;
             if (fallbackChanged)
                 await smtp.InvalidateTestAsync(settings, ct);
             if (changed)

@@ -25,9 +25,9 @@
     [
         ("folders", "secondary", Ui.Number(selected is null ? insights.AllFolders : insights.Subfolders), "folders.stat.folders",
             selected is null || insights.AllFolders == insights.Subfolders ? null : Ui.T("folders.stat.folders-all", insights.AllFolders)),
-        ("users-group", "primary", Ui.Number(insights.SubtreeGroups), "folders.stat.groups",
-            (selected is null ? Ui.T("folders.stat.unplaced", insights.UnplacedGroups) : Ui.T("folders.stat.groups-direct", insights.DirectGroups)) +
-            (insights.Accounts > 0 ? " · " + Ui.T("folders.stat.accounts", insights.Accounts) : "")),
+        ("users-group", "primary", Ui.Number(insights.Items), "folders.stat.groups",
+            (insights.Accounts > 0 ? Ui.T("folders.stat.accounts", insights.Accounts) + " · " : "") +
+            (selected is null ? Ui.T("folders.stat.unplaced", insights.DirectItems) : Ui.T("folders.stat.groups-direct", insights.DirectItems))),
         ("users", "secondary", Ui.Number(insights.Members), "folders.stat.members", null),
         ("clipboard-check", "azure", Ui.Number(insights.OpenReviews), "folders.stat.open", null),
         ("hourglass", insights.OverdueReviews > 0 ? "red" : "secondary", Ui.Number(insights.OverdueReviews), "folders.stat.overdue", null),
@@ -242,11 +242,11 @@
                         <div class="card-actions"><a class="btn btn-sm" asp-page="Groups" asp-route-folderId="0"><icon name="folder" class="me-1" /> @Ui.T("folders.unplaced-move")</a></div>
                     }
                 </div>
-                @if (insights.Unplaced.Length == 0)
+                @if (insights.DirectItems == 0)
                 {
                     <div class="card-body text-secondary">@Ui.T("folders.unplaced-none")</div>
                 }
-                else
+                else if (insights.Unplaced.Length > 0)
                 {
                     <div class="list-group list-group-flush">
                         @foreach (var group in insights.Unplaced)
@@ -392,13 +392,13 @@
                 <div class="card-body">
                     <label class="form-label required" for="ignore-reason">@Ui.T("folders.ignore-reason")</label>
                     <input id="ignore-reason" name="ignoreReason" value="@selected.IgnoreReason" class="form-control" maxlength="@Folder.IgnoreReasonLength" required autocomplete="off" />
-                    <div class="form-hint">@(selected.IgnoreReason is null ? Ui.T("folders.ignore-effect", insights.SubtreeGroups + insights.Accounts, insights.OpenReviews) : Ui.T("folders.unignore-hint"))</div>
+                    <div class="form-hint">@(selected.IgnoreReason is null ? Ui.T("folders.ignore-effect", insights.Items, insights.OpenReviews) : Ui.T("folders.unignore-hint"))</div>
                 </div>
                 <div class="card-footer d-flex flex-wrap justify-content-end gap-2">
                     @if (selected.IgnoreReason is null)
                     {
                         <button type="submit" name="ignore" value="true" class="btn btn-primary"
-                                data-confirm="@Ui.T("folders.ignore-confirm", insights.SubtreeGroups + insights.Accounts, insights.OpenReviews)"><icon name="filter-off" class="me-1" /> @Ui.T("folders.ignore-submit")</button>
+                                data-confirm="@Ui.T("folders.ignore-confirm", insights.Items, insights.OpenReviews)"><icon name="filter-off" class="me-1" /> @Ui.T("folders.ignore-submit")</button>
                     }
                     else
                     {

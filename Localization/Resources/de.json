@@ -730,8 +730,6 @@
   "pref.theme.light": "Hell",
   "pref.theme.dark": "Dunkel",
   "pref.theme.auto": "Wie System",
-  "footer.acre": "Acre Zugriffsprüfungen",
-  "footer.powered": "Betrieben mit Acre",
   "footer.support": "Fragen? Kontakt:",
   "tz.region.UTC": "Koordinierte Weltzeit",
   "tz.region.Africa": "Afrika",
@@ -2205,7 +2203,7 @@
   "rules.target": "Diese Regel ordnet ein",
   "rules.target-hint": "Bei Konten gelten die Muster für den Anzeigenamen und den Anmeldenamen.",
   "rules.type-hint": "Hat bei Regeln für Konten keine Wirkung.",
-  "folders.stat.accounts": "{0:N0} Konto/Konten",
+  "folders.stat.accounts": "davon {0:N0} Konto/Konten",
   "folders.show-accounts": "Konten anzeigen",
   "owner.accounts": "{0:N0} Konto/Konten zu überprüfen",
   "reviews.account": "Konto:",
@@ -2280,5 +2278,11 @@
   "audit.action.account.owner.clear": "Verantwortliche Person des Kontos entfernt",
   "audit.action.account.schedule.change": "Zeitplan des Kontos geändert",
   "audit.action.account.schedule.pause": "Zeitplan des Kontos pausiert",
-  "audit.action.account.schedule.resume": "Zeitplan des Kontos fortgesetzt"
+  "audit.action.account.schedule.resume": "Zeitplan des Kontos fortgesetzt",
+  "accounts.filter.copies": "Entra-Kopien einzeln anzeigen",
+  "accounts.copy-title": "Dasselbe Konto, aus dem AD nach Entra synchronisiert. Die Überprüfung des AD-Kontos gilt auch dafür.",
+  "sched.next-via-account": "Über das AD-Konto:",
+  "sched.next-via-group": "Über die AD-Gruppe:",
+  "settings.fallback-links": "Link zur Administration in Mails an dieses Postfach",
+  "settings.fallback-links-hint": "Gilt für Zusammenfassungen von Überprüfungen, geänderte Mitglieder und Meldungen. Die Links funktionieren nur für Personen, die sich in der Administration anmelden können."
 }

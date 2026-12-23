@@ -37,19 +37,65 @@
             <div class="card-header"><h2 class="card-title">@Ui.T("account.details")</h2></div>
             <div class="card-body">
                 <partial name="_AccountFacts" model="AccountFacts.Of(Model.Data.Account!, account.Missing)" />
-                @if (Model.Copies.Length > 0)
-                {
-                    <div class="mt-3">
-                        <div class="datagrid-title">@Ui.T("group.linked-copies")</div>
-                        @foreach (var copy in Model.Copies)
-                        {
-                            <div><a asp-page="DirectoryAccount" asp-route-id="@copy.Id">@copy.Name</a> <span class="text-secondary small"><icon name="cloud" class="icon-sm" /> @copy.Source</span></div>
-                        }
+                <div class="datagrid datagrid-1 mt-4">
+                    @if (Model.Copies.Length > 0)
+                    {
+                        <div class="datagrid-item">
+                            <div class="datagrid-title">@Ui.T("group.linked-copies")</div>
+                            <div class="datagrid-content">
+                                @foreach (var copy in Model.Copies)
+                                {
+                                    <div>
+                                        <a asp-page="DirectoryAccount" asp-route-id="@copy.Id">@copy.Name</a>
+                                        <div class="text-secondary small"><icon name="cloud" class="icon-sm" /> @copy.Source</div>
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                    }
+                    @if (linked is null)
+                    {
+                        <div class="datagrid-item">
+                            <div class="datagrid-title">@Ui.T("group.owner")</div>
+                            <div class="datagrid-content">
+                                @if (Model.Owner.UserId is { } ownerId)
+                                {
+                                    <a asp-page="Owner" asp-route-id="@ownerId">@Model.Owner.Name(Ui)</a>
+                                }
+                                else
+                                {
+                                    @Model.Owner.Name(Ui)
+                                }
+                                @if (Model.Owner.FromFolder is { } from)
+                                {
+                                    <div class="small">@Ui.T("owner.inherited-from") <a asp-page="Folders" asp-route-id="@from.Id">@Model.Organization.Path(from.Id, Ui)</a></div>
+                                }
+                                <div class="text-secondary small">@Model.Owner.Status(Ui)</div>
+                                @if (Model.OwnAccount)
+                                {
+                                    <div class="text-secondary small">@Ui.T("account.own")</div>
+                                }
+                            </div>
+                        </div>
+                    }
+                    <div class="datagrid-item">
+                        <div class="datagrid-title">@Ui.T("sched.next")</div>
+                        <div class="datagrid-content">
+                            @if (linked is not null)
+                            {
+                                <a asp-page="DirectoryAccount" asp-route-id="@linked.Id">@Ui.T("sched.next-via-account")</a>
+                            }
+                            <partial name="_NextReview" model="Model.Upcoming" />
+                            @if (linked is null && account.Enabled == false && !account.Missing)
+                            {
+                                <span class="badge bg-red-lt">@Ui.T("account.disabled")</span>
+                            }
+                        </div>
                     </div>
-                }
-                <div class="mt-3">
-                    <div class="datagrid-title">@Ui.T("group.object-id")</div>
-                    <code class="text-break">@account.ExternalId</code>
+                    <div class="datagrid-item">
+                        <div class="datagrid-title">@Ui.T("group.object-id")</div>
+                        <div class="datagrid-content"><code class="text-break">@account.ExternalId</code></div>
+                    </div>
                 </div>
             </div>
         </div>
@@ -60,37 +106,6 @@
             </div>
             <div class="card-body">
                 <div class="datagrid datagrid-1">
-                    @if (Model.Reviewable)
-                    {
-                        <div class="datagrid-item">
-                            <div class="datagrid-title">@Ui.T("accounts.col.reviewer")</div>
-                            <div class="datagrid-content">
-                                @if (Model.Owner.UserId is { } ownerId)
-                                {
-                                    <a asp-page="Owner" asp-route-id="@ownerId">@Model.Owner.Name(Ui)</a>
-                                }
-                                else
-                                {
-                                    @Ui.T("folders.inherits-nobody")
-                                }
-                                @if (Model.Owner.FromFolder is { } from)
-                                {
-                                    <div class="small">@Ui.T("owner.inherited-from") <a asp-page="Folders" asp-route-id="@from.Id">@Model.Organization.Path(from.Id, Ui)</a></div>
-                                }
-                                @if (Model.OwnAccount)
-                                {
-                                    <div class="text-secondary small">@Ui.T("account.own")</div>
-                                }
-                            </div>
-                        </div>
-                        @if (Model.Upcoming is { } upcoming)
-                        {
-                            <div class="datagrid-item">
-                                <div class="datagrid-title">@Ui.T("sched.next")</div>
-                                <div class="datagrid-content"><partial name="_NextReview" model="upcoming" /></div>
-                            </div>
-                        }
-                    }
                     <div class="datagrid-item">
                         <div class="datagrid-title">@Ui.T("groups.col.reviewed")</div>
                         <div class="datagrid-content">@Ui.Time(Model.Row.Setting?.LastReviewedAt, "groups.never-reviewed")</div>

@@ -72,6 +72,13 @@ public sealed class ScheduleForecast(AcreDb db, TimeProvider time)
         return due;
     }
 
+    /// <summary>When the next scheduled review of one item starts, by its saved schedule.</summary>
+    public async Task<Forecast> ItemAsync(long id, CancellationToken ct)
+    {
+        var saved = await db.GroupSettings.AsNoTracking().Where(g => g.GroupId == id).Select(g => new { g.ScheduleJson, g.PauseReason }).SingleOrDefaultAsync(ct);
+        return await AfterAsync(new ScheduleChange(id, null, saved?.ScheduleJson is { } json ? ScheduleRule.Read(json) : null, saved?.PauseReason is not null), ct);
+    }
+
     /// <summary>Compares the schedules after a change with the ones in force. The rule must be valid.</summary>
     public async Task<Forecast> AfterAsync(ScheduleChange change, CancellationToken ct)
     {

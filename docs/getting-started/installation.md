@@ -25,7 +25,7 @@ Acre, its background worker and PostgreSQL 16 run in **one Linux container**. No
 Pick an exact version or digest from the [GitHub Releases](https://github.com/eliasthecactus/acre/releases) page.
 
 ```sh
-ACRE_IMAGE=ghcr.io/eliasthecactus/acre:1.13.0
+ACRE_IMAGE=ghcr.io/eliasthecactus/acre:1.13.1
 ACRE_VOLUME=acre-data
 
 docker pull "$ACRE_IMAGE"
@@ -34,7 +34,7 @@ docker volume create "$ACRE_VOLUME"
 
 | Tag | Points to |
 | --- | --- |
-| `1.13.0` (also `v1.13.0`) | Exactly this release. Recommended. |
+| `1.13.1` (also `v1.13.1`) | Exactly this release. Recommended. |
 | `1.13` | The newest patch release of 1.13. |
 | `latest` | The newest release. Only for tests. |
 
@@ -125,7 +125,7 @@ The same container as a `compose.yaml`:
 ```yaml
 services:
   acre:
-    image: ghcr.io/eliasthecactus/acre:1.13.0
+    image: ghcr.io/eliasthecactus/acre:1.13.1
     container_name: acre
     restart: unless-stopped
     stop_grace_period: 120s

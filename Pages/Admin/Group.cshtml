@@ -120,13 +120,16 @@
                             </div>
                         </div>
                     }
-                    @if (linked is null)
-                    {
-                        <div class="datagrid-item">
-                            <div class="datagrid-title">@Ui.T("sched.next")</div>
-                            <div class="datagrid-content"><partial name="_NextReview" model="Model.Upcoming" /></div>
+                    <div class="datagrid-item">
+                        <div class="datagrid-title">@Ui.T("sched.next")</div>
+                        <div class="datagrid-content">
+                            @if (linked is not null)
+                            {
+                                <a asp-page="Group" asp-route-id="@linked.Id">@Ui.T("sched.next-via-group")</a>
+                            }
+                            <partial name="_NextReview" model="Model.Upcoming" />
                         </div>
-                    }
+                    </div>
                     <div class="datagrid-item">
                         <div class="datagrid-title">@Ui.T("group.object-id")</div>
                         <div class="datagrid-content"><code class="text-break">@group.ExternalId</code></div>

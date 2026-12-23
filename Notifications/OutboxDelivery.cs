@@ -98,7 +98,7 @@ public sealed class OutboxDelivery(AcreDb db, IEnumerable<IOutboxParticipant> pa
                 return null;
             }
             to = settings.FallbackEmail;
-            message = templates.Digest(open, settings.BaseUrl, SiteDefaults.For(settings), await MailBrand.LoadAsync(db, settings, ct));
+            message = templates.Digest(open, settings.FallbackBaseUrl, SiteDefaults.For(settings), await MailBrand.LoadAsync(db, settings, ct));
         }
         else if (job.Kind == JobKind.Changes)
         {
@@ -114,7 +114,7 @@ public sealed class OutboxDelivery(AcreDb db, IEnumerable<IOutboxParticipant> pa
             // An owner summary goes to one person; the greeting uses the directory user with that address.
             var person = payload.Fallback ? null : await db.Objects.AsNoTracking()
                 .Where(o => o.Kind == ObjectKind.User && !o.Missing && o.Address == payload.To).OrderBy(o => o.Id).FirstOrDefaultAsync(ct);
-            message = templates.Changes(groups, payload.Fallback, payload.Total, settings.BaseUrl, SiteDefaults.For(settings),
+            message = templates.Changes(groups, payload.Fallback, payload.Total, settings.FallbackBaseUrl, SiteDefaults.For(settings),
                 await MailBrand.LoadAsync(db, settings, ct), MailRecipient.Of(person));
         }
         else if (Participant(job.Kind) is { } participant)

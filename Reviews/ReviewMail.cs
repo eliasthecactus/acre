@@ -61,7 +61,7 @@ internal sealed class ReviewMail(AcreDb db, ReviewService reviews, AlertService 
         var content = new PacketMailContent(kind, fallback, named.Length, open.Length,
             // Each section lists as many, so a long one cannot hide the other.
             named.GroupBy(r => r.Account).SelectMany(g => g.Take(PacketMailContent.ListLimit)).Select(r => new PacketMailGroup(r.Name, r.Source, r.Account)).ToArray(),
-            reminder ? named.Min(r => r.Deadline) : null, named.Max(r => r.ResponseDays), link, reasons, settings.BaseUrl,
+            reminder ? named.Min(r => r.Deadline) : null, named.Max(r => r.ResponseDays), link, reasons, settings.FallbackBaseUrl,
             fallback ? null : MailRecipient.Of(await db.Objects.AsNoTracking().SingleOrDefaultAsync(o => o.Id == packet.OwnerId, ct)),
             named.Count(r => r.Account));
         var payload = reminder ? null : JsonSerializer.Serialize(named.Select(r => r.Id).ToArray());

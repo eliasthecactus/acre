@@ -283,7 +283,8 @@ public sealed class FoldersModel(AcreDb db, OrganizationService organization, Ac
 
         var groups = await AdminQueries.Groups(db).Where(g => !g.Group.Missing && !g.Group.Foreign)
             .Select(g => new { g.Group.Id, FolderId = g.Setting == null ? null : g.Setting.FolderId }).ToArrayAsync(ct);
-        var accounts = await AdminQueries.Accounts(db).Where(a => !a.Group.Missing && !a.Group.Foreign)
+        // An Entra copy has no row of its own in the list of accounts, so it does not count either.
+        var accounts = await AdminQueries.Accounts(db).Where(a => !a.Group.Missing && !a.Group.Foreign && a.LinkedToId == null)
             .Select(a => new { a.Group.Id, FolderId = a.Setting == null ? null : a.Setting.FolderId }).ToArrayAsync(ct);
         var counts = groups.Concat(accounts).GroupBy(g => g.FolderId ?? 0).ToDictionary(g => g.Key, g => g.Count());
         Tree = new FolderTree(Organization.Folders.ToLookup(f => f.ParentId ?? 0), counts, 0, id, Organization);
@@ -303,7 +304,7 @@ public sealed class FoldersModel(AcreDb db, OrganizationService organization, Ac
             : Organization.Folders.Select(f => f.Id).ToHashSet();
         var inSubtree = Selected is null ? groups : groups.Where(g => g.FolderId is { } f && subtree.Contains(f)).ToArray();
         var ids = inSubtree.Select(g => g.Id).ToArray();
-        var direct = inSubtree.Count(g => g.FolderId == Selected?.Id);
+        var direct = groups.Concat(accounts).Count(i => i.FolderId == Selected?.Id);
         var members = await db.Edges.AsNoTracking().Where(e => ids.Contains(e.GroupId)).Select(e => e.MemberId).Distinct().CountAsync(ct);
 
         var accountIds = accounts.Where(a => Selected is null || (a.FolderId is { } f && subtree.Contains(f))).Select(a => a.Id).ToArray();
@@ -330,7 +331,7 @@ public sealed class FoldersModel(AcreDb db, OrganizationService organization, Ac
         {
             Subfolders = Organization.Folders.Count(f => f.ParentId == Selected?.Id),
             AllFolders = subtree.Count - (Selected is null ? 0 : 1),
-            DirectGroups = direct,
+            DirectItems = direct,
             SubtreeGroups = ids.Length,
             Accounts = accountIds.Length,
             Members = members,
@@ -407,8 +408,11 @@ public sealed class FolderInsights
 {
     public int Subfolders { get; init; }
     public int AllFolders { get; init; }
-    public int DirectGroups { get; init; }
+    /// <summary>Groups and accounts directly in the folder, or directly in the root.</summary>
+    public int DirectItems { get; init; }
     public int SubtreeGroups { get; init; }
+    /// <summary>Everything that is reviewed in the folder and below it: groups and accounts.</summary>
+    public int Items => SubtreeGroups + Accounts;
     /// <summary>Accounts in the folder and below it.</summary>
     public int Accounts { get; init; }
     public int Members { get; init; }

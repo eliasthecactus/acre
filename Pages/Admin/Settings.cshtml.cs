@@ -63,7 +63,7 @@ public sealed class SettingsModel(AcreDb db, AdministrationService administratio
         SaveAsync(async () =>
         {
             if (!await administration.SaveDefaultsAsync(new DefaultsInput(defaults.FallbackEmail, defaults.BaseUrl,
-                    defaults.SnapshotHours, defaults.RetentionDays, defaults.Language), Actor, ct))
+                    defaults.SnapshotHours, defaults.RetentionDays, defaults.Language, defaults.FallbackLinks), Actor, ct))
                 return "notice.no-changes";
             // A new public host needs a matching certificate (Acre's own) or raises an alert (an uploaded one).
             await certificates.MaintainAsync(ct);
@@ -184,7 +184,7 @@ public sealed class SettingsModel(AcreDb db, AdministrationService administratio
         Defaults = new DefaultsForm
         {
             FallbackEmail = settings.FallbackEmail, BaseUrl = settings.BaseUrl, SnapshotHours = settings.SnapshotHours,
-            RetentionDays = settings.RetentionDays, Language = settings.Language
+            RetentionDays = settings.RetentionDays, Language = settings.Language, FallbackLinks = settings.FallbackLinks
         };
         Schedule = posted ?? ScheduleInput.From(ScheduleRule.Read(settings.ScheduleJson));
         if (Tab == "schedule")
@@ -225,6 +225,7 @@ public sealed class SettingsModel(AcreDb db, AdministrationService administratio
     public sealed class DefaultsForm
     {
         [Required(ErrorMessage = "val.required"), StringLength(320, ErrorMessage = "val.length"), Display(Name = "field.fallback-email")] public string? FallbackEmail { get; set; }
+        public bool FallbackLinks { get; set; }
         [Required(ErrorMessage = "val.required"), StringLength(2048, ErrorMessage = "val.length"), Display(Name = "field.base-url")] public string? BaseUrl { get; set; }
         [Range(1, 8760, ErrorMessage = "val.range"), Display(Name = "field.snapshot-hours")] public int SnapshotHours { get; set; }
         [Range(1, 36500, ErrorMessage = "val.range"), Display(Name = "field.retention-days")] public int RetentionDays { get; set; }

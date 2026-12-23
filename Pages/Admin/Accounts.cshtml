@@ -114,6 +114,10 @@
                     <input type="checkbox" name="includeRemoved" value="true" class="form-check-input" checked="@(Model.IncludeRemoved ? "checked" : null)" />
                     <span class="form-check-label">@Ui.T("accounts.filter.removed")</span>
                 </label>
+                <label class="form-check form-switch m-0" title="@Ui.T("accounts.copy-title")">
+                    <input type="checkbox" name="copies" value="true" class="form-check-input" checked="@(Model.Copies ? "checked" : null)" />
+                    <span class="form-check-label">@Ui.T("accounts.filter.copies")</span>
+                </label>
                 @if (Model.Filtered || sorted)
                 {
                     <a class="ms-auto" asp-page="Accounts"><icon name="x" /> @Ui.T("common.clear-filters")</a>
@@ -158,6 +162,10 @@
                             <a class="fw-medium" asp-page="DirectoryAccount" asp-route-id="@row.Group.Id">@row.Group.Name</a>
                             <div class="text-secondary small text-break">@row.Group.Login</div>
                             <div class="text-secondary small"><icon name="@SourceIcons.For(row.Source.Kind)" class="icon-sm" /> @row.Source.Name</div>
+                            @foreach (var copy in Model.CopiesOf[row.Group.Id])
+                            {
+                                <div class="small"><a class="text-secondary" asp-page="DirectoryAccount" asp-route-id="@copy.Id" title="@Ui.T("accounts.copy-title")"><icon name="cloud" class="icon-sm" /> @copy.Source</a></div>
+                            }
                         </td>
                         <td class="text-secondary">
                             <icon name="folder" class="icon-sm" /> @Model.Organization.Path(folderId, Ui)

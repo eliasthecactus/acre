@@ -1217,7 +1217,7 @@ public sealed class PacketFlowTests : IAsyncLifetime
             var entra = new DirectorySource { Kind = DirectoryKind.Entra, Name = "tenant", LastSuccessAt = Start };
             db.Sources.Add(entra);
             await db.SaveChangesAsync();
-            db.Objects.Add(new DirectoryObject { SourceId = entra.Id, ExternalId = "copy", Kind = ObjectKind.User, Name = "Copy of A", Enabled = true, Sid = "S-1" });
+            db.Objects.Add(new DirectoryObject { SourceId = entra.Id, ExternalId = "copy", Kind = ObjectKind.User, Name = "Copy of A", Login = "a@tenant.test", Enabled = true, Sid = "S-1" });
             await db.SaveChangesAsync();
             await db.Objects.Where(o => o.ExternalId == "owner-a").ExecuteUpdateAsync(u => u.SetProperty(o => o.Sid, "S-1"));
         });
@@ -1227,8 +1227,48 @@ public sealed class PacketFlowTests : IAsyncLifetime
         await ScheduleSyncedAsync();
         Assert.Equal("owner-a", (await AccountReviewsAsync()).Keys.Single());
 
+        // In the list, both are one row, unless the copies are asked for.
+        Task<string[]> ListedAsync(Action<Acre.Pages.Admin.AccountsModel> filter) => CountAsync(async db =>
+        {
+            var model = new Acre.Pages.Admin.AccountsModel(db, null!, null!, clock) { Organization = await Acre.Pages.Admin.Organization.LoadAsync(db, [], default) };
+            filter(model);
+            return await model.Query().Select(r => r.Row.Group.ExternalId).ToArrayAsync();
+        });
+        var tenant = await CountAsync(db => db.Sources.Where(s => s.Kind == DirectoryKind.Entra).Select(s => s.Id).SingleAsync());
+        Assert.DoesNotContain("copy", await ListedAsync(_ => { }));
+        Assert.Contains("copy", await ListedAsync(m => m.Copies = true));
+        Assert.Equal("copy", Assert.Single(await ListedAsync(m => m.SourceId = tenant)));
+        Assert.Equal("owner-a", Assert.Single(await ListedAsync(m => m.Q = "a@tenant")));
+
         // Ignoring the AD account ignores the person: the copy does not step in.
         await WithDbAsync(db => db.GroupSettings.Where(g => g.GroupId == ids["owner-a"]).ExecuteUpdateAsync(u => u.SetProperty(g => g.FolderId, ids["ignored"])));
+
+        // The folder page counts accounts as review items: the same number in the tree and in the overview, without copies.
+        await using (var scope = services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AcreDb>();
+            var folder = new Acre.Pages.Admin.FoldersModel(db, null!, new ScheduleForecast(db, clock));
+            await folder.OnGetAsync(ids["ignored"], default);
+            var placed = await db.GroupSettings.CountAsync(g => g.FolderId == ids["ignored"] && db.Objects.Any(o => o.Id == g.GroupId && o.ExternalId != "copy"));
+            Assert.True(placed > 0);
+            Assert.Equal((placed, placed, placed, 0), (folder.Tree.Counts[ids["ignored"]], folder.Insights.Items, folder.Insights.DirectItems, folder.Insights.SubtreeGroups));
+            await db.GroupSettings.Where(g => g.GroupId == ids["copy"]).ExecuteUpdateAsync(u => u.SetProperty(g => g.FolderId, ids["ignored"]));
+            await folder.OnGetAsync(ids["ignored"], default);
+            Assert.Equal((placed, placed), (folder.Tree.Counts[ids["ignored"]], folder.Insights.Items));
+
+            // The next review of the AD account, also shown for its copy: none while it is ignored, or while it is paused.
+            var forecast = new ScheduleForecast(db, clock);
+            var ignored = await forecast.ItemAsync(ids["owner-a"], default);
+            Assert.Equal((true, 0), (ignored.Ignored, ignored.Next.Count));
+            var item = db.GroupSettings.Where(g => g.GroupId == ids["owner-a"]);
+            await item.ExecuteUpdateAsync(u => u.SetProperty(g => g.FolderId, ids["staff"]).SetProperty(g => g.PauseReason, "Leave"));
+            var paused = await forecast.ItemAsync(ids["owner-a"], default);
+            Assert.Equal((false, true, 0), (paused.Ignored, paused.Paused, paused.Next.Count));
+            await item.ExecuteUpdateAsync(u => u.SetProperty(g => g.PauseReason, (string?)null));
+            Assert.NotEmpty((await forecast.ItemAsync(ids["owner-a"], default)).Next);
+            await item.ExecuteUpdateAsync(u => u.SetProperty(g => g.FolderId, ids["ignored"]));
+            await db.GroupSettings.Where(g => g.GroupId == ids["copy"]).ExecuteUpdateAsync(u => u.SetProperty(g => g.FolderId, ids["staff"]));
+        }
         clock.Advance(TimeSpan.FromDays(31));
         await ScheduleSyncedAsync();
         Assert.Equal((1, ReviewState.Cancelled), ((await AccountReviewsAsync()).Count, (await AccountReviewsAsync())["owner-a"].State));

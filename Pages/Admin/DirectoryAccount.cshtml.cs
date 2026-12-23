@@ -30,7 +30,7 @@ public sealed class DirectoryAccountModel(AcreDb db, OrganizationService organiz
     public LinkedGroup[] Copies { get; private set; } = [];
     public OwnerPicker Picker { get; private set; } = null!;
     public ItemSchedule ScheduleCard { get; private set; } = null!;
-    public Forecast? Upcoming { get; private set; }
+    public Forecast Upcoming { get; private set; } = null!;
     public Acre.Data.Review? ActiveReview { get; private set; }
     public long? FolderId => Row.Setting?.FolderId;
     public bool Reviewable => !Row.Group.Missing && Row.Source.Enabled && Row.Group.Enabled != false && Ignoring is null && LinkedTo is null;
@@ -146,8 +146,8 @@ public sealed class DirectoryAccountModel(AcreDb db, OrganizationService organiz
         var current = await SchedulePreview.ForAsync(forecasts, saved, id, null, null, ct);
         ScheduleCard = new ItemSchedule(posted ?? saved, preview ?? current, row.Setting, scheduleFolder is { } from ? Organization.Path(from, Ui) : null,
             Url.Page("DirectoryAccount", "SchedulePreview", new { id })!, Account: true);
-        if (Reviewable)
-            Upcoming = current.Forecast ?? await forecasts.AfterAsync(new ScheduleChange(id, null, null), ct);
+        // The review of the AD account covers its copy.
+        Upcoming = await forecasts.ItemAsync(LinkedTo?.Id ?? id, ct);
         return Page();
     }
 

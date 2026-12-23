@@ -22,7 +22,8 @@ reminder after 5 days.
 
 Below the fields, Acre lists the next three dates of the schedule with their weekday, and updates them while you edit.
 The page of a review item or folder also shows its **Next review**, with inherited schedules and pauses taken into
-account. *Starts shortly* means that the review is due and starts within the next minutes.
+account. *Starts shortly* means that the review is due and starts within the next minutes. *None* comes with the reason:
+ignored, paused or, for an account, disabled. The Entra copy of an AD account or group shows the next review of the original.
 
 The dates cover scheduled reviews only. A manual review, or a membership change set to *Start a review*, can start
 one sooner.

@@ -151,7 +151,6 @@ public sealed class GroupModel(AcreDb db, OrganizationService organization, Revi
         var schedule = row.Setting?.ScheduleJson;
         Schedule = ScheduleInput.From(ScheduleRule.Read(schedule ?? inheritedSchedule ?? settings.ScheduleJson), schedule is not null, row.Setting?.PauseReason);
         var current = await SchedulePreview.ForAsync(forecasts, Schedule, id, null, null, ct);
-        Upcoming = current.Forecast ?? await forecasts.AfterAsync(new ScheduleChange(id, null, null), ct);
         Preview = preview ?? current;
         Schedule = posted ?? Schedule;
         var (inheritedPolicy, policyFolder) = FolderInheritance.Policy(folders, FolderId);
@@ -161,6 +160,8 @@ public sealed class GroupModel(AcreDb db, OrganizationService organization, Revi
             (r.State == ReviewState.Open || r.State == ReviewState.Blocked), ct);
         if (row.LinkedToId is { } original)
             LinkedTo = await Linked(db.Objects.Where(o => o.Id == original)).SingleOrDefaultAsync(ct);
+        // The review of the AD group covers its copy.
+        Upcoming = await forecasts.ItemAsync(LinkedTo?.Id ?? id, ct);
         var copies = await GroupLinks.Query(db).Where(l => l.OriginalId == id).Select(l => l.CopyId).Distinct().ToArrayAsync(ct);
         Copies = copies.Length == 0 ? [] : (await Linked(db.Objects.Where(o => copies.Contains(o.Id))).ToArrayAsync(ct))
             .OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(g => g.Id).ToArray();

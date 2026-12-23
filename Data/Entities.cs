@@ -30,7 +30,11 @@ public sealed class Settings
 {
     public int Id { get; set; } = 1;
     public string FallbackEmail { get; set; } = "";
+    /// <summary>Whether mails to the fallback mailbox link to the administration.</summary>
+    public bool FallbackLinks { get; set; } = true;
     public string BaseUrl { get; set; } = "";
+    /// <summary>What the links of mails to the fallback mailbox start with; null while they are off.</summary>
+    public string? FallbackBaseUrl => FallbackLinks ? BaseUrl : null;
     public string Language { get; set; } = "en";
     public string ScheduleJson { get; set; } = ScheduleRule.DefaultJson;
     public int SnapshotHours { get; set; } = 24;

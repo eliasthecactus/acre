@@ -91,6 +91,27 @@ public class MailTests
     }
 
     [Fact]
+    public void Mails_to_the_fallback_mailbox_have_no_links_when_they_are_turned_off()
+    {
+        Assert.Equal("https://acre.example", new Settings { BaseUrl = "https://acre.example" }.FallbackBaseUrl);
+        var off = new Settings { BaseUrl = "https://acre.example", FallbackLinks = false }.FallbackBaseUrl;
+        var f = Cultures.Formatting("de", Zurich);
+        var review = Templates.Packet(new PacketMailContent(PacketMailKind.Invitation, true, 3, 3, [], null, 7, null,
+            [new PacketMailReason(new Msg("route.unowned").Encode(), 3)], off), f);
+        var digest = Templates.Digest([new Alert { Key = "a", Message = new Msg("alert.unowned", 3).Encode(), Link = "/Admin/Groups" }], off, f);
+        ChangeMailGroup[] groups = [new("Finance", "corp", null, [new(ChangeKind.MemberAdded, "Kim")])];
+        var changes = Templates.Changes(groups, true, 1, off, f);
+        foreach (var mail in new[] { review, digest, changes })
+        {
+            Assert.DoesNotContain("/Admin", mail.Body);
+            Assert.DoesNotContain("href=", mail.Html);
+        }
+        Assert.Contains("Keine verantwortliche Person zugewiesen: 3", review.Body);
+        Assert.Contains("3 importierte Prüfobjekt(e)", digest.Html);
+        Assert.Contains("https://acre.example/Admin/Operations?tab=changes", Templates.Changes(groups, true, 1, "https://acre.example", f).Body);
+    }
+
+    [Fact]
     public void Digest_lists_alerts_in_the_reader_language()
     {
         var alerts = new[]

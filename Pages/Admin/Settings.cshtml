@@ -36,6 +36,11 @@
                                 <label class="form-label required" asp-for="Defaults.FallbackEmail">@Ui.T("settings.fallback")</label>
                                 <input asp-for="Defaults.FallbackEmail" class="form-control" type="email" maxlength="320" required />
                                 <div class="form-hint">@Ui.T("settings.fallback-hint")</div>
+                                <label class="form-check form-switch mt-3 mb-0">
+                                    <input asp-for="Defaults.FallbackLinks" class="form-check-input" type="checkbox" />
+                                    <span class="form-check-label">@Ui.T("settings.fallback-links")</span>
+                                </label>
+                                <div class="form-hint">@Ui.T("settings.fallback-links-hint")</div>
                             </div>
                             <div class="col-md-6">
                                 <label class="form-label required" asp-for="Defaults.BaseUrl">@Ui.T("settings.base-url")</label>

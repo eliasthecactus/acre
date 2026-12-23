@@ -136,7 +136,7 @@ public sealed class SmtpSettings(AcreDb db, AlertService alerts, AuditLog audit,
             SampleKind.Reminder => Sample(templates.Packet(await SamplePacketAsync(candidate, f, ct) with
                 { Kind = PacketMailKind.Reminder, Link = null, Deadline = clock.GetUtcNow().AddDays(2) }, f, brand), f),
             SampleKind.Fallback => Sample(templates.Packet(SampleFallback(candidate), f, brand), f),
-            SampleKind.Digest => Sample(templates.Digest(await SampleAlertsAsync(ct), candidate.BaseUrl, f, brand), f),
+            SampleKind.Digest => Sample(templates.Digest(await SampleAlertsAsync(ct), candidate.FallbackBaseUrl, f, brand), f),
             _ => templates.SmtpTest(f, brand)
         };
 
@@ -209,7 +209,7 @@ public sealed class SmtpSettings(AcreDb db, AlertService alerts, AuditLog audit,
 
     private static PacketMailContent SampleFallback(Settings settings) => new(PacketMailKind.Invitation, true, 42, 42, [], null, 7, null,
         [new PacketMailReason(OwnerReasons.Unowned, 37), new PacketMailReason(OwnerReasons.Disabled, 4), new PacketMailReason(OwnerReasons.Missing, 1)],
-        settings.BaseUrl);
+        settings.FallbackBaseUrl);
 
     private async Task<IReadOnlyList<Alert>> SampleAlertsAsync(CancellationToken ct)
     {

@@ -9,7 +9,7 @@ console, the sign-in and review pages and the HTML emails.
 
 | Option | Effect |
 | --- | --- |
-| **Application name** | Replaces "Acre" in the header, page titles, emails and the authenticator entry. The footer then reads "Powered by Acre". |
+| **Application name** | Replaces "Acre" in the header, page titles, emails and the authenticator entry. The footer only shows the version. |
 | **Support contact** | Optional email address shown in the footer of public pages and emails ("Questions? Contact ..."). |
 | **Brand colour** | Buttons, links, active navigation and email buttons. Pick one of the suggestions or any hex colour; a live preview shows the result. Text on email buttons switches between white and black for contrast. |
 | **Neutral tone** | The grey scale of backgrounds and borders: neutral, slate, gray, zinc, stone or mist. |

@@ -63,7 +63,7 @@ review to the fallback mailbox and raises an alert.
 ## Fallback mailbox
 
 The mailbox set in *Settings → General*. It receives reviews that cannot be routed to an owner and the alert
-digests. Instead of individual reviews it gets one summary per occurrence without a link; administrators assign
+digests. Instead of individual reviews it gets one summary per occurrence without a link to a review page; administrators assign
 owners or decide in the console under *Reviews → Fallback*.
 
 ## Review
