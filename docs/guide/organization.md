@@ -21,7 +21,7 @@ The filters combine; every one you set narrows the list further:
 | Folder | Items placed directly in the folder; with **Include subfolders** also those in folders below it. *Root (unplaced)* shows items without a folder. |
 | Owner | Items this person is responsible for: assigned directly, or inherited from a folder whose closest owner is this person. |
 | Assignment | *Assigned directly*, *Inherited from a folder* or *Without an owner* (without [ignored](#ignored-folders) items, which need none). |
-| Review | *Review open*, *Review overdue*, *Never reviewed*, or *Not reviewed for* a number of days (365 by default). Items never reviewed count as not reviewed; both leave out ignored items. *Ignored* shows only items in [ignored folders](#ignored-folders). |
+| Review | *Review open*, *Review overdue*, *Never reviewed*, or *Not reviewed for* a number of days (365 by default). Items never reviewed count as not reviewed; both leave out ignored items and [copies of AD groups](#groups-synchronized-from-ad-to-entra). *Ignored* shows only items in [ignored folders](#ignored-folders). |
 | Include removed | Also items that were removed from their source. |
 
 The list shows the number of direct members and when an owner last decided a review of the item, with a badge for an
@@ -97,6 +97,7 @@ clean up:
 
 - **No sign-in for (days)** finds unused accounts. An account without a recorded sign-in counts from its creation. Sources that give
   no sign-in dates are left out, and dates from AD can be [up to 14 days behind](active-directory.md#what-acre-reads).
+  For an AD account with an Entra copy, the later of the two sign-ins counts.
 - *No longer needed, still active* under **Review** shows accounts that were reported but not disabled yet.
 
 **Export CSV** downloads all accounts that match the filters, up to 100'000, with their details, folder, reviewer and last review
@@ -285,7 +286,7 @@ two groups with the same name are only linked when the Entra group really is syn
 - The **AD group** is reviewed as usual. Its page lists the Entra copies under *Synchronized to Entra*.
 - The **Entra copy** gets no reviews, no change mails and no change reviews of its own, and needs no owner. Its
   members are written from AD, so the review of the AD group covers it. In **Review items** it is marked *From AD* and
-  links to the AD group; it does not count as unowned.
+  links to the AD group; it does not count as unowned or never reviewed.
 - An active review of a review item that becomes a copy is cancelled, with the reason shown on the review.
 
 The link holds only while the AD group is present in an enabled AD source. If you disable or remove that source, or

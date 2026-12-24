@@ -56,11 +56,9 @@ public sealed class OwnerModel(AcreDb db, OrganizationService organization) : Ad
         Id = id;
         var index = await OwnerIndex.LoadAsync(db, ct);
         Person = await Organization.People(db).SingleOrDefaultAsync(p => p.Id == id, ct);
-        Account = await (from user in db.Objects.AsNoTracking()
-                         join source in db.Sources on user.SourceId equals source.Id
-                         where user.Id == id && user.Kind == ObjectKind.User
-                         select new AccountFacts(source.Kind, user.Login, user.Enabled, user.Missing, user.LastSignInAt,
-                             source.SignInsReadAt != null, user.AccountCreatedAt, user.AccountExpiresAt, null, false, null)).SingleOrDefaultAsync(ct);
+        Account = await AdminQueries.Accounts(db).Where(a => a.Group.Id == id)
+            .Select(a => new AccountFacts(a.Source.Kind, a.Group.Login, a.Group.Enabled, a.Group.Missing, a.LastSignInAt,
+                a.Source.SignInsRead, a.Group.AccountCreatedAt, a.Group.AccountExpiresAt, null, false, null)).SingleOrDefaultAsync(ct);
         if (index.Find(id) is { } share)
             Share = share;
         else if (Person is not null && Person.Kind == ObjectKind.User)

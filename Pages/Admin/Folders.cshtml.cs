@@ -309,9 +309,12 @@ public sealed class FoldersModel(AcreDb db, OrganizationService organization, Ac
 
         var accountIds = accounts.Where(a => Selected is null || (a.FolderId is { } f && subtree.Contains(f))).Select(a => a.Id).ToArray();
         var ignored = Organization.Ignored();
-        var unownedAccounts = AdminQueries.Unowned(AdminQueries.ReviewedAccounts(db, ignored), Organization.WithInheritedOwner(), ignored);
-        if (Selected is not null)
-            unownedAccounts = unownedAccounts.Where(a => a.Setting != null && a.Setting.FolderId != null && subtree.Contains(a.Setting.FolderId.Value));
+        // The same rows as in the lists the figures link to.
+        IQueryable<GroupRow> Unowned(IQueryable<GroupRow> items)
+        {
+            var unowned = AdminQueries.Unowned(items, Organization.WithInheritedOwner(), ignored);
+            return Selected is null ? unowned : unowned.Where(i => i.Setting != null && i.Setting.FolderId != null && subtree.Contains(i.Setting.FolderId.Value));
+        }
         long[] reviewed = [.. ids, .. accountIds];
         var reviews = db.Reviews.AsNoTracking().Where(r => reviewed.Contains(r.GroupId));
         var open = await reviews.CountAsync(r => r.State == ReviewState.Open || r.State == ReviewState.Blocked, ct);
@@ -320,10 +323,6 @@ public sealed class FoldersModel(AcreDb db, OrganizationService organization, Ac
         var lastClosed = await reviews.Where(r => r.State == ReviewState.Approved || r.State == ReviewState.IssueReported)
             .MaxAsync(r => r.ClosedAt, ct);
 
-        var settings = await db.GroupSettings.AsNoTracking().Where(s => ids.Contains(s.GroupId))
-            .Select(s => new { s.GroupId, s.OwnerId, s.FolderId }).ToDictionaryAsync(s => s.GroupId, ct);
-        var unowned = ids.Count(g => settings.GetValueOrDefault(g) is not { } s
-            || (Organization.Owner(s.OwnerId, s.FolderId).UserId is null && Organization.Ignoring(s.FolderId) is null));
         var foldersWithoutOwner = Organization.Folders.Where(f => subtree.Contains(f.Id) && f.OwnerId is null && Organization.Ignoring(f.Id) is null).ToArray();
         var incomplete = await db.Objects.AsNoTracking().CountAsync(o => ids.Contains(o.Id) && !o.CoverageComplete, ct);
 
@@ -339,10 +338,10 @@ public sealed class FoldersModel(AcreDb db, OrganizationService organization, Ac
             OverdueReviews = overdue,
             Issues = issues,
             LastClosed = lastClosed,
-            Unowned = unowned,
+            Unowned = await Unowned(AdminQueries.Groups(db).Where(g => !g.Group.Missing && !g.Group.Foreign)).CountAsync(ct),
             UnplacedGroups = groups.Count(g => g.FolderId is null),
             UnplacedAccounts = accounts.Count(a => a.FolderId is null),
-            UnownedAccounts = await unownedAccounts.CountAsync(ct),
+            UnownedAccounts = await Unowned(AdminQueries.ReviewedAccounts(db, ignored)).CountAsync(ct),
             Incomplete = incomplete,
             FoldersWithoutOwner = foldersWithoutOwner
         };

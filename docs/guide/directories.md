@@ -76,6 +76,9 @@ page shows it under **Account**, and so do the page of the [account](organizatio
 
 *None recorded* means that the directory knows of no sign-in. *Not read* means that Acre does not know.
 
+AD does not record sign-ins to Microsoft 365 and other cloud services. For an AD account that is synchronized to Entra ID,
+Acre therefore shows the later of the two sign-ins, if the Entra source reads [sign-in dates](entra-id.md#optional-sign-in-dates).
+
 ## Account matching for applications
 
 Accounts in Abacus, Secret Server and d.velop belong to people who also have an Active Directory or Entra ID account. Acre

@@ -56,7 +56,7 @@ public sealed class OwnerIndex
             .Select(g => new
             {
                 g.Group.Id, g.Group.Name, Source = g.Source.Name, g.Source.Kind,
-                OwnerId = g.Setting == null ? null : g.Setting.OwnerId,
+                Copy = g.LinkedToId != null, OwnerId = g.Setting == null ? null : g.Setting.OwnerId,
                 FolderId = g.Setting == null ? null : g.Setting.FolderId
             }).ToArrayAsync(ct);
 
@@ -67,7 +67,8 @@ public sealed class OwnerIndex
             var (owner, fromFolder) = EffectiveOwner.Resolve(folders, group.OwnerId, group.FolderId);
             if (owner is not { } id)
             {
-                if (FolderInheritance.Ignoring(folders, group.FolderId) is null)
+                // A copy needs no owner: the review of its AD group covers it.
+                if (!group.Copy && FolderInheritance.Ignoring(folders, group.FolderId) is null)
                     ++unowned;
                 continue;
             }

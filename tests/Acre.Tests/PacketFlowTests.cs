@@ -574,7 +574,7 @@ public sealed class PacketFlowTests : IAsyncLifetime
         await MigrateAsync();
         var seeded = await SeedAsync(groups: 13);
         var groups = seeded.Groups;
-        directory.Set("owner-a", OwnerStatus.Enabled, "owner-a@example.test");
+        directory.Set("owner-a", OwnerStatus.Enabled, "Owner-A@Example.test");
         await WithDbAsync(async db =>
         {
             // No scheduled review is due, and this morning's summary already went out.
@@ -582,6 +582,7 @@ public sealed class PacketFlowTests : IAsyncLifetime
             settings.ScheduleJson = ScheduleRule.Write(Rule() with { Start = new DateOnly(2027, 1, 1) });
             settings.ChangeMailSlotAt = new DateTimeOffset(2026, 12, 1, 7, 0, 0, TimeSpan.Zero);
             var owner = await db.Objects.SingleAsync(o => o.ExternalId == "owner-a");
+            (owner.Address, owner.GivenName, owner.Surname) = ("Owner-A@Example.test", "Olivia", "Ammann");
             var folder = new Folder { Name = "Shares", OwnerId = owner.Id, ChangePolicy = ChangePolicy.Mail };
             db.Folders.Add(folder);
             await db.SaveChangesAsync();
@@ -618,6 +619,8 @@ public sealed class PacketFlowTests : IAsyncLifetime
         Assert.Equal(2, jobs.Length);
         await DeliverAsync();
         var ownerMail = transport.To("owner-a@example.test").Single(m => m.Message.Subject.Contains("membership changes"));
+        // Greeted by name, although the directory writes the address with capitals.
+        Assert.Contains("Ammann", ownerMail.Message.Body.Split("\n\n")[0], StringComparison.Ordinal);
         Assert.Contains("Group 0001", ownerMail.Message.Body);
         Assert.Contains("Finance share", ownerMail.Message.Body);
         Assert.Contains("Added: Extra <extra@example.test>", ownerMail.Message.Body);
@@ -1339,6 +1342,67 @@ public sealed class PacketFlowTests : IAsyncLifetime
         Assert.Empty(await UnusedAsync());
         await WithDbAsync(db => db.Sources.ExecuteUpdateAsync(u => u.SetProperty(s => s.SignInsReadAt, Start)));
         Assert.Equal(["member", "owner-a", "owner-c"], (await UnusedAsync()).Order(StringComparer.Ordinal));
+    }
+
+    [DatabaseFact]
+    public async Task A_sign_in_to_the_Entra_copy_counts_for_the_AD_account()
+    {
+        await MigrateAsync();
+        await SeedAsync(groups: 0);
+        var since = Start.AddDays(-90);
+        await WithDbAsync(async db =>
+        {
+            await db.Sources.ExecuteUpdateAsync(u => u.SetProperty(s => s.SignInsReadAt, Start));
+            var entra = new DirectorySource { Kind = DirectoryKind.Entra, Name = "tenant", LastSuccessAt = Start, SignInsReadAt = Start };
+            db.Sources.Add(entra);
+            await db.SaveChangesAsync();
+            // The last sign-ins in AD and in Entra, in days before the start.
+            foreach (var (id, ad, cloud) in new (string, int?, int?)[] { ("member", 200, 1), ("extra", 2, 200), ("owner-a", null, 3), ("owner-b", 200, null), ("owner-c", 200, 100) })
+            {
+                var account = await db.Objects.SingleAsync(o => o.ExternalId == id);
+                (account.Sid, account.LastSignInAt, account.AccountCreatedAt) = ($"S-1-{id}", ad is { } a ? Start.AddDays(-a) : null, Start.AddDays(-900));
+                db.Objects.Add(new DirectoryObject
+                {
+                    SourceId = entra.Id, ExternalId = $"{id}-copy", Kind = ObjectKind.User, Name = id, Enabled = true, Sid = account.Sid,
+                    LastSignInAt = cloud is { } c ? Start.AddDays(-c) : null, AccountCreatedAt = Start.AddDays(-900)
+                });
+            }
+            await db.SaveChangesAsync();
+        });
+        await using var scope = services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AcreDb>();
+        async Task<string> ListedAsync(Action<Acre.Pages.Admin.AccountsModel> filter)
+        {
+            var model = new Acre.Pages.Admin.AccountsModel(db, null!, null!, clock) { Organization = await Acre.Pages.Admin.Organization.LoadAsync(db, [], default) };
+            filter(model);
+            return string.Join(' ', await model.Query().Select(r => r.Row.Group.ExternalId).ToArrayAsync());
+        }
+
+        Assert.Equal("owner-b owner-c", string.Join(' ', (await ListedAsync(m => m.Unused = 90)).Split(' ').Order(StringComparer.Ordinal)));
+        Assert.Equal("member extra owner-a owner-c owner-b", await ListedAsync(m => m.Sort = "-sign-in"));
+        Assert.Equal("owner-b owner-c owner-a extra member", await ListedAsync(m => m.Sort = "sign-in"));
+        // The row of a copy keeps its own date, and a group has none.
+        var rows = await Acre.Pages.Admin.AdminQueries.Accounts(db).ToDictionaryAsync(r => r.Group.ExternalId, r => r.LastSignInAt);
+        Assert.Equal((Start.AddDays(-1), Start.AddDays(-2), Start.AddDays(-200)), (rows["member"], rows["extra"], rows["extra-copy"]));
+        Assert.Null(rows["owner-b-copy"]);
+
+        // The owner sees the same date in the review. The first sign-in to the copy makes a new version, later ones do not.
+        var ids = await db.Objects.Where(o => o.Kind == ObjectKind.User).ToDictionaryAsync(o => o.ExternalId, o => o.Id);
+        async Task<(DateTimeOffset? At, string Fingerprint)> ReviewedAsync(string id)
+        {
+            var (graph, _) = (await AccountData.LoadAsync(db, [ids[id]], default)).Read(ids[id], Start, 24);
+            return (graph!.Data.Account!.LastSignInAt, graph.Fingerprint);
+        }
+        Task<int> SignInAsync(string id, DateTimeOffset? at) => db.Objects.Where(o => o.Id == ids[id]).ExecuteUpdateAsync(u => u.SetProperty(o => o.LastSignInAt, at));
+        Assert.Equal((Start.AddDays(-1), Start.AddDays(-2)), ((await ReviewedAsync("member")).At, (await ReviewedAsync("extra")).At));
+        var first = await ReviewedAsync("owner-a");
+        Assert.Equal(Start.AddDays(-3), first.At);
+        await SignInAsync("owner-a-copy", Start.AddDays(-2));
+        Assert.Equal((Start.AddDays(-2), first.Fingerprint), await ReviewedAsync("owner-a"));
+        await SignInAsync("owner-a-copy", null);
+        var none = await ReviewedAsync("owner-a");
+        Assert.Null(none.At);
+        Assert.NotEqual(first.Fingerprint, none.Fingerprint);
     }
 
     private async Task ExecuteAsync(string sql)
