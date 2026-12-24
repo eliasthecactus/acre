@@ -111,9 +111,9 @@ public sealed class OutboxDelivery(AcreDb db, IEnumerable<IOutboxParticipant> pa
                 return null;
             }
             to = payload.To;
-            // An owner summary goes to one person; the greeting uses the directory user with that address.
+            // An owner summary goes to one person; the greeting uses the directory user with that address, which the job has in lower case.
             var person = payload.Fallback ? null : await db.Objects.AsNoTracking()
-                .Where(o => o.Kind == ObjectKind.User && !o.Missing && o.Address == payload.To).OrderBy(o => o.Id).FirstOrDefaultAsync(ct);
+                .Where(o => o.Kind == ObjectKind.User && !o.Missing && o.Address != null && o.Address.ToLower() == payload.To).OrderBy(o => o.Id).FirstOrDefaultAsync(ct);
             message = templates.Changes(groups, payload.Fallback, payload.Total, settings.FallbackBaseUrl, SiteDefaults.For(settings),
                 await MailBrand.LoadAsync(db, settings, ct), MailRecipient.Of(person));
         }

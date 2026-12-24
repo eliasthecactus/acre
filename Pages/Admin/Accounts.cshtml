@@ -193,7 +193,7 @@
                             }
                         </td>
                         <td class="text-secondary text-nowrap">
-                            @if (row.Group.LastSignInAt is { } signedIn)
+                            @if (row.LastSignInAt is { } signedIn)
                             {
                                 <span title="@Ui.Time(signedIn)">@Ui.Date(DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(signedIn, Ui.Formatting.Zone).DateTime))</span>
                             }

@@ -176,7 +176,7 @@ public sealed class AccountsModel(AcreDb db, OrganizationService organization, A
                 {
                     account.Name, account.Login, account.Address, r.Item.Row.Source.Name,
                     ui.T(account.Missing ? "account.removed" : account.Enabled switch { null => "account.unknown", true => "account.enabled", false => "account.disabled" }),
-                    account.LastSignInAt is { } signedIn ? Csv.Time(ui, signedIn) : ui.T(r.Item.Row.Source.SignInsRead ? "account.no-sign-in" : "account.sign-in-unread"),
+                    r.Item.Row.LastSignInAt is { } signedIn ? Csv.Time(ui, signedIn) : ui.T(r.Item.Row.Source.SignInsRead ? "account.no-sign-in" : "account.sign-in-unread"),
                     Csv.Time(ui, account.AccountCreatedAt), Csv.Time(ui, account.AccountExpiresAt),
                     Organization.Path(r.Item.Row.Setting?.FolderId, ui), Reviewer(r.Item, ui), Csv.Time(ui, r.Item.LastReviewAt),
                     r.Last is null ? null : ui.Choice(r.Last.Choice, account: true), r.Last?.Comment,
@@ -239,16 +239,17 @@ public sealed class AccountsModel(AcreDb db, OrganizationService organization, A
     /// <summary>
     /// Accounts that nobody signed in to since then. One without any sign-in counts from its creation, so a new account is
     /// not taken for an unused one. Sources that give no sign-in dates are left out: nothing is known about their accounts.
+    /// A sign-in to the Entra copy of an AD account counts as well.
     /// </summary>
     internal static IQueryable<GroupRow> UnusedSince(IQueryable<GroupRow> rows, DateTimeOffset since) => rows.Where(r => r.Source.SignInsRead &&
-        (r.Group.LastSignInAt < since || (r.Group.LastSignInAt == null && (r.Group.AccountCreatedAt == null || r.Group.AccountCreatedAt < since))));
+        (r.LastSignInAt < since || (r.LastSignInAt == null && (r.Group.AccountCreatedAt == null || r.Group.AccountCreatedAt < since))));
 
     private IQueryable<AccountListRow> Sorted(IQueryable<AccountListRow> rows) => (SortOrDefault switch
     {
         "-name" => rows.OrderByDescending(r => r.Row.Group.Name),
         // No sign-in and no review count as the longest ago.
-        "sign-in" => rows.OrderBy(r => r.Row.Group.LastSignInAt != null).ThenBy(r => r.Row.Group.LastSignInAt).ThenBy(r => r.Row.Group.Name),
-        "-sign-in" => rows.OrderBy(r => r.Row.Group.LastSignInAt == null).ThenByDescending(r => r.Row.Group.LastSignInAt).ThenBy(r => r.Row.Group.Name),
+        "sign-in" => rows.OrderBy(r => r.Row.LastSignInAt != null).ThenBy(r => r.Row.LastSignInAt).ThenBy(r => r.Row.Group.Name),
+        "-sign-in" => rows.OrderBy(r => r.Row.LastSignInAt == null).ThenByDescending(r => r.Row.LastSignInAt).ThenBy(r => r.Row.Group.Name),
         "reviewed" => rows.OrderBy(r => r.LastReviewAt != null).ThenBy(r => r.LastReviewAt).ThenBy(r => r.Row.Group.Name),
         "-reviewed" => rows.OrderBy(r => r.LastReviewAt == null).ThenByDescending(r => r.LastReviewAt).ThenBy(r => r.Row.Group.Name),
         _ => rows.OrderBy(r => r.Row.Group.Name)
@@ -312,7 +313,8 @@ public sealed class AccountsModel(AcreDb db, OrganizationService organization, A
             "overdue" => rows.Where(r => r.Overdue),
             "reported" => rows.Where(r => r.Reported),
             "ignored" => rows.Where(r => r.Row.Setting != null && r.Row.Setting.FolderId != null && ignored.Contains(r.Row.Setting.FolderId.Value)),
-            "never" => rows.Where(r => r.LastReviewAt == null &&
+            // A copy never has a review of its own: that of the AD account covers it.
+            "never" => rows.Where(r => r.LastReviewAt == null && r.Row.LinkedToId == null &&
                 (r.Row.Setting == null || r.Row.Setting.FolderId == null || !ignored.Contains(r.Row.Setting.FolderId.Value))),
             _ => rows
         };

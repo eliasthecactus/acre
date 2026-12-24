@@ -309,6 +309,8 @@ public sealed class GroupRow
     public GroupSetting? Setting { get; init; }
     /// <summary>For an Entra copy of an AD group or account: that one, which is reviewed in its place.</summary>
     public long? LinkedToId { get; init; }
+    /// <summary>When someone last signed in to the account; for an AD account also to its Entra copy.</summary>
+    public DateTimeOffset? LastSignInAt { get; init; }
 }
 
 internal static class AdminQueries
@@ -316,23 +318,29 @@ internal static class AdminQueries
     internal static IQueryable<GroupRow> Groups(AcreDb db) => Items(db, ObjectKind.Group, GroupLinks.Query(db));
     internal static IQueryable<GroupRow> Accounts(AcreDb db) => Items(db, ObjectKind.User, AccountLinks.Query(db));
 
-    private static IQueryable<GroupRow> Items(AcreDb db, ObjectKind kind, IQueryable<GroupLink> links) =>
-        from item in db.Objects.AsNoTracking()
-        where item.Kind == kind
-        join source in db.Sources.AsNoTracking() on item.SourceId equals source.Id
-        join config in db.GroupSettings.AsNoTracking() on item.Id equals config.GroupId into settings
-        from config in settings.DefaultIfEmpty()
-        select new GroupRow
-        {
-            Group = item,
-            Source = new SourceInfo
-            {
-                Id = source.Id, Name = source.Name, Kind = source.Kind,
-                Enabled = source.Enabled, LastSuccessAt = source.LastSuccessAt, SignInsRead = source.SignInsReadAt != null
-            },
-            Setting = config,
-            LinkedToId = links.Where(l => l.CopyId == item.Id).Min(l => (long?)l.OriginalId)
-        };
+    private static IQueryable<GroupRow> Items(AcreDb db, ObjectKind kind, IQueryable<GroupLink> links)
+    {
+        var signIns = AccountLinks.SignIns(db);
+        return from item in db.Objects.AsNoTracking()
+               where item.Kind == kind
+               join source in db.Sources.AsNoTracking() on item.SourceId equals source.Id
+               join config in db.GroupSettings.AsNoTracking() on item.Id equals config.GroupId into settings
+               from config in settings.DefaultIfEmpty()
+               select new GroupRow
+               {
+                   Group = item,
+                   Source = new SourceInfo
+                   {
+                       Id = source.Id, Name = source.Name, Kind = source.Kind,
+                       Enabled = source.Enabled, LastSuccessAt = source.LastSuccessAt, SignInsRead = source.SignInsReadAt != null
+                   },
+                   Setting = config,
+                   LinkedToId = links.Where(l => l.CopyId == item.Id).Min(l => (long?)l.OriginalId),
+                   // GREATEST ignores a missing date.
+                   LastSignInAt = kind == ObjectKind.User
+                       ? EF.Functions.Greatest(item.LastSignInAt, signIns.Where(s => s.OriginalId == item.Id).Max(s => s.At)) : null
+               };
+    }
 
     /// <summary>The accounts that are reviewed themselves.</summary>
     internal static IQueryable<GroupRow> ReviewedAccounts(AcreDb db, long[] ignored) => Accounts(db).Where(a => !a.Group.Missing && !a.Group.Foreign &&

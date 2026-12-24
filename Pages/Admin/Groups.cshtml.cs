@@ -289,6 +289,9 @@ public sealed class GroupsModel(AcreDb db, OrganizationService organization, Aud
         // Ignored items are not waiting for an owner or a review, so the filters that look for gaps leave them out.
         if ((Unowned ? "none" : Assignment) == "none" || Review is "never" or "older")
             rows = rows.Where(r => r.Row.Setting == null || r.Row.Setting.FolderId == null || !ignored.Contains(r.Row.Setting.FolderId.Value));
+        // A copy never has a review of its own: that of its AD group covers it.
+        if (Review is "never" or "older")
+            rows = rows.Where(r => r.Row.LinkedToId == null);
         switch (Unowned ? "none" : Assignment)
         {
             case "direct":

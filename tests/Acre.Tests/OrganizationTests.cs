@@ -643,6 +643,53 @@ public sealed class OrganizationTests : IAsyncLifetime
     }
 
     [DatabaseFact]
+    public async Task The_Entra_copy_of_a_group_counts_nowhere_as_unowned_or_unreviewed()
+    {
+        var (alice, _) = await SeedPeopleAsync();
+        await WithDbAsync(async db =>
+        {
+            var corp = await db.Sources.FirstAsync();
+            var entra = new DirectorySource { Kind = DirectoryKind.Entra, Name = "tenant", Enabled = true, LastSuccessAt = Start };
+            db.Sources.Add(entra);
+            await db.SaveChangesAsync();
+            DirectoryObject Item(DirectorySource source, string name, string? sid = null) =>
+                new() { SourceId = source.Id, ExternalId = name, Kind = ObjectKind.Group, Name = name, Sid = sid };
+            var finance = Item(corp, "Finance", "S-1-5-21-7-1001");
+            var folder = new Folder { Name = "Nobody" };
+            db.Settings.Add(new Settings { FallbackEmail = "fallback@example.test", BaseUrl = "https://acre.example.test" });
+            var placed = Item(entra, "Placed copy", "S-1-5-21-7-1001");
+            db.AddRange(finance, folder, placed, Item(entra, "Finance copy", "S-1-5-21-7-1001"), Item(entra, "Cloud"));
+            await db.SaveChangesAsync();
+            // The AD group has an owner and was reviewed yesterday, so only the cloud group is left to do.
+            db.GroupSettings.AddRange(new GroupSetting { GroupId = finance.Id, OwnerId = alice, LastReviewedAt = Start.AddDays(-1) },
+                new GroupSetting { GroupId = placed.Id, FolderId = folder.Id });
+            await db.SaveChangesAsync();
+        });
+        await using var scope = services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AcreDb>();
+        var organization = scope.ServiceProvider.GetRequiredService<OrganizationService>();
+        var all = await Pages.Admin.Organization.LoadAsync(db, [], default);
+        async Task<string> ListAsync(Action<Pages.Admin.GroupsModel> filter)
+        {
+            var model = new Pages.Admin.GroupsModel(db, organization, scope.ServiceProvider.GetRequiredService<AuditLog>(), clock);
+            filter(model);
+            return string.Join(',', await model.Matching(all).Select(r => r.Row.Group.Name).ToArrayAsync());
+        }
+
+        Assert.Equal("Cloud,Finance,Finance copy,Placed copy", await ListAsync(_ => { }));
+        Assert.Equal("Cloud", await ListAsync(m => m.Unowned = true));
+        Assert.Equal("Cloud", await ListAsync(m => m.Review = "never"));
+        Assert.Equal("Cloud", await ListAsync(m => m.Review = "older"));
+        Assert.Equal(1, (await Pages.Admin.OwnerIndex.LoadAsync(db, default)).Unowned);
+        var folders = new Pages.Admin.FoldersModel(db, organization, new Acre.Reviews.ScheduleForecast(db, clock));
+        await folders.OnGetAsync(null, default);
+        Assert.Equal(1, folders.Insights.Unowned);
+        // The folder still counts the copy placed in it, which has a row in the list, but not as a gap.
+        await folders.OnGetAsync(await db.Folders.Select(f => f.Id).SingleAsync(), default);
+        Assert.Equal((1, 0), (folders.Insights.SubtreeGroups, folders.Insights.Unowned));
+    }
+
+    [DatabaseFact]
     public async Task The_item_list_filters_by_type_source_folder_owner_and_review_and_sorts()
     {
         var (alice, bob) = await SeedPeopleAsync();

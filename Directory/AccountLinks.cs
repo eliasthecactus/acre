@@ -3,6 +3,13 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Acre.Directory;
 
+/// <summary>A sign-in to the Entra copy of an AD account.</summary>
+public sealed class CopySignIn
+{
+    public long OriginalId { get; init; }
+    public DateTimeOffset? At { get; init; }
+}
+
 /// <summary>Accounts of the same person: the Entra copy of an AD account, and the directory account of an application account.</summary>
 public static class AccountLinks
 {
@@ -18,6 +25,16 @@ public static class AccountLinks
             original.Kind == ObjectKind.User && !original.Missing && !original.Foreign &&
             originalSource.Kind == DirectoryKind.AdDs && originalSource.Enabled
         select new GroupLink { CopyId = copy.Id, OriginalId = original.Id };
+
+    /// <summary>
+    /// The last sign-ins to the Entra copies of AD accounts. AD does not know of them, so whoever works only with cloud
+    /// services would otherwise look like someone who left.
+    /// </summary>
+    public static IQueryable<CopySignIn> SignIns(AcreDb db) =>
+        from link in Query(db)
+        join copy in db.Objects on link.CopyId equals copy.Id
+        where copy.LastSignInAt != null
+        select new CopySignIn { OriginalId = link.OriginalId, At = copy.LastSignInAt };
 
     /// <summary>
     /// For each of these accounts, every account known to belong to the same person, itself included: nobody reviews their
